@@ -22,13 +22,13 @@ position = Vector2(121, 29)
 position = Vector2(380, 818)
 
 [node name="Cell_1" type="Marker2D" parent="Cells/Patch_P1" unique_id=1647043082]
-position = Vector2(337, 756)
+position = Vector2(339, 757)
 
 [node name="Cell_2" type="Marker2D" parent="Cells/Patch_P1" unique_id=2093956687]
 position = Vector2(274, 758)
 
 [node name="Cell_3" type="Marker2D" parent="Cells/Patch_P1" unique_id=1569150614]
-position = Vector2(211, 760)
+position = Vector2(210, 756)
 
 [node name="Cell_4" type="Marker2D" parent="Cells/Patch_P1" unique_id=1107917358]
 position = Vector2(141, 758)
@@ -55,7 +55,7 @@ position = Vector2(135, 654)
 position = Vector2(191, 652)
 
 [node name="Cell_12" type="Marker2D" parent="Cells/Patch_P1" unique_id=1940218445]
-position = Vector2(252, 654)
+position = Vector2(252, 653)
 
 [node name="Cell_13" type="Marker2D" parent="Cells/Patch_P1" unique_id=1027124845]
 position = Vector2(324, 653)
@@ -113,9 +113,6 @@ position = Vector2(292, 457)
 
 [node name="Cell_31" type="Marker2D" parent="Cells/Patch_P1" unique_id=1653733846]
 position = Vector2(350, 469)
-
-[node name="Cell_32" type="Marker2D" parent="Cells/Patch_P1" unique_id=238559896]
-position = Vector2(421, 518)
 
 [node name="Patch_P2" type="Node2D" parent="Cells" unique_id=1170459909]
 position = Vector2(223, 37)
@@ -216,14 +213,14 @@ position = Vector2(444, 447)
 [node name="Cell_31" type="Marker2D" parent="Cells/Patch_P2" unique_id=1820420897]
 position = Vector2(403, 460)
 
-[node name="Cell_32" type="Marker2D" parent="Cells/Patch_P2" unique_id=126858229]
-position = Vector2(320, 509)
-
 [node name="Patch_Shared" type="Node2D" parent="Cells" unique_id=417015087]
 position = Vector2(176, 24)
 
+[node name="Cell_32" type="Marker2D" parent="Cells/Patch_Shared" unique_id=1707991420]
+position = Vector2(366, 523)
+
 [node name="Cell_33" type="Marker2D" parent="Cells/Patch_Shared" unique_id=1203493416]
-position = Vector2(368, 450)
+position = Vector2(368, 451)
 
 [node name="Cell_34" type="Marker2D" parent="Cells/Patch_Shared" unique_id=285873020]
 position = Vector2(-71, 936)
@@ -401,17 +398,25 @@ position = Vector2(539, 854)
 
 [node name="Player1" type="Sprite2D" parent="Players" unique_id=341625728]
 self_modulate = Color(1, 0, 0, 1)
-position = Vector2(-36.999996, 21.999998)
+position = Vector2(-35, 11.999998)
 scale = Vector2(0.25, 0.25)
 texture = ExtResource("3_cmh4g")
 
 [node name="Player2" type="Sprite2D" parent="Players" unique_id=1891738487]
 modulate = Color(0, 0, 1, 1)
-position = Vector2(39.999996, 23.999998)
+position = Vector2(33.999996, 11.999998)
 scale = Vector2(0.25, 0.25)
 texture = ExtResource("3_cmh4g")
 
 [node name="UI" type="Node2D" parent="." unique_id=945300645]
+
+[node name="AutoTestButton" type="Button" parent="UI" unique_id=1754907115]
+offset_left = 290.0
+offset_top = 1783.0
+offset_right = 790.0
+offset_bottom = 1903.0
+theme_override_font_sizes/font_size = 42
+text = "автотест"
 
 [node name="StatusLabel" type="Label" parent="UI" unique_id=920255855]
 offset_left = 140.0
@@ -424,8 +429,8 @@ horizontal_alignment = 1
 
 [node name="RollButton" type="Button" parent="UI" unique_id=1160386785]
 offset_left = 290.0
-offset_top = 1690.0
+offset_top = 1647.0
 offset_right = 790.0
-offset_bottom = 1810.0
+offset_bottom = 1767.0
 theme_override_font_sizes/font_size = 42
-text = "Бросить кубик	"
+text = "Бросить кубик"
