@@ -1,0 +1,50 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project
+
+A two-player board race game ("pvp") built in **Godot 4.7** with GDScript, GL Compatibility renderer. It targets portrait mobile at 1080×1920 (`canvas_items` stretch). All player-facing strings and code comments are in **Russian**, so keep new UI text and comments in Russian too.
+
+## Running
+
+The repo has no build system, linter or test suite. Godot is installed at `/Applications/Godot.app`:
+
+```sh
+GODOT=/Applications/Godot.app/Contents/MacOS/Godot
+$GODOT --path . --editor                 # open in editor
+$GODOT --path .                          # run main scene (scenes/game_board.tscn)
+$GODOT --headless --path . --import      # reimport / surface script parse errors
+
+# headless autotest: plays N games in a row, exit code 0 only if all of them finish
+$GODOT --headless --path . --script res://tests/autorun.gd -- --games=20 2>&1 | tee autorun.log
+grep -c 'SCRIPT ERROR' autorun.log       # must be 0
+```
+
+**Testing is done by autoplay.** The in-game "AutoTest" button (`_on_auto_test_button_pressed`) plays full games on its own, picking random modal choices at `Engine.time_scale = AUTO_TEST_SPEED`. Before each turn, every hero whose power is available (`_hero_power_block_reason`) uses it with chance `AUTO_TEST_HERO_CHANCE`, and the current player uses an artifact 40% of the time. Game events go to stdout through `print()`, so run from a terminal to read the game log.
+
+`tests/autorun.gd` runs the same autotest without a window or human input. It picks the random draft, presses AutoTest, and runs at x40 speed. Script errors don't stop a headless run, so always grep the log for `SCRIPT ERROR`. `--script` needs `--path .`: without a project, Godot hangs in the project manager.
+
+## Architecture
+
+There is one scene, `scenes/game_board.tscn` (root `Node2D` with `scripts/game_board.gd`):
+- `Cells/Patch_P1`, `Cells/Patch_P2` hold 32 `Marker2D` cells each (`Cell_0`..`Cell_31`), one per player's own branch. `Cells/Patch_Shared` holds the 59 cells of the common track.
+- `Players/Player1|Player2` are the token sprites. `UI` (CanvasLayer) holds the `StatusLabel`, `RollButton` and `AutoTestButton`.
+- Extra UI (the artifacts/heroes buttons and the modal overlay) is built in code in `_build_dynamic_ui()`, not in the scene.
+
+**Routes are built from child order.** `_build_route()` joins a branch's cell positions with the shared cells, which gives route indices 0–90. Index 31 is the last branch cell and 32+ is the shared track. Reordering, adding or removing `Cell_*` nodes shifts every cell index in the game data.
+
+**`scripts/game_data.gd` (`GameData`, static consts)** holds the content:
+- `HEROES` and `ARTIFACTS` are keyed by string id. The behaviour for each id is hard-coded in `game_board.gd` (`_activate_hero_power`, `_use_artifact`, and the reactive checks such as Fatih's reroll in `_roll_dice_for`). Adding an entry here means adding its logic there as well.
+- `LEFT_CELLS` / `RIGHT_CELLS` are keyed by route index ≤ 31 and are chosen by `PlayerState.side`. `SHARED_CELLS` is keyed by route index ≥ 32. Effect keys are `skip`, `teleport`, `push_enemy`, `duel` and `artifact`, resolved in `_resolve_cell_effect`.
+- `MONSTER_2_MIN/MAX` is a zone that adds 3 skipped turns when a player enters it.
+
+**Flow in `game_board.gd`:**
+- `PlayerState` (inner class) holds all per-player state: step, skips, dice modifier, hero charges, and the one-turn flags `guard_active` / `shadow_active`.
+- The whole game is **coroutine-driven**. Turns, moves, effects and duels are `async` functions chained with `await`. `_ask_modal()` awaits the `_modal_selected` signal for player input, and in autotest it returns a random valid option instead. Guard re-entry with `is_busy` / `is_modal_open`, and always `await` the async helpers.
+- `_execute_turn` → `_roll_dice_for` → `_move_player_to` is the core path. `_move_player_to` runs the tween, then the win check, Jane's shadow step, skeleton traps, the monster zone, and finally `_resolve_cell_effect`. Effects can call `_move_player_to` again recursively (teleports, pushes, duels). `chain_depth` is capped by `MAX_CHAIN_DEPTH` to stop infinite loops.
+
+## Godot file conventions
+
+- Commit the `*.gd.uid` and `*.import` files. Resources are referenced by `uid://`, and the main scene is set by UID in `project.godot`. `.godot/` is ignored.
+- `.tscn` and `project.godot` are editor-managed text files. Keep hand edits minimal and consistent (for example `unique_id`s and the `ext_resource` ids).
