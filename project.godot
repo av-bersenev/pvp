@@ -11,9 +11,14 @@ config_version=5
 [application]
 
 config/name="pvp"
-run/main_scene="uid://bw1odeiy34j77"
+run/main_scene="uid://6fkybqypq6gc"
+config/version="0.1.0"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/icon="res://icon.svg"
+
+[autoload]
+
+GameSession="*res://scripts/game_session.gd"
 
 [display]
 

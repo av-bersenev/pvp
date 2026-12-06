@@ -76,6 +76,15 @@ var victory_overlay: ColorRect
 var victory_title: Label
 var victory_desc: Label
 var player_chip_boxes: Array[HFlowContainer] = []
+var pause_button: Button
+var draft_menu_button: Button # «← В главное меню» на экранах драфта (не входит в варианты выбора)
+var _in_draft: bool = false
+var overlay_layer: CanvasLayer # энциклопедия, памятка, настройки и подтверждения поверх всего
+var _cell_popover: Control # подсказка по клетке (фон + плашка), null — закрыта
+var _cell_points: Array = [] # [{pos: Vector2, idx: int, lane: String}] для попадания тапом по клетке
+var _press_pos: Vector2 = Vector2.ZERO
+var _press_moved: bool = false
+var _game_started: bool = false # драфт и вступление завершены: состояние можно сохранять
 var _card_sig: Array[String] = ["", ""]
 var _card_active: Array[int] = [-1, -1]
 var skeleton_markers_root: Node2D
@@ -121,14 +130,39 @@ func _ready() -> void:
 	_build_dynamic_ui()
 	_build_hud()
 	_build_victory_overlay()
+	overlay_layer = CanvasLayer.new()
+	overlay_layer.layer = 10
+	add_child(overlay_layer)
 	_camera_to(Vector2(WORLD_W / 2.0, (MOUNTAIN_H + DUNGEON_H) / 2.0), _fit_zoom(), 0.0)
 	
 	roll_button.pressed.connect(_on_roll_button_pressed)
 	auto_test_button.pressed.connect(_on_auto_test_button_pressed)
 	artifacts_button.pressed.connect(_on_artifacts_button_pressed)
 	heroes_button.pressed.connect(_on_heroes_button_pressed)
+	pause_button.pressed.connect(_on_pause_pressed)
 	
-	start_new_game()
+	# Прямой запуск сцены (тесты, F6) идёт без главного меню: режим по умолчанию — сразу драфт
+	var sess: Node = _session()
+	if sess != null and DisplayServer.get_name() != "headless":
+		sess.apply_speed()
+	if sess != null and sess.mode == sess.MODE_CONTINUE and not SaveManager.read().is_empty():
+		_continue_game(SaveManager.read())
+	else:
+		start_new_game()
+
+# Менеджер сессии (autoload). Может отсутствовать, если сцену запустили без проекта.
+func _session() -> Node:
+	return get_node_or_null("/root/GameSession")
+
+func _follow_enabled() -> bool:
+	var sess: Node = _session()
+	return sess == null or sess.camera_follow
+
+func _notification(what: int) -> void:
+	# Сворачивание или закрытие приложения: сохраняем партию, если сейчас не идёт ход
+	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST:
+		if not is_busy:
+			_autosave()
 
 func _exit_tree() -> void:
 	Engine.time_scale = 1.0
@@ -255,6 +289,12 @@ func _build_dynamic_ui() -> void:
 	modal_footer = VBoxContainer.new()
 	modal_footer.add_theme_constant_override("separation", 12)
 	vbox.add_child(modal_footer)
+	
+	# Выход из драфта: отдельная кнопка вне options, чтобы не менять варианты выбора и test_choices
+	draft_menu_button = UITheme.make_button("← В главное меню", "stone", 28)
+	draft_menu_button.visible = false
+	draft_menu_button.pressed.connect(_on_draft_menu_pressed)
+	vbox.add_child(draft_menu_button)
 
 # Данные карточки артефакта: название, метки типа применения, описание, причина недоступности
 func _artifact_card(a: Dictionary, title: String, note: String = "") -> Dictionary:
@@ -337,7 +377,7 @@ func _ask_modal(title: String, desc: String, options: Array, use_grid: bool = fa
 		btn.disabled = disabled
 		btn.custom_minimum_size = Vector2(130, 90) if use_grid else Vector2(0, 100)
 		btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		var is_gold: bool = opt["value"] is String and opt["value"] == "__random_all__"
+		var is_gold: bool = opt.get("gold", false) or (opt["value"] is String and opt["value"] == "__random_all__")
 		UITheme.style_button(btn, "gold" if is_gold else "stone", 26)
 		btn.pressed.connect(_on_modal_btn_pressed.bind(opt["value"]))
 		if has_cards and seen_card:
@@ -347,6 +387,7 @@ func _ask_modal(title: String, desc: String, options: Array, use_grid: bool = fa
 		else:
 			modal_list_container.add_child(btn) # при карточках — кнопки над ними
 	
+	draft_menu_button.visible = _in_draft
 	peek_back_button.visible = false
 	modal_picks_cells = use_grid
 	_refresh_view_ui()
@@ -364,6 +405,13 @@ func _ask_modal(title: String, desc: String, options: Array, use_grid: bool = fa
 func _is_cancel(val: Variant) -> bool:
 	return val == null or (val is String and val == "__cancel__")
 
+func _on_draft_menu_pressed() -> void:
+	var sess: Node = _session()
+	if sess != null:
+		sess.go_to_menu()
+	else:
+		get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
+
 func _on_modal_btn_pressed(val: Variant) -> void:
 	_modal_selected.emit(val)
 
@@ -376,6 +424,7 @@ func _set_main_buttons_disabled(disabled: bool) -> void:
 # --- НОВАЯ ПАРТИЯ И ДРАФТ ---
 func start_new_game(auto_draft: bool = false) -> void:
 	game_over = false
+	_game_started = false
 	victory_overlay.visible = false
 	is_busy = true
 	current_turn = 0
@@ -393,8 +442,8 @@ func start_new_game(auto_draft: bool = false) -> void:
 		right_route = left_route.duplicate()
 	
 	var candidates := [
-		{"name": "Синий", "sprite": player1_sprite},
-		{"name": "Красный", "sprite": player2_sprite}
+		{"name": "Синий", "sprite": _sprite_for_color("Синий")},
+		{"name": "Красный", "sprite": _sprite_for_color("Красный")}
 	]
 	candidates.shuffle()
 	
@@ -407,11 +456,15 @@ func start_new_game(auto_draft: bool = false) -> void:
 		p.sprite.global_position = p.route[0] + p.offset
 	
 	print("=== НОВАЯ ПАРТИЯ ===")
+	_in_draft = true
 	await _run_draft(auto_draft)
+	_in_draft = false
+	draft_menu_button.visible = false
 	await _play_intro()
 	
+	_game_started = true
 	is_busy = false
-	_prepare_turn_ui()
+	_prepare_turn_ui() # здесь же происходит первое автосохранение
 
 func _run_draft(force_random: bool = false) -> void:
 	var free_heroes: Array[String] = []
@@ -464,6 +517,11 @@ func _assign_hero(p: PlayerState, hid: String) -> void:
 	p.hero_uses = GameData.HEROES[hid]["uses"]
 	print("Герой: %s -> %s" % [p.base_name, GameData.HEROES[hid]["name"]])
 
+# Спрайт фишки по цвету игрока. В сцене Player1 окрашен красным, Player2 — синим:
+# цвет названия («Синий»/«Красный») всегда совпадает с цветом фишки.
+func _sprite_for_color(color_name: String) -> Sprite2D:
+	return player2_sprite if color_name.begins_with("Синий") else player1_sprite
+
 func _build_route(branch_node: Node2D) -> Array[Vector2]:
 	var route: Array[Vector2] = []
 	for cell in branch_node.get_children():
@@ -484,7 +542,9 @@ func _prepare_turn_ui() -> void:
 	var p: PlayerState = players[current_turn]
 	_set_main_buttons_disabled(is_auto_test)
 	auto_test_button.disabled = false
-	_view_zone(_zone_of(p.step))
+	if _follow_enabled():
+		_view_zone(_zone_of(p.step))
+	_autosave()
 	
 	artifacts_button.text = "Артефакты (%d)" % p.artifacts.size()
 	heroes_button.text = "Сила героя (%d)" % p.hero_uses
@@ -579,7 +639,8 @@ func _run_auto_test() -> void:
 
 func _stop_auto_test() -> void:
 	is_auto_test = false
-	Engine.time_scale = 1.0
+	var sess: Node = _session()
+	Engine.time_scale = sess.anim_speed if sess != null else 1.0
 	auto_test_button.text = "Запустить тест"
 	if not is_busy and not is_modal_open:
 		_prepare_turn_ui()
@@ -1103,6 +1164,8 @@ func _move_player_to(player_idx: int, new_step: int, is_teleport: bool = false, 
 		game_over = true
 		status_label.text = "Победил: %s!" % p.display_name()
 		_show_victory(p)
+		if _save_enabled():
+			SaveManager.delete() # партия окончена — «Продолжить» больше не нужно
 		print("ПОБЕДА: %s достиг клетки %d" % [p.display_name(), p.step])
 		return
 
@@ -1661,7 +1724,7 @@ func _view_zone(zone: String, focus: Vector2 = Vector2.INF, duration: float = 0.
 
 # Камера едет за ходящим героем, если игрок не выбрал «Весь стол»
 func _follow_move(p: PlayerState, to_step: int) -> void:
-	if view_mode == ZONE_ALL or view_mode == ZONE_FREE:
+	if view_mode == ZONE_ALL or view_mode == ZONE_FREE or not _follow_enabled():
 		return
 	_view_zone(_zone_of(to_step), p.route[to_step], 0.5)
 
@@ -1693,8 +1756,15 @@ func _unhandled_input(event: InputEvent) -> void:
 	if _intro_active or camera == null:
 		return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			_press_pos = event.position
+			_press_moved = false
+		elif not _press_moved and event.position.distance_to(_press_pos) < 14.0:
+			_try_cell_tap()
 		_dragging = event.pressed
 	elif event is InputEventMouseMotion and _dragging and (event.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
+		if event.position.distance_to(_press_pos) >= 14.0:
+			_press_moved = true
 		if _cam_tween != null and _cam_tween.is_valid():
 			_cam_tween.kill()
 		var z: float = camera.zoom.x
@@ -1734,8 +1804,8 @@ func _build_hud() -> void:
 	
 	for i in 2:
 		var panel := PanelContainer.new()
-		panel.position = Vector2(20 + i * 530, 10)
-		panel.size = Vector2(510, 108)
+		panel.position = Vector2(20 + i * 475, 10)
+		panel.size = Vector2(465, 108)
 		panel.add_theme_stylebox_override("panel", _player_card_style(i, false))
 		var vb := VBoxContainer.new()
 		vb.add_theme_constant_override("separation", 4)
@@ -1753,6 +1823,15 @@ func _build_hud() -> void:
 		player_card_panels.append(panel)
 		player_cards.append(lbl)
 		player_chip_boxes.append(chips)
+	
+	# Кнопка паузы справа от карточек игроков, не перекрывает ни карточки, ни кнопки обзора
+	pause_button = Button.new()
+	pause_button.text = "⚙"
+	pause_button.focus_mode = Control.FOCUS_NONE
+	pause_button.position = Vector2(972, 20)
+	pause_button.size = Vector2(88, 88)
+	UITheme.style_button(pause_button, "stone", 44)
+	hud_layer.add_child(pause_button)
 	
 	var titles := {ZONE_MOUNTAIN: "Гора", ZONE_DUNGEON: "Подземелье", ZONE_ALL: "Весь стол"}
 	var x: float = 20.0
@@ -1887,6 +1966,8 @@ func _on_victory_again_pressed() -> void:
 		await start_new_game(false)
 
 func _process(_delta: float) -> void:
+	if pause_button != null:
+		pause_button.disabled = is_busy or is_modal_open or is_auto_test or game_over
 	if players.size() < 2 or player_cards.size() < 2:
 		return
 	for i in 2:
@@ -1951,3 +2032,278 @@ func _play_intro() -> void:
 	await get_tree().create_timer(1.1).timeout
 	_view_zone(ZONE_MOUNTAIN, Vector2.INF, 1.0)
 	await get_tree().create_timer(1.0).timeout
+
+# --- АВТОСОХРАНЕНИЕ И ВОССТАНОВЛЕНИЕ ПАРТИИ ---
+# Файл user://autosave.json: см. scripts/save_manager.gd. В headless и в автотесте запись отключена.
+func _save_enabled() -> bool:
+	return SaveManager.enabled() and not is_auto_test
+
+func _autosave() -> void:
+	if not _save_enabled() or not _game_started or game_over or players.size() < 2:
+		return
+	SaveManager.write(_serialize_state())
+
+func _serialize_state() -> Dictionary:
+	var plist: Array = []
+	for p in players:
+		plist.append({
+			"hero_id": p.hero_id,
+			"base_name": p.base_name,
+			"side": p.side,
+			"color": "blue" if p.base_name.begins_with("Синий") else "red",
+			"step": p.step,
+			"skips": p.skip_turns,
+			"dice_mod": p.dice_modifier,
+			"hero_charges": p.hero_uses,
+			"artifacts": p.artifacts.duplicate(),
+			"artifact_charges": p.artifact_charges.duplicate(),
+			"guard_active": p.guard_active,
+			"shadow_active": p.shadow_active,
+			"shield_active": p.shield_active,
+			"fixed_roll": p.fixed_roll,
+		})
+	var tlist: Array = []
+	for t in traps:
+		tlist.append({"step": t["cell"], "type": t["kind"], "owner_idx": t["owner"]})
+	return {
+		"save_version": SaveManager.SAVE_VERSION,
+		"turn_count": turn_count,
+		"current_player_idx": current_turn,
+		"players": plist,
+		"available_artifacts": available_artifacts.duplicate(),
+		"traps": tlist,
+		"event_log": event_log.duplicate(true),
+	}
+
+# Восстановить состояние из словаря (уже проверенного SaveManager.validate). Числа из JSON — float, приводим к int.
+func _restore_state(d: Dictionary) -> void:
+	game_over = false
+	victory_overlay.visible = false
+	_clear_traps()
+	var left_route: Array[Vector2] = _build_route(path_p1_node)
+	var right_route: Array[Vector2] = _build_route(path_p2_node)
+	players = []
+	for pd in d["players"]:
+		var base: String = str(pd.get("base_name", "Синий Л"))
+		var sprite: Sprite2D = _sprite_for_color(base)
+		var left: bool = str(pd["side"]) == "left"
+		var p := PlayerState.new(base, str(pd["side"]), sprite, left_route if left else right_route, Vector2(-14, 0) if left else Vector2(14, 0))
+		p.hero_id = str(pd["hero_id"])
+		p.hero_uses = int(pd.get("hero_charges", 0))
+		for aid in pd["artifacts"]:
+			p.artifacts.append(str(aid))
+		for aid in pd.get("artifact_charges", {}).keys():
+			p.artifact_charges[str(aid)] = int(pd["artifact_charges"][aid])
+		p.dice_modifier = int(pd.get("dice_mod", 0))
+		p.step = int(pd["step"])
+		p.skip_turns = int(pd.get("skips", 0))
+		p.guard_active = bool(pd.get("guard_active", false))
+		p.shadow_active = bool(pd.get("shadow_active", false))
+		p.shield_active = bool(pd.get("shield_active", false))
+		p.fixed_roll = int(pd.get("fixed_roll", 0))
+		p.sprite.global_position = p.route[p.step] + p.offset
+		players.append(p)
+	available_artifacts.clear()
+	for aid in d["available_artifacts"]:
+		available_artifacts.append(str(aid))
+	for t in d["traps"]:
+		_spawn_trap(int(t["step"]), int(t["owner_idx"]), str(t["type"]))
+	turn_count = int(d["turn_count"])
+	current_turn = int(d["current_player_idx"])
+	event_log.clear()
+	for e in d.get("event_log", []):
+		event_log.append({"kind": str(e.get("kind", "")), "player": int(e.get("player", 0)), "id": str(e.get("id", ""))})
+	_card_sig = ["", ""]
+	_card_active = [-1, -1]
+
+# Продолжить партию из сохранения: без драфта и вступления
+func _continue_game(d: Dictionary) -> void:
+	is_busy = true
+	_restore_state(d)
+	print("=== ПАРТИЯ ВОССТАНОВЛЕНА (ход %d) ===" % turn_count)
+	view_mode = ZONE_ALL
+	_view_zone(_zone_of(players[current_turn].step), Vector2.INF, 0.0)
+	_game_started = true
+	is_busy = false
+	_prepare_turn_ui()
+
+# --- МЕНЮ ПАУЗЫ ---
+func _on_pause_pressed() -> void:
+	if is_busy or is_modal_open or game_over or is_auto_test:
+		return
+	while true:
+		var opts: Array = [
+			{"label": "Продолжить", "value": "resume", "gold": true},
+			{"label": "Как играть", "value": "rules"},
+			{"label": "Герои и артефакты", "value": "encyclopedia"},
+			{"label": "Настройки", "value": "settings"},
+			{"label": "Начать заново", "value": "restart"},
+			{"label": "В главное меню", "value": "menu"},
+		]
+		var choice: Variant = await _ask_modal("Пауза", "Ход %d" % (turn_count + 1), opts)
+		match choice:
+			"rules":
+				await _show_overlay(RulesGuide.new())
+				continue
+			"encyclopedia":
+				await _show_overlay(Encyclopedia.new())
+				continue
+			"settings":
+				var sp := SettingsPanel.new()
+				sp.in_game = true
+				await _show_overlay(sp)
+				continue
+			"restart":
+				if await _confirm_in_game("Начать заново?", "Текущая партия и её сохранение будут сброшены.", "Начать заново"):
+					if _save_enabled():
+						SaveManager.delete()
+					await start_new_game(false)
+					return
+				continue
+			"menu":
+				if _save_enabled():
+					_autosave()
+				var sess: Node = _session()
+				if sess != null:
+					sess.go_to_menu()
+				else:
+					get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
+				return
+		break # «Продолжить» или закрытие окна
+	_prepare_turn_ui()
+
+# Показать оверлей (памятка, энциклопедия, настройки) и дождаться его закрытия
+func _show_overlay(ov: Control) -> void:
+	is_modal_open = true
+	overlay_layer.add_child(ov)
+	await ov.closed
+	ov.queue_free()
+	is_modal_open = false
+
+func _confirm_in_game(title: String, text: String, yes_text: String) -> bool:
+	is_modal_open = true
+	var ok: bool = await UITheme.confirm(overlay_layer, title, text, yes_text, "Отмена")
+	is_modal_open = false
+	return ok
+
+# --- ПОДСКАЗКИ ПО КЛЕТКАМ ---
+const CELL_TAP_RADIUS: float = 38.0
+
+# Точки всех кружков поля: две личные ветки (0–31) и общий трек (32–90)
+func _ensure_cell_points() -> void:
+	if not _cell_points.is_empty():
+		return
+	var lanes: Array = [[path_p1_node, "left", 0], [path_p2_node, "right", 0], [path_shared_node, "shared", GameData.SHARED_START]]
+	for ln in lanes:
+		var i: int = ln[2]
+		for cell in ln[0].get_children():
+			_cell_points.append({"pos": cell.global_position, "idx": i, "lane": ln[1]})
+			i += 1
+
+# Клетка под точкой мира: {idx, lane} или {} — тап мимо кружков
+func _cell_at(world_pos: Vector2) -> Dictionary:
+	_ensure_cell_points()
+	var best: Dictionary = {}
+	var best_d: float = CELL_TAP_RADIUS
+	for c in _cell_points:
+		var d: float = c["pos"].distance_to(world_pos)
+		if d <= best_d:
+			best_d = d
+			best = c
+	return best
+
+func _try_cell_tap() -> void:
+	if is_busy or is_modal_open or modal_picks_cells or is_auto_test or _intro_active or _cell_popover != null or victory_overlay.visible:
+		return
+	if players.size() < 2:
+		return
+	var hit: Dictionary = _cell_at(get_global_mouse_position())
+	if hit.is_empty():
+		return
+	_show_cell_popover(_cell_info(hit["idx"], hit["lane"]), get_viewport().get_mouse_position())
+
+# Описание клетки для подсказки: {title, zone, lane, effects: Array[String], traps: Array[String]}
+func _cell_info(idx: int, lane: String) -> Dictionary:
+	var lane_title: String = "Общий трек"
+	var cells: Dictionary = GameData.SHARED_CELLS
+	if lane == "left":
+		lane_title = "Личная ветка (левая)"
+		cells = GameData.LEFT_CELLS
+	elif lane == "right":
+		lane_title = "Личная ветка (правая)"
+		cells = GameData.RIGHT_CELLS
+	var effects: Array[String] = []
+	if idx == 0:
+		effects.append("Старт маршрута.")
+	if idx == GameData.PORTAL_FROM:
+		effects.append("Портал: проход мимо или остановка вперёд переносят на клетку %d и дают 1 артефакт." % GameData.PORTAL_TO)
+	if idx == 90:
+		effects.append("Финиш: первый, кто дойдёт или перешагнёт, побеждает.")
+	var fx: Dictionary = cells.get(idx, {})
+	if fx.has("skip"):
+		effects.append("Пропуск хода: %d." % int(fx["skip"]))
+	if fx.has("teleport"):
+		effects.append("Телепорт на клетку %d." % int(fx["teleport"]))
+	if fx.has("push_enemy"):
+		effects.append("Противник отходит на %d клетки назад." % int(fx["push_enemy"]))
+	if fx.has("duel"):
+		effects.append("Поединок «Между собойчик»: победитель идёт вперёд, проигравший назад на выпавшие числа.")
+	if fx.has("artifact"):
+		effects.append("Выбор нового артефакта из пула.")
+	var mid: String = GameData.monster_at(idx)
+	if not mid.is_empty():
+		var m: Dictionary = GameData.MONSTERS[mid]
+		effects.append("Логово чудища «%s»: при каждой остановке пропуск ходов — %d." % [m["name"], m["skip"]])
+	var trap_lines: Array[String] = []
+	for t in traps:
+		if t["cell"] == idx and lane == "shared":
+			var owner_name: String = players[t["owner"]].display_name()
+			if t["kind"] == "skeleton":
+				trap_lines.append("Скелет Скайрона (ставил %s): остановившийся противник отступает на 2 клетки назад." % owner_name)
+			else:
+				trap_lines.append("Ловушка Джокера (ставил %s): остановившийся противник пропускает 2 хода." % owner_name)
+	if effects.is_empty() and trap_lines.is_empty():
+		effects.append("Обычная клетка, эффекта нет.")
+	return {"title": "Клетка %d" % idx, "zone": _zone_title(idx), "lane": lane_title, "effects": effects, "traps": trap_lines}
+
+func _show_cell_popover(info: Dictionary, screen_pos: Vector2) -> void:
+	var back := Control.new()
+	back.set_anchors_preset(Control.PRESET_FULL_RECT)
+	back.mouse_filter = Control.MOUSE_FILTER_STOP
+	back.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventMouseButton and ev.pressed:
+			_close_cell_popover())
+	hud_layer.add_child(back)
+	_cell_popover = back
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UITheme.card_style())
+	panel.custom_minimum_size = Vector2(620, 0)
+	back.add_child(panel)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 10)
+	panel.add_child(vb)
+	vb.add_child(UITheme.make_label(info["title"], 36, UITheme.INK))
+	var tags := HFlowContainer.new()
+	tags.add_theme_constant_override("h_separation", 8)
+	tags.add_child(UITheme.make_chip(info["zone"], Color("#3C6EA5")))
+	tags.add_child(UITheme.make_chip(info["lane"], UITheme.GOLD_DARK))
+	vb.add_child(tags)
+	for line in info["effects"]:
+		vb.add_child(UITheme.make_label(line, 26, UITheme.INK))
+	for line in info["traps"]:
+		vb.add_child(UITheme.make_label(line, 26, Color("#8A2F2F")))
+	var close := UITheme.make_button("Закрыть", "stone", 30)
+	close.pressed.connect(_close_cell_popover)
+	vb.add_child(close)
+	await get_tree().process_frame # размер плашки известен после раскладки
+	if not is_instance_valid(panel):
+		return
+	var sz: Vector2 = panel.size
+	panel.position = Vector2(
+		clampf(screen_pos.x - sz.x / 2.0, 20.0, 1060.0 - sz.x),
+		clampf(screen_pos.y - sz.y - 40.0 if screen_pos.y > 900.0 else screen_pos.y + 40.0, 230.0, 1530.0 - sz.y))
+
+func _close_cell_popover() -> void:
+	if _cell_popover != null and is_instance_valid(_cell_popover):
+		_cell_popover.queue_free()
+	_cell_popover = null

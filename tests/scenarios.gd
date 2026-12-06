@@ -92,6 +92,7 @@ func _run() -> void:
 	await _t_stage3_artifacts()
 	await _t_stage4_reactions()
 	_t_all_artifacts_covered()
+	await _t_stage1_navigation()
 
 	print(">>> СЦЕНАРИИ: пройдено %d, провалено %d" % [passed, failed])
 	quit(1 if failed > 0 else 0)
@@ -641,3 +642,101 @@ func _t_all_artifacts_covered() -> void:
 	_check(missing.is_empty(), "каждый артефакт из GameData есть в COVERED (не покрыты: %s)" % str(missing))
 	for aid in COVERED:
 		_check(GameData.ARTIFACTS.has(aid), "артефакт %s существует в данных" % aid)
+
+# ---------------------------------------------------------------- этап 1: меню, подсказки, сохранение
+
+func _t_stage1_navigation() -> void:
+	print("== Ветки и цвета фишек")
+	for p in board.players:
+		var blue: bool = p.base_name.begins_with("Синий")
+		_check(p.sprite == (board.player2_sprite if blue else board.player1_sprite), "%s: фишка того же цвета, что и название" % p.base_name)
+	_check(p0.side == "left" and p1.side == "right" and p0.route[10].x < p1.route[10].x, "«Л» идёт по визуально левой ветке, «П» — по правой")
+	_check(board.draft_menu_button != null and not board.draft_menu_button.visible and not board._in_draft, "кнопка «В главное меню» видна только на драфте")
+	print("== Подсказки по клеткам")
+	_setup(0, 0)
+	var info: Dictionary = board._cell_info(16, "left")
+	_check("Поединок" in " ".join(info["effects"]), "клетка 16 левой ветки — поединок")
+	info = board._cell_info(16, "right")
+	_check("отходит" in " ".join(info["effects"]), "клетка 16 правой ветки — отбрасывание")
+	info = board._cell_info(33, "shared")
+	_check("Портал" in " ".join(info["effects"]) and info["zone"] == "Гора", "клетка 33 — портал, зона Гора")
+	info = board._cell_info(45, "shared")
+	_check("Паук" in " ".join(info["effects"]) and info["zone"] == "Подземелье", "клетка 45 — логово паука, Подземелье")
+	info = board._cell_info(7, "shared")
+	_check(info["effects"].size() == 1 and "Обычная" in info["effects"][0], "пустая клетка — «Обычная клетка»")
+	board._spawn_trap(50, 0, "joker")
+	info = board._cell_info(50, "shared")
+	_check(info["traps"].size() == 1 and "Джокера" in info["traps"][0], "подсказка показывает Ловушку Джокера на клетке 50")
+	var hit: Dictionary = board._cell_at(p0.route[40])
+	_check(hit.get("idx", -1) == 40 and hit.get("lane", "") == "shared", "тап по кружку находит клетку общего трека")
+	_check(board._cell_at(Vector2(-5000, -5000)).is_empty(), "тап мимо кружков ничего не находит")
+	board._clear_traps()
+
+	print("== Энциклопедия и памятка")
+	var enc := Encyclopedia.new()
+	root.add_child(enc)
+	await process_frame
+	_check(enc._content.get_child(0).get_child_count() == GameData.HEROES.size(), "вкладка героев: %d карточек" % GameData.HEROES.size())
+	enc._select_tab(1)
+	var art_cards: int = 0
+	for c in enc._content.get_children():
+		if c is GridContainer:
+			art_cards += c.get_child_count()
+	_check(art_cards == GameData.ARTIFACTS.size(), "вкладка артефактов: все %d карточек" % GameData.ARTIFACTS.size())
+	enc._select_tab(2)
+	var field_cards: int = 0
+	for c in enc._content.get_children():
+		if c is GridContainer:
+			field_cards += c.get_child_count()
+	_check(field_cards >= GameData.MONSTERS.size() + 4, "вкладка «Чудища и поле»: чудища и особые клетки")
+	enc.queue_free()
+	var guide := RulesGuide.new()
+	root.add_child(guide)
+	await process_frame
+	_check(RulesGuide.SLIDES.size() == 5 and guide._counter.text == "1 / 5" and guide._back.disabled, "памятка: 5 слайдов, счётчик «1 / 5»")
+	guide._show(4)
+	_check(guide._done.visible and not guide._next.visible, "на последнем слайде есть «Понятно», нет «Далее»")
+	guide.queue_free()
+
+	print("== Автосохранение")
+	_check(not SaveManager.enabled(), "в headless запись сохранения отключена")
+	_check(not board._save_enabled(), "в автотесте автосохранение отключено")
+	SaveManager.force_enabled = true
+	SaveManager.path = "user://test_autosave.json"
+	_setup(40, 12)
+	board.turn_count = 17
+	board.current_turn = 1
+	p0.hero_uses = 0
+	p0.dice_modifier = 1
+	p0.skip_turns = 2
+	p1.shield_active = true
+	p1.fixed_roll = 4
+	_give(0, "spellbook")
+	_give(1, "hero_shield")
+	board._spawn_trap(55, 1, "skeleton")
+	var pool_before: int = board.available_artifacts.size()
+	var data: Dictionary = board._serialize_state()
+	SaveManager.write(data)
+	var back: Dictionary = SaveManager.read()
+	_check(not back.is_empty() and int(back["turn_count"]) == 17, "сохранение записано и читается")
+	_check("Ход 18" in SaveManager.summary(back), "сводка продолжения: «Ход 18»")
+	board._restore_state(back)
+	var q0 = board.players[0]
+	var q1 = board.players[1]
+	_check(q0.step == 40 and q1.step == 12 and board.current_turn == 1 and board.turn_count == 17, "позиции, ход и счётчик восстановлены")
+	_check(q0.skip_turns == 2 and q0.dice_modifier == 1 and q0.hero_uses == 0, "пропуски, модификатор и заряды героя восстановлены")
+	_check(q1.shield_active and q1.fixed_roll == 4 and q1.artifacts == ["hero_shield"], "щит, число Мантии и артефакты восстановлены")
+	_check(q0.artifact_charges.get("spellbook", 0) == 2 and q0.artifacts == ["spellbook"], "заряды Книги заклинаний восстановлены")
+	_check(board.available_artifacts.size() == pool_before and board.traps.size() == 1 and board.traps[0]["cell"] == 55 and board.traps[0]["kind"] == "skeleton" and board.traps[0]["owner"] == 1, "пул и ловушка восстановлены")
+	_check(q0.sprite.global_position == q0.route[40] + q0.offset, "фишка стоит на клетке сохранения")
+	board._clear_traps()
+	var bad := FileAccess.open(SaveManager.path, FileAccess.WRITE)
+	bad.store_string("{ это не json")
+	bad.close()
+	_check(SaveManager.read().is_empty() and not FileAccess.file_exists(SaveManager.path), "повреждённый файл безопасно удаляется")
+	SaveManager.write({"save_version": 1, "players": []})
+	_check(SaveManager.read().is_empty(), "файл неверной структуры отвергается")
+	SaveManager.force_enabled = false
+	SaveManager.path = "user://autosave.json"
+	p0 = board.players[0]
+	p1 = board.players[1]

@@ -1,0 +1,54 @@
+extends Node
+# Менеджер сессии (autoload «GameSession»): режим запуска партии и пользовательские настройки.
+# Главное меню выставляет mode и меняет сцену на game_board.tscn; сама сцена партии при прямом
+# запуске (тесты, F6) работает с режимом по умолчанию — «2 игрока», сразу драфт.
+
+const MODE_HOTSEAT: String = "hotseat"
+const MODE_CONTINUE: String = "continue"
+const MODE_AI: String = "ai" # зарезервировано для этапа 2
+const MODE_ONLINE: String = "online" # зарезервировано для этапа 8
+
+const SETTINGS_PATH: String = "user://settings.json"
+const MAIN_MENU_SCENE: String = "res://scenes/main_menu.tscn"
+const GAME_SCENE: String = "res://scenes/game_board.tscn"
+
+var mode: String = MODE_HOTSEAT
+var anim_speed: float = 1.0 # скорость анимаций: 1x или 2x
+var camera_follow: bool = true # камера следует за активным героем
+
+func _ready() -> void:
+	load_settings()
+
+func build_version() -> String:
+	return str(ProjectSettings.get_setting("application/config/version", "0.1.0"))
+
+func start_game(new_mode: String) -> void:
+	mode = new_mode
+	get_tree().change_scene_to_file(GAME_SCENE)
+
+func go_to_menu() -> void:
+	mode = MODE_HOTSEAT
+	get_tree().change_scene_to_file(MAIN_MENU_SCENE)
+
+func load_settings() -> void:
+	if DisplayServer.get_name() == "headless" or not FileAccess.file_exists(SETTINGS_PATH):
+		return
+	var f := FileAccess.open(SETTINGS_PATH, FileAccess.READ)
+	if f == null:
+		return
+	var data: Variant = JSON.parse_string(f.get_as_text())
+	if not (data is Dictionary):
+		return
+	anim_speed = 2.0 if float(data.get("anim_speed", 1.0)) >= 2.0 else 1.0
+	camera_follow = bool(data.get("camera_follow", true))
+
+func save_settings() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var f := FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify({"anim_speed": anim_speed, "camera_follow": camera_follow}))
+
+# Скорость анимаций сразу применяется ко всему движку (Tween и таймеры)
+func apply_speed() -> void:
+	Engine.time_scale = anim_speed

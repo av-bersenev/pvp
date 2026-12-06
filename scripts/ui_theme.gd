@@ -125,7 +125,8 @@ static func artifact_tags(use: Array) -> Array:
 
 # Карточка выбора: пергамент + прозрачная кнопка поверх (hover/pressed/disabled).
 # card = {title, subtitle, tags: Array[String], desc, note}
-static func make_card(card: Dictionary, disabled: bool) -> PanelContainer:
+# interactive = false — информационная карточка без кнопки (энциклопедия, памятка)
+static func make_card(card: Dictionary, disabled: bool, interactive: bool = true) -> PanelContainer:
 	var root := PanelContainer.new()
 	root.custom_minimum_size = Vector2(0, 200)
 	root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -154,6 +155,8 @@ static func make_card(card: Dictionary, disabled: bool) -> PanelContainer:
 	var note: String = card.get("note", "")
 	if not note.is_empty():
 		v.add_child(make_label(note, 21, Color("#8A2F2F")))
+	if not interactive:
+		return root
 	var btn := Button.new()
 	btn.focus_mode = Control.FOCUS_NONE
 	btn.disabled = disabled
@@ -164,3 +167,63 @@ static func make_card(card: Dictionary, disabled: bool) -> PanelContainer:
 	btn.add_theme_stylebox_override("disabled", box(Color(0.1, 0.1, 0.15, 0.35), Color.TRANSPARENT, 0, 12))
 	root.add_child(btn)
 	return root
+
+# Затемнённый полноэкранный фон окна (перехватывает нажатия)
+static func make_overlay() -> ColorRect:
+	var ov := ColorRect.new()
+	ov.color = SHADE
+	ov.position = Vector2.ZERO
+	ov.size = Vector2(1080, 1920)
+	ov.mouse_filter = Control.MOUSE_FILTER_STOP
+	return ov
+
+# Окно по центру экрана: сланец с золотой рамкой. Возвращает контейнер для содержимого.
+static func make_window(overlay: Control, pos: Vector2, size: Vector2) -> VBoxContainer:
+	var panel := PanelContainer.new()
+	panel.position = pos
+	panel.size = size
+	panel.add_theme_stylebox_override("panel", window_style())
+	overlay.add_child(panel)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 16)
+	panel.add_child(vb)
+	return vb
+
+static func make_title(text: String) -> Label:
+	var t := Label.new()
+	t.text = text
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	t.add_theme_font_size_override("font_size", 36)
+	t.add_theme_color_override("font_color", GOLD_LIGHT)
+	t.add_theme_stylebox_override("normal", title_style())
+	return t
+
+static func make_button(text: String, kind: String = "stone", size: int = 30, height: float = 96.0) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(0, height)
+	b.focus_mode = Control.FOCUS_NONE
+	style_button(b, kind, size)
+	return b
+
+# Подтверждение: окно с вопросом и кнопками «да» / «отмена». Возвращает true, если нажали «да».
+static func confirm(parent: Node, title: String, text: String, yes_text: String = "Да", no_text: String = "Отмена") -> bool:
+	var ov := make_overlay()
+	ov.add_user_signal("answered", [{"name": "value", "type": TYPE_BOOL}])
+	parent.add_child(ov)
+	var vb := make_window(ov, Vector2(90, 640), Vector2(900, 560))
+	vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	vb.add_child(make_title(title))
+	var msg := make_label(text, 28, PARCHMENT)
+	msg.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(msg)
+	var yes := make_button(yes_text, "gold", 32)
+	yes.pressed.connect(func(): ov.emit_signal("answered", true))
+	vb.add_child(yes)
+	var no := make_button(no_text, "stone", 30)
+	no.pressed.connect(func(): ov.emit_signal("answered", false))
+	vb.add_child(no)
+	var answer: bool = await Signal(ov, "answered")
+	ov.queue_free()
+	return answer
