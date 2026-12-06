@@ -4,10 +4,15 @@ extends SceneTree
 # Запуск (из корня репозитория):
 #   $GODOT --headless --path . --script res://tests/scenarios.gd
 # Код выхода 0 — все проверки прошли. Ошибки скриптов ищите grep'ом по SCRIPT ERROR.
+#
+# Приёмы: board.test_rolls — подмена значений кубика по порядку,
+#         board.test_choices — ответы на модальные окна по порядку (значение опции).
 
 const TEST_TIME_SCALE: float = 40.0
 
 var board: Node
+var p0 # игрок 0 (всегда ходит первым в сценариях)
+var p1
 var failed: int = 0
 var passed: int = 0
 
@@ -27,7 +32,10 @@ func _setup(s0: int, s1: int) -> void:
 	board.game_over = false
 	board.is_busy = false
 	board.current_turn = 0
-	board._clear_skeletons()
+	board.turn_cancelled = false
+	board.test_rolls.clear()
+	board.test_choices.clear()
+	board._clear_traps()
 	board.available_artifacts.clear()
 	for id in GameData.ARTIFACTS.keys():
 		board.available_artifacts.append(id)
@@ -40,8 +48,22 @@ func _setup(s0: int, s1: int) -> void:
 		p.dice_modifier = 0
 		p.guard_active = false
 		p.shadow_active = false
+		p.shield_active = false
+		p.fixed_roll = 0
 		p.artifacts.clear()
+		p.artifact_charges.clear()
 		p.hero_uses = 1
+
+func _rolls(values: Array) -> void:
+	board.test_rolls.clear()
+	for v in values:
+		board.test_rolls.append(v)
+
+func _choices(values: Array) -> void:
+	board.test_choices = values.duplicate()
+
+func _give(player_idx: int, aid: String) -> void:
+	board._give_artifact(player_idx, aid)
 
 func _run() -> void:
 	board = load("res://scenes/game_board.tscn").instantiate()
@@ -52,11 +74,31 @@ func _run() -> void:
 	board.is_auto_test = true # модальные окна отвечают случайно и сразу
 	await board.start_new_game(true)
 	board.is_auto_test = true
-	var p0 = board.players[0]
-	var p1 = board.players[1]
+	p0 = board.players[0]
+	p1 = board.players[1]
 	board._assign_hero(p0, "false_richard") # без реакций на бросок, не мешает сценариям
 	board._assign_hero(p1, "charlie")
 
+	await _t_portal()
+	await _t_zero_move()
+	await _t_monsters()
+	await _t_charlie()
+	await _t_branches_are_separate_lanes()
+	await _t_skeletons()
+	await _t_hero_turn_restriction()
+	await _t_fatih_reaction()
+	await _t_pool()
+	await _t_basic_artifacts()
+	await _t_stage3_artifacts()
+	await _t_stage4_reactions()
+	_t_all_artifacts_covered()
+
+	print(">>> СЦЕНАРИИ: пройдено %d, провалено %d" % [passed, failed])
+	quit(1 if failed > 0 else 0)
+
+# ---------------------------------------------------------------- поле и движение
+
+func _t_portal() -> void:
 	print("== Портал 33 → 34")
 	_setup(31, 80)
 	await board._move_player_to(0, 34)
@@ -84,6 +126,7 @@ func _run() -> void:
 	await board._move_player_to(0, 33, true)
 	_check(p0.step == 34 and p0.artifacts.size() == 1, "телепорт ровно на 33 → 34 и артефакт")
 
+func _t_zero_move() -> void:
 	print("== Нулевое движение")
 	_setup(4, 80) # клетка 4 — пропуск хода
 	await board._move_player_to(0, 4)
@@ -96,6 +139,7 @@ func _run() -> void:
 	_check(p0.step == 4 and p0.skip_turns == 0, "бросок 0 после модификаторов: герой на месте, эффект не повторён")
 	_check(board.current_turn == 1, "после броска 0 ход переходит сопернику")
 
+func _t_monsters() -> void:
 	print("== Чудища")
 	_setup(81, 10)
 	await board._move_player_to(0, 83)
@@ -111,6 +155,7 @@ func _run() -> void:
 	await board._move_player_to(0, 70) # пролёт через 66–69 без остановки
 	_check(p0.skip_turns == 0, "пролёт мимо логова Рождённого в пепле не атакует")
 
+func _t_charlie() -> void:
 	print("== Сторожевой пёс Чарли")
 	_setup(48, 50)
 	p1.guard_active = true
@@ -145,18 +190,59 @@ func _run() -> void:
 	_setup(31, 34)
 	p1.guard_active = true
 	await board._move_player_to(0, 36)
-	_check(p0.step == 33 and p0.artifacts.is_empty(), "Чарли на 34: портал не пройден, стоп на 33 без артефакта")
+	_check(p0.step == 34, "Чарли на 34: вход на 33 — всё равно портал, герой переносится и останавливается на 34")
+	_check(p0.artifacts.size() == 1, "Чарли на 34: артефакт за портал получен")
 
+	_setup(31, 35)
+	p1.guard_active = true
+	await board._move_player_to(0, 37)
+	_check(p0.step == 34 and p0.artifacts.size() == 1, "Чарли на 35: портал пройден, остановка на 34 перед Чарли")
+
+func _t_branches_are_separate_lanes() -> void:
+	print("== Ветки 0–31 — разные дорожки")
+	_setup(18, 20)
+	p1.guard_active = true
+	await board._move_player_to(0, 21)
+	_check(p0.step == 21, "Чарли на личной ветке (20) никого не блокирует")
+
+	_setup(31, 20)
+	p1.guard_active = true
+	await board._move_player_to(0, 36)
+	_check(p0.step == 37 and p0.artifacts.size() == 1, "Чарли на ветке не мешает пройти портал и общий трек")
+
+	board._assign_hero(p0, "jane")
+	_setup(31, 33)
+	_check(not board._hero_power_block_reason(0).is_empty(), "Джейн: дистанция не считается, пока кто-то на личной ветке")
+	_setup(33, 35)
+	_check(board._hero_power_block_reason(0).is_empty(), "Джейн: на общем треке дистанция 2 подходит")
+	board._assign_hero(p0, "chuck")
+	_setup(31, 32)
+	_check(not board._hero_power_block_reason(0).is_empty(), "Чак: 31 и 32 — разные дорожки, способность недоступна")
+	_setup(40, 42)
+	_check(board._hero_power_block_reason(0).is_empty(), "Чак: на общем треке дистанция 2 подходит")
+
+	# тень Джейн: пока цель на ветке (<32), она не срабатывает и не тратится
+	board._assign_hero(p0, "jane")
+	_setup(33, 40)
+	p0.shadow_active = true
+	await board._move_player_to(1, 29)
+	_check(p0.step == 33 and p0.shadow_active, "Джейн: цель ушла на личную ветку — тень ждёт")
+	await board._move_player_to(1, 36)
+	_check(p1.step == 37 and p0.step == 36 and not p0.shadow_active, "Джейн: цель вернулась на общий трек — Джейн встаёт позади")
+	board._assign_hero(p0, "false_richard")
+
+func _t_skeletons() -> void:
 	print("== Скелеты Скайрона")
 	_setup(49, 10)
-	board._spawn_skeleton_trap(50, 1)
+	board._spawn_trap(50, 1, "skeleton")
 	_check(board._has_trap_at(50), "скелет поставлен на клетку 50")
 	await board._move_player_to(0, 50)
 	_check(p0.step == 48, "остановка на скелете → отход на 2 назад")
-	_check(board.skeleton_traps.is_empty(), "сработавший скелет исчез с поля")
+	_check(board.traps.is_empty(), "сработавший скелет исчез с поля")
 	await board._move_player_to(0, 50)
 	_check(p0.step == 50, "повторная остановка на 50 уже без скелета")
 
+func _t_hero_turn_restriction() -> void:
 	print("== Способности героев только в свой ход")
 	_setup(10, 12)
 	p0.hero_uses = 1
@@ -168,12 +254,390 @@ func _run() -> void:
 	_check(not board._hero_power_block_reason(0).is_empty(), "в пропускаемый ход способность недоступна")
 	p0.skip_turns = 0
 
+func _t_fatih_reaction() -> void:
+	print("== Реакция Фатиха не сломана ограничением «только в свой ход»")
+	board._assign_hero(p1, "fatih")
+	_setup(10, 12)
+	p1.hero_uses = 2
+	_check(not board._hero_power_block_reason(1).is_empty(), "Фатих не активируется вручную")
+	await board._activate_hero_power(1)
+	_check(p1.hero_uses == 2, "ручной вызов способности Фатиха ничего не тратит")
+	_rolls([6, 2])
+	var result: int = await board._roll_dice_for(0, true)
+	_check(result == 2 and p1.hero_uses == 1, "бросок соперника 6 → Фатих заставил перебросить (2), заряд потрачен")
+	_rolls([2])
+	result = await board._roll_dice_for(0, true)
+	_check(result == 2 and p1.hero_uses == 1, "бросок 2 Фатих не трогает")
+	board._assign_hero(p1, "charlie")
+
+func _t_pool() -> void:
 	print("== Пул артефактов не пополняется")
 	_setup(10, 12)
-	p0.artifacts.append("pathfinder_boots")
+	_give(0, "pathfinder_boots")
 	board.available_artifacts.erase("pathfinder_boots")
 	await board._use_artifact(0, "pathfinder_boots")
 	_check(not ("pathfinder_boots" in board.available_artifacts), "сыгранный артефакт не возвращается в пул")
 
-	print(">>> СЦЕНАРИИ: пройдено %d, провалено %d" % [passed, failed])
-	quit(1 if failed > 0 else 0)
+# ---------------------------------------------------------------- исходные артефакты
+
+func _t_basic_artifacts() -> void:
+	print("== Меч чести, Алмазная стрела, Метка владыки, Отравленная стрела, Колдовские чары")
+	_setup(40, 80)
+	_give(0, "sword_of_honor")
+	_choices([3])
+	await board._use_artifact(0, "sword_of_honor")
+	_check(p0.step == 43, "Меч чести: +3 вперёд")
+	_setup(40, 60)
+	_give(0, "diamond_arrow")
+	_choices([5])
+	await board._use_artifact(0, "diamond_arrow")
+	_check(p1.step == 55, "Алмазная стрела: противник на 5 назад")
+	_setup(40, 60)
+	_give(0, "lords_mark")
+	_choices([-2])
+	await board._use_artifact(0, "lords_mark")
+	_check(p1.step == 58, "Метка владыки: противник на 2 назад")
+	_setup(40, 60)
+	_give(0, "lords_mark")
+	_choices([3])
+	await board._use_artifact(0, "lords_mark")
+	_check(p1.step == 63 and p1.artifacts.size() == 1, "Метка владыки: противник на 3 вперёд (клетка 63 даёт артефакт)")
+	_setup(40, 80)
+	_give(0, "poison_arrow")
+	await board._use_artifact(0, "poison_arrow")
+	_check(p0.step == 43 and p1.skip_turns == 1, "Отравленная стрела: +3 вперёд, противник пропускает ход")
+	_setup(40, 80)
+	_give(0, "sorcery_curse")
+	await board._use_artifact(0, "sorcery_curse")
+	_check(p1.dice_modifier == -1, "Колдовские чары: −1 к броскам противника")
+	_setup(40, 80)
+	_give(0, "pathfinder_boots")
+	await board._use_artifact(0, "pathfinder_boots")
+	_check(p0.dice_modifier == 1, "Сапоги следопыта: +1 к броскам")
+	_check(not board._artifact_block_reason(1, "sword_of_honor").is_empty(), "артефакта нет в руке — играть нельзя")
+
+# ---------------------------------------------------------------- этап 3: артефакты без реакций
+
+func _t_stage3_artifacts() -> void:
+	print("== Свиток портала")
+	_setup(40, 80)
+	_give(0, "portal_scroll")
+	_choices([-2])
+	await board._use_artifact(0, "portal_scroll")
+	_check(p0.step == 38 and p0.artifacts.is_empty(), "назад на 2: 40 → 38, свиток потрачен")
+	_give(0, "portal_scroll")
+	_choices([1])
+	await board._use_artifact(0, "portal_scroll")
+	_check(p0.step == 39, "вперёд на 1: 38 → 39")
+
+	print("== Книга заклинаний")
+	_setup(10, 80)
+	_give(0, "spellbook")
+	_check(p0.artifact_charges.get("spellbook", 0) == 2, "Книга выдаётся с 2 зарядами")
+	_rolls([1, 5])
+	_choices(["spellbook", "__keep__"])
+	var r: int = await board._roll_dice_for(0, true)
+	_check(r == 5 and p0.artifact_charges["spellbook"] == 1 and "spellbook" in p0.artifacts, "переброс 1 → 5, остаётся 1 заряд")
+	_rolls([2, 3])
+	_choices(["spellbook"])
+	r = await board._roll_dice_for(0, true)
+	_check(r == 3 and not ("spellbook" in p0.artifacts), "второй заряд: переброс 2 → 3, книга исчерпана и ушла из руки")
+	_give(0, "spellbook")
+	_check(not board._artifact_block_reason(0, "spellbook").is_empty(), "Книгу нельзя сыграть из меню (только после броска)")
+
+	print("== Мантия фортуны")
+	_setup(10, 80)
+	_give(0, "fortune_mantle")
+	_choices([4])
+	await board._use_artifact(0, "fortune_mantle")
+	_check(p0.fixed_roll == 4 and p0.artifacts.is_empty(), "Мантия: назначено 4")
+	_rolls([1])
+	r = await board._roll_dice_for(0, true)
+	_check(r == 4 and p0.fixed_roll == 0, "основной бросок заменён назначенным числом")
+	_setup(10, 80)
+	p0.fixed_roll = 4
+	_rolls([2])
+	r = await board._roll_dice_for(0, false)
+	_check(r == 2 and p0.fixed_roll == 4, "на поединок Мантия не действует")
+	_setup(10, 80)
+	p0.fixed_roll = 6
+	p0.dice_modifier = -1
+	r = await board._roll_dice_for(0, true)
+	_check(r == 5, "модификаторы применяются к назначенному числу (6 − 1)")
+
+	print("== Амулет «Двойной дракон»")
+	_setup(10, 80)
+	_give(0, "double_dragon")
+	_rolls([3])
+	_choices(["double_dragon"])
+	r = await board._roll_dice_for(0, true)
+	_check(r == 6 and p0.artifacts.is_empty(), "выпало 3 → удвоено до 6, амулет потрачен")
+	_give(0, "double_dragon")
+	p0.dice_modifier = 1
+	_rolls([3])
+	_choices(["double_dragon"])
+	r = await board._roll_dice_for(0, true)
+	_check(r == 7, "удвоение до модификаторов: 3×2 + 1 = 7")
+	_setup(10, 80)
+	_give(0, "double_dragon")
+	_rolls([3])
+	_choices(["__keep__"])
+	r = await board._roll_dice_for(0, true)
+	_check(r == 3 and "double_dragon" in p0.artifacts, "можно оставить бросок, амулет остаётся в руке")
+
+	print("== Скипетр сновидений")
+	_setup(40, 41)
+	_give(0, "dream_scepter")
+	await board._use_artifact(0, "dream_scepter")
+	_check(p1.skip_turns == 3 and p0.artifacts.is_empty(), "соседняя клетка общего трека: противник пропускает 3 хода")
+	_setup(40, 40)
+	_give(0, "dream_scepter")
+	await board._use_artifact(0, "dream_scepter")
+	_check(p1.skip_turns == 3, "та же клетка тоже подходит")
+	_setup(40, 42)
+	_give(0, "dream_scepter")
+	var used: bool = await board._use_artifact(0, "dream_scepter")
+	_check(not used and p1.skip_turns == 0 and "dream_scepter" in p0.artifacts, "расстояние 2: не сыграть, артефакт остаётся")
+	_setup(30, 31)
+	_give(0, "dream_scepter")
+	_check(not board._artifact_block_reason(0, "dream_scepter").is_empty(), "на личных ветках Скипетр недоступен")
+
+	print("== Ловушка Джокера")
+	_setup(40, 49)
+	_give(0, "joker_trap")
+	_choices([39, 50])
+	await board._use_artifact(0, "joker_trap")
+	_check(board.traps.size() == 2 and board._has_trap_at(39) and board._has_trap_at(50), "поставлены 2 ловушки на клетках 39 и 50")
+	await board._move_player_to(1, 50)
+	_check(p1.skip_turns == 2 and not board._has_trap_at(50), "остановка на ловушке: +2 пропуска, ловушка исчезла")
+	_setup(34, 80)
+	board._spawn_trap(36, 0, "joker")
+	await board._move_player_to(0, 36)
+	_check(p0.skip_turns == 0 and board._has_trap_at(36), "собственная ловушка не срабатывает на владельце")
+	_setup(36, 33)
+	board._spawn_trap(38, 1, "joker")
+	await board._move_player_to(0, 41) # пролёт через 38 без остановки
+	_check(p0.skip_turns == 0 and board._has_trap_at(38), "пролёт мимо ловушки не срабатывает")
+	_setup(37, 80)
+	board._spawn_trap(39, 1, "joker") # на клетке 39 ещё и пропуск хода от самой клетки
+	await board._move_player_to(0, 39)
+	_check(p0.skip_turns == 3, "ловушка (+2) и эффект клетки 39 (+1) срабатывают оба")
+	_setup(40, 80)
+	board._spawn_trap(50, 1, "skeleton")
+	_give(0, "joker_trap")
+	_choices([50, 51, 52])
+	await board._use_artifact(0, "joker_trap")
+	var joker_cells: Array = []
+	for t in board.traps:
+		if t["kind"] == "joker":
+			joker_cells.append(t["cell"])
+	_check(joker_cells.size() == 2 and not (50 in joker_cells) and joker_cells[0] != joker_cells[1],
+		"общий лимит: на клетку со скелетом Джокера не ставится, две ловушки на разных клетках")
+	_setup(40, 80)
+	_give(0, "joker_trap")
+	_choices([41, "__cancel__"])
+	used = await board._use_artifact(0, "joker_trap")
+	_check(not used and "joker_trap" in p0.artifacts, "отмена выбора клеток ничего не тратит")
+
+	print("== Талисман вождя")
+	_setup(40, 43) # 42–43 — рядом с логовом Паука-Сапиенса (44–47)
+	_give(0, "chief_talisman")
+	await board._use_artifact(0, "chief_talisman")
+	_check(p1.skip_turns == 2 and p0.artifacts.is_empty(), "рядом с логовом 1-го типа: +2 пропуска")
+	_setup(40, 80) # 79–80 — рядом с логовом Короля Бездны
+	_give(0, "chief_talisman")
+	await board._use_artifact(0, "chief_talisman")
+	_check(p1.skip_turns == 3, "рядом с логовом 2-го типа: +3 пропуска")
+	_setup(40, 71) # 70–71 — после логова Рождённого в пепле
+	_give(0, "chief_talisman")
+	await board._use_artifact(0, "chief_talisman")
+	_check(p1.skip_turns == 2, "после логова (клетка 71) тоже подходит")
+	for far in [47, 50, 60, 89]:
+		_setup(40, far)
+		_give(0, "chief_talisman")
+		used = await board._use_artifact(0, "chief_talisman")
+		_check(not used and p1.skip_turns == 0, "клетка %d не в радиусе 1–2 от логова — Талисман не сыграть" % far)
+
+# ---------------------------------------------------------------- этап 4: реакции
+
+func _t_stage4_reactions() -> void:
+	print("== Окно выбора: все артефакты")
+	_setup(10, 80)
+	_choices(["pathfinder_boots"])
+	await board._grant_artifact_choice(0, "тест")
+	_check(board.last_modal_options.size() == GameData.ARTIFACTS.size(), "в окне выбора все %d артефактов" % GameData.ARTIFACTS.size())
+	_check(GameData.ARTIFACTS.size() == 18, "в игре ровно 18 артефактов")
+	_check(GameData.HEROES.size() == 6, "в игре ровно 6 героев")
+
+	print("== Корона власти")
+	_setup(40, 80)
+	_give(0, "crown_of_power")
+	await board._use_artifact(0, "crown_of_power")
+	_check(p1.skip_turns == 2 and p0.artifacts.is_empty(), "в свой ход: соперник пропускает 2 хода")
+	_setup(40, 80)
+	board.current_turn = 1 # бросает игрок 1, отвечает игрок 0
+	_give(0, "crown_of_power")
+	_choices(["crown_of_power"])
+	await board._turn_start_window(1)
+	_check(p1.skip_turns == 2 and p0.artifacts.is_empty(), "реактивно перед броском соперника: он пропускает 2 хода")
+	_setup(40, 80)
+	board.current_turn = 1
+	_give(0, "crown_of_power")
+	_choices(["__pass__"])
+	await board._turn_start_window(1)
+	_check(p1.skip_turns == 0 and "crown_of_power" in p0.artifacts, "можно пропустить окно реакции — карта остаётся")
+
+	print("== Сфера безмолвия")
+	_setup(40, 50)
+	board.current_turn = 1
+	_give(0, "silence_sphere")
+	_check(not board._artifact_block_reason(0, "silence_sphere").is_empty(), "Сферу нельзя сыграть из меню — только как реакцию")
+	p1.dice_modifier = 1 # артефакт, разыгранный в этот ход, остаётся у владельца
+	_rolls([3])
+	_choices(["silence_sphere"])
+	await board._execute_turn()
+	_check(p1.step == 50 and board.test_rolls.size() == 1, "ход отменён: кубик не брошен, фишка на месте")
+	_check(board.current_turn == 0 and p0.artifacts.is_empty(), "право хода перешло дальше, Сфера потрачена")
+	_check(p1.dice_modifier == 1, "эффекты, уже разыгранные в ход, остаются")
+	_setup(40, 50)
+	board.current_turn = 1
+	_give(0, "silence_sphere")
+	_give(1, "black_king_rod")
+	_rolls([3])
+	_choices(["silence_sphere", "black_king_rod"])
+	await board._execute_turn()
+	_check(p1.step == 53 and p0.artifacts.is_empty() and p1.artifacts.is_empty(),
+		"Жезл чёрного короля отменил Сферу — ход состоялся (бросок 3: 50 → 53)")
+
+	print("== Щит героя")
+	_setup(40, 80)
+	_give(0, "hero_shield")
+	await board._use_artifact(0, "hero_shield")
+	_check(p0.shield_active and p0.artifacts.is_empty(), "в свой ход Щит включает защиту заранее")
+	_give(0, "hero_shield")
+	_check(not board._artifact_block_reason(0, "hero_shield").is_empty(), "второй Щит при включённой защите не играется")
+	# автоматически отражает направленный артефакт
+	board.current_turn = 1
+	_give(1, "diamond_arrow")
+	_choices([3])
+	await board._use_artifact(1, "diamond_arrow")
+	_check(p0.step == 40 and not p0.shield_active and p1.artifacts.is_empty(), "включённый Щит отразил Алмазную стрелу и погас")
+	# ненаправленный артефакт Щит не трогает
+	_setup(40, 80)
+	p0.shield_active = true
+	board.current_turn = 1
+	_give(1, "pathfinder_boots")
+	await board._use_artifact(1, "pathfinder_boots")
+	_check(p0.shield_active and p1.dice_modifier == 1, "Сапоги соперника не направлены на героя — Щит остаётся")
+	# отражает атаку чудища
+	_setup(43, 80)
+	p0.shield_active = true
+	await board._move_player_to(0, 45)
+	_check(p0.skip_turns == 0 and not p0.shield_active, "включённый Щит отразил атаку Паука-Сапиенса")
+	# отражает способность героя
+	board._assign_hero(p1, "chuck")
+	_setup(40, 42)
+	board.current_turn = 1
+	p0.shield_active = true
+	await board._activate_hero_power(1)
+	_check(p0.step == 40 and not p0.shield_active and p1.hero_uses == 0, "Щит отразил «Яростный рёв» Чака (заряд потрачен)")
+	board._assign_hero(p1, "charlie")
+	# реактивный розыгрыш карты из руки
+	_setup(40, 80)
+	board.current_turn = 1
+	_give(0, "hero_shield")
+	_give(1, "sorcery_curse")
+	_choices(["hero_shield"])
+	await board._use_artifact(1, "sorcery_curse")
+	_check(p0.dice_modifier == 0 and p0.artifacts.is_empty() and p1.artifacts.is_empty(), "Щит из руки в ответ отразил Колдовские чары")
+	_setup(43, 80)
+	_give(0, "hero_shield")
+	_choices(["hero_shield"])
+	await board._move_player_to(0, 45)
+	_check(p0.skip_turns == 0 and p0.artifacts.is_empty(), "Щит из руки в ответ отразил атаку чудища")
+	# реакция Фатиха в общей системе: Щит у бросающего отменяет переброс
+	board._assign_hero(p1, "fatih")
+	_setup(10, 80)
+	p1.hero_uses = 2
+	_give(0, "hero_shield")
+	_rolls([6, 2])
+	_choices(["hero_shield"])
+	var r: int = await board._roll_dice_for(0, true)
+	_check(r == 6 and p1.hero_uses == 1 and p0.artifacts.is_empty(), "Щит отменил переброс Фатиха: остаётся 6, заряд Фатиха потрачен")
+	_setup(10, 80)
+	p1.hero_uses = 2
+	_give(0, "hero_shield")
+	_rolls([6, 2])
+	_choices(["__pass__"])
+	r = await board._roll_dice_for(0, true)
+	_check(r == 2 and "hero_shield" in p0.artifacts, "без ответа Щитом переброс Фатиха состоялся")
+	board._assign_hero(p1, "charlie")
+
+	print("== Аркан пустоты")
+	_setup(43, 50)
+	_give(0, "void_lasso")
+	_check(not board._artifact_block_reason(0, "void_lasso").is_empty(), "Аркан нельзя сыграть из меню")
+	_choices(["void_lasso"])
+	await board._move_player_to(0, 45)
+	_check(p0.skip_turns == 0 and p1.skip_turns == 2 and p1.step == 50, "Паук-Сапиенс: пропуск 2 хода у противника, он никуда не переносится")
+	_check(p0.artifacts.is_empty(), "Аркан потрачен")
+	_setup(80, 50)
+	_give(0, "void_lasso")
+	_choices(["void_lasso"])
+	await board._move_player_to(0, 83)
+	_check(p0.skip_turns == 0 and p1.skip_turns == 3, "Король Бездны: противник пропускает 3 хода")
+	_setup(40, 50)
+	_give(0, "void_lasso")
+	_choices(["void_lasso"])
+	await board._move_player_to(0, 41) # логова нет — окно не появляется
+	_check(board.test_choices.size() == 1 and "void_lasso" in p0.artifacts, "вне логова окно реакции не показывается")
+
+	print("== Жезл чёрного короля")
+	_setup(40, 50)
+	board.current_turn = 1
+	_give(0, "black_king_rod")
+	_give(1, "diamond_arrow")
+	_choices([3, "black_king_rod"])
+	await board._use_artifact(1, "diamond_arrow")
+	_check(p0.step == 40 and p0.artifacts.is_empty() and p1.artifacts.is_empty(), "Жезл отменил Алмазную стрелу (оба артефакта потрачены)")
+	_setup(40, 50)
+	board.current_turn = 1
+	_give(0, "black_king_rod")
+	_give(1, "pathfinder_boots")
+	_choices(["black_king_rod"])
+	await board._use_artifact(1, "pathfinder_boots")
+	_check(p1.dice_modifier == 0 and p0.artifacts.is_empty(), "Жезл отменяет любой артефакт, не только направленный")
+	_setup(40, 50)
+	board.current_turn = 1
+	_give(0, "black_king_rod")
+	_give(1, "diamond_arrow")
+	_choices([3, "__pass__"])
+	await board._use_artifact(1, "diamond_arrow")
+	_check(p0.step == 37 and "black_king_rod" in p0.artifacts, "без ответа Жезлом артефакт срабатывает, Жезл остаётся")
+	_setup(40, 50)
+	board.current_turn = 1
+	_give(0, "crown_of_power")
+	_give(1, "black_king_rod")
+	_choices(["crown_of_power", "black_king_rod"])
+	await board._turn_start_window(1)
+	_check(p1.skip_turns == 0 and p0.artifacts.is_empty() and p1.artifacts.is_empty(), "Жезл отменил реактивную Корону власти")
+	_setup(40, 50)
+	_give(0, "pathfinder_boots")
+	await board._use_artifact(0, "pathfinder_boots")
+	_check(p0.dice_modifier == 1 and board.test_choices.is_empty(), "без Жезла у соперника окна реакции нет")
+
+const COVERED: Array = [
+	"diamond_arrow", "sword_of_honor", "lords_mark", "poison_arrow", "portal_scroll", "pathfinder_boots",
+	"sorcery_curse", "spellbook", "fortune_mantle", "double_dragon", "dream_scepter", "joker_trap",
+	"chief_talisman", "crown_of_power", "silence_sphere", "hero_shield", "void_lasso", "black_king_rod",
+]
+
+func _t_all_artifacts_covered() -> void:
+	print("== Покрытие артефактов сценариями")
+	var missing: Array = []
+	for aid in GameData.ARTIFACTS.keys():
+		if not (aid in COVERED):
+			missing.append(aid)
+	_check(missing.is_empty(), "каждый артефакт из GameData есть в COVERED (не покрыты: %s)" % str(missing))
+	for aid in COVERED:
+		_check(GameData.ARTIFACTS.has(aid), "артефакт %s существует в данных" % aid)

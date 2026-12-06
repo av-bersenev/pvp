@@ -20,6 +20,9 @@ class PlayerState:
 	var skip_turns: int = 0
 	var guard_active: bool = false
 	var shadow_active: bool = false
+	var shield_active: bool = false # «Щит героя» включён заранее и отразит ближайшую атаку
+	var fixed_roll: int = 0 # число «Мантии фортуны» вместо ближайшего броска хода
+	var artifact_charges: Dictionary = {} # заряды артефактов с ограничением (Книга заклинаний)
 
 	func _init(p_name: String, p_side: String, p_sprite: Sprite2D, p_route: Array[Vector2], p_offset: Vector2) -> void:
 		base_name = p_name
@@ -57,13 +60,19 @@ var skeleton_markers_root: Node2D
 
 var players: Array[PlayerState] = []
 var available_artifacts: Array[String] = [] # каждый артефакт существует в одном экземпляре на партию
-var skeleton_traps: Array = [] # [{cell: int, owner: int, node: Node2D}]
+var traps: Array = [] # [{cell: int, owner: int, node: Node2D}]
 
 var current_turn: int = 0
 var is_busy: bool = false
 var is_modal_open: bool = false
 var game_over: bool = false
 var is_auto_test: bool = false
+var turn_cancelled: bool = false # «Сфера безмолвия» отменила текущий ход
+# Тестовые подстановки (tests/scenarios.gd): значения кубика и ответы на модальные окна по порядку
+var test_rolls: Array[int] = []
+var test_choices: Array = []
+var last_modal_options: Array = [] # опции последнего окна (проверка, что в выборе все артефакты)
+var play_stats: Dictionary = {} # счётчики событий партии для автотеста: ключ -> сколько раз
 
 func _ready() -> void:
 	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -157,11 +166,20 @@ func _build_dynamic_ui() -> void:
 	content_holder.add_child(modal_grid_container)
 
 func _ask_modal(title: String, desc: String, options: Array, use_grid: bool = false) -> Variant:
+	last_modal_options = options
 	if is_auto_test:
 		await get_tree().create_timer(0.15).timeout
 		var valid: Array = options.filter(func(o): return not o.get("disabled", false) and not _is_cancel(o.get("value")))
 		if valid.is_empty():
 			return null
+		if not test_choices.is_empty():
+			var want: Variant = test_choices.pop_front()
+			if _is_cancel(want):
+				return want
+			for o in valid:
+				if typeof(o["value"]) == typeof(want) and o["value"] == want:
+					return want
+			print("ТЕСТ: ответ «%s» не найден среди вариантов окна «%s»" % [str(want), title])
 		return valid.pick_random()["value"]
 	
 	is_modal_open = true
@@ -219,7 +237,7 @@ func start_new_game(auto_draft: bool = false) -> void:
 	available_artifacts.clear()
 	for id in GameData.ARTIFACTS.keys():
 		available_artifacts.append(id)
-	_clear_skeletons()
+	_clear_traps()
 	
 	var left_route: Array[Vector2] = _build_route(path_p1_node)
 	var right_route: Array[Vector2] = _build_route(path_p2_node)
@@ -286,7 +304,7 @@ func _run_draft(force_random: bool = false) -> void:
 		if quick_random:
 			var aid: String = available_artifacts.pick_random()
 			available_artifacts.erase(aid)
-			players[i].artifacts.append(aid)
+			_give_artifact(i, aid)
 			print("Старт: %s получил «%s»" % [players[i].display_name(), GameData.ARTIFACTS[aid]["name"]])
 		else:
 			await _grant_artifact_choice(i, "Стартовый артефакт: %s" % players[i].display_name())
@@ -323,6 +341,8 @@ func _prepare_turn_ui() -> void:
 	var mod_txt: String = ""
 	if p.dice_modifier != 0:
 		mod_txt = " | Куб:%+d" % p.dice_modifier
+	if p.shield_active:
+		mod_txt += " | Щит"
 	
 	if p.skip_turns > 0:
 		roll_button.text = "Пропустить ход (%d)" % p.skip_turns
@@ -376,12 +396,17 @@ func _run_auto_test() -> void:
 
 		# В автотесте с шансом 40% игрок пробует использовать артефакт перед броском
 		var p: PlayerState = players[current_turn]
-		if p.skip_turns == 0 and not p.artifacts.is_empty() and randf() < 0.4:
-			is_busy = true
-			await _use_artifact(current_turn, p.artifacts[0])
-			is_busy = false
-			if game_over or not is_auto_test:
-				break
+		if p.skip_turns == 0 and randf() < 0.4:
+			var usable: Array = []
+			for aid in p.artifacts:
+				if _artifact_block_reason(current_turn, aid).is_empty():
+					usable.append(aid)
+			if not usable.is_empty():
+				is_busy = true
+				await _use_artifact(current_turn, usable.pick_random())
+				is_busy = false
+				if game_over or not is_auto_test:
+					break
 		
 		await _execute_turn()
 		if is_auto_test and not game_over:
@@ -396,24 +421,28 @@ func _stop_auto_test() -> void:
 	if not is_busy and not is_modal_open:
 		_prepare_turn_ui()
 
-# --- АРТЕФАКТЫ ---
 func _on_artifacts_button_pressed() -> void:
 	if is_busy or is_modal_open or game_over or is_auto_test:
 		return
-	
+
 	var p: PlayerState = players[current_turn]
 	var opts: Array = []
 	for aid in p.artifacts:
 		var a: Dictionary = GameData.ARTIFACTS[aid]
-		opts.append({"label": "%s\n%s" % [a["name"], a["desc"]], "value": aid})
+		var note: String = _artifact_block_reason(current_turn, aid)
+		opts.append({
+			"label": "%s%s\n%s" % [_artifact_title(current_turn, aid), note, a["desc"]],
+			"value": aid,
+			"disabled": not note.is_empty()
+		})
 	opts.append({"label": "Закрыть", "value": "__cancel__"})
-	
+
 	var desc := "Выберите артефакт для применения" if not p.artifacts.is_empty() else "У вас пока нет артефактов"
 	var chosen = await _ask_modal("Артефакты: %s" % p.display_name(), desc, opts)
 	if _is_cancel(chosen):
 		_prepare_turn_ui()
 		return
-	
+
 	is_busy = true
 	await _use_artifact(current_turn, chosen)
 	is_busy = false
@@ -434,20 +463,25 @@ func _grant_artifact_choice(player_idx: int, title: String) -> void:
 	var chosen = await _ask_modal(title, "Выберите один артефакт из доступных:", opts)
 	if chosen != null and chosen in available_artifacts:
 		available_artifacts.erase(chosen)
-		players[player_idx].artifacts.append(chosen)
+		_give_artifact(player_idx, chosen)
 		var aname: String = GameData.ARTIFACTS[chosen]["name"]
 		status_label.text = "%s получил: %s" % [players[player_idx].display_name(), aname]
 		print("Артефакт: %s выбрал «%s»" % [players[player_idx].display_name(), aname])
 		await get_tree().create_timer(0.7).timeout
 
-func _use_artifact(player_idx: int, aid: String) -> void:
+# Сыграть артефакт. Возвращает true, если артефакт разыгран (даже если его отменили реакцией).
+func _use_artifact(player_idx: int, aid: String, reactive: bool = false) -> bool:
 	var p: PlayerState = players[player_idx]
 	var opp_idx: int = 1 - player_idx
 	var opp: PlayerState = players[opp_idx]
 	var aname: String = GameData.ARTIFACTS[aid]["name"]
-	
+
+	if not _artifact_block_reason(player_idx, aid, reactive).is_empty():
+		return false
+
+	# 1) выбор параметров (отмена на этом шаге ничего не тратит)
 	var chosen_val: Variant = null
-	
+	var picked_cells: Array[int] = []
 	match aid:
 		"diamond_arrow":
 			var opts := []
@@ -456,7 +490,7 @@ func _use_artifact(player_idx: int, aid: String) -> void:
 			opts.append({"label": "Отмена", "value": "__cancel__"})
 			chosen_val = await _ask_modal(aname, "На сколько клеток отодвинуть %s назад?" % opp.display_name(), opts)
 			if _is_cancel(chosen_val):
-				return
+				return false
 		"sword_of_honor":
 			var opts := []
 			for n in range(1, 6):
@@ -464,7 +498,7 @@ func _use_artifact(player_idx: int, aid: String) -> void:
 			opts.append({"label": "Отмена", "value": "__cancel__"})
 			chosen_val = await _ask_modal(aname, "На сколько клеток продвинуть своего героя вперёд?", opts)
 			if _is_cancel(chosen_val):
-				return
+				return false
 		"lords_mark":
 			var opts := []
 			for delta in [-3, -2, -1, 1, 2, 3]:
@@ -473,12 +507,47 @@ func _use_artifact(player_idx: int, aid: String) -> void:
 			opts.append({"label": "Отмена", "value": "__cancel__"})
 			chosen_val = await _ask_modal(aname, "Куда передвинуть %s?" % opp.display_name(), opts)
 			if _is_cancel(chosen_val):
-				return
-	
-	# Сыгранный артефакт уходит из игры насовсем
+				return false
+		"portal_scroll":
+			var opts := []
+			for delta in [-3, -2, -1, 1, 2, 3]:
+				var dir_txt := "Вперёд на %d" % delta if delta > 0 else "Назад на %d" % abs(delta)
+				opts.append({"label": dir_txt, "value": delta})
+			opts.append({"label": "Отмена", "value": "__cancel__"})
+			chosen_val = await _ask_modal(aname, "Куда передвинуть своего героя?", opts)
+			if _is_cancel(chosen_val):
+				return false
+		"fortune_mantle":
+			var opts := []
+			for n in range(1, 7):
+				opts.append({"label": "Бросок %d" % n, "value": n})
+			opts.append({"label": "Отмена", "value": "__cancel__"})
+			chosen_val = await _ask_modal(aname, "Какое число назначить вместо броска кубика?", opts)
+			if _is_cancel(chosen_val):
+				return false
+		"joker_trap":
+			var max_cell: int = opp.route.size() - 2
+			for slot in range(1, 3):
+				var grid_opts: Array = []
+				for c in range(GameData.SHARED_START, max_cell + 1):
+					# не более одной ловушки на клетку (общий лимит со скелетами Скайрона)
+					grid_opts.append({"label": str(c), "value": c, "disabled": c in picked_cells or _has_trap_at(c)})
+				var picked = await _ask_modal("%s (%d/2)" % [aname, slot], "Выберите клетку общего трека:", grid_opts, true)
+				if _is_cancel(picked):
+					return false
+				picked_cells.append(int(picked))
+
+	# 2) артефакт уходит из руки насовсем
 	p.artifacts.erase(aid)
+	p.artifact_charges.erase(aid)
 	print("Применён артефакт: %s -> «%s»" % [p.display_name(), aname])
+	_stat("artifact:" + aid)
 	
+	# 3) реакция соперника (Жезл чёрного короля / Щит героя) может отменить действие
+	if await _artifact_negated(player_idx, aid):
+		return true
+	
+	# 4) эффект
 	match aid:
 		"diamond_arrow":
 			status_label.text = "%s: %s отходит на %d назад!" % [aname, opp.display_name(), chosen_val]
@@ -493,6 +562,11 @@ func _use_artifact(player_idx: int, aid: String) -> void:
 			status_label.text = "%s: %s сдвигается на %+d!" % [aname, opp.display_name(), delta]
 			await get_tree().create_timer(0.7).timeout
 			await _move_player_to(opp_idx, opp.step + delta)
+		"portal_scroll":
+			var delta: int = int(chosen_val)
+			status_label.text = "%s: %s сдвигается на %+d!" % [aname, p.display_name(), delta]
+			await get_tree().create_timer(0.7).timeout
+			await _move_player_to(player_idx, p.step + delta)
 		"poison_arrow":
 			opp.skip_turns += 1
 			status_label.text = "%s: %s +3 вперёд, %s пропустит ход!" % [aname, p.display_name(), opp.display_name()]
@@ -506,6 +580,41 @@ func _use_artifact(player_idx: int, aid: String) -> void:
 			opp.dice_modifier -= 1
 			status_label.text = "%s: %s теперь получает −1 к броскам!" % [aname, opp.display_name()]
 			await get_tree().create_timer(0.9).timeout
+		"crown_of_power":
+			opp.skip_turns += 2
+			status_label.text = "%s: %s пропустит 2 хода!" % [aname, opp.display_name()]
+			await get_tree().create_timer(0.9).timeout
+		"silence_sphere":
+			turn_cancelled = true
+			status_label.text = "%s: ход %s отменён!" % [aname, opp.display_name()]
+			await get_tree().create_timer(0.9).timeout
+		"hero_shield":
+			p.shield_active = true
+			status_label.text = "%s: %s под защитой до ближайшей атаки" % [aname, p.display_name()]
+			await get_tree().create_timer(0.9).timeout
+		"fortune_mantle":
+			p.fixed_roll = int(chosen_val)
+			status_label.text = "%s: вместо броска будет %d" % [aname, p.fixed_roll]
+			await get_tree().create_timer(0.8).timeout
+		"dream_scepter":
+			opp.skip_turns += 3
+			status_label.text = "%s: %s пропустит 3 хода!" % [aname, opp.display_name()]
+			await get_tree().create_timer(0.9).timeout
+		"joker_trap":
+			for c in picked_cells:
+				_spawn_trap(c, player_idx, "joker")
+			status_label.text = "%s: ловушки на клетках %d и %d!" % [aname, picked_cells[0], picked_cells[1]]
+			print("Ловушки Джокера: клетки %s" % [str(picked_cells)])
+			await get_tree().create_timer(0.9).timeout
+		"chief_talisman":
+			var mid: String = GameData.monster_near(opp.step)
+			if not mid.is_empty():
+				var m: Dictionary = GameData.MONSTERS[mid]
+				opp.skip_turns += int(m["skip"])
+				status_label.text = "%s: «%s» приручено, %s пропустит ходов: %d" % [aname, m["name"], opp.display_name(), m["skip"]]
+				print("Талисман вождя: %s +%d пропуск(а) от «%s»" % [opp.display_name(), m["skip"], m["name"]])
+				await get_tree().create_timer(0.9).timeout
+	return true
 
 # --- СИЛЫ ГЕРОЕВ (МОЖНО В СВОЙ И В ЧУЖОЙ ХОД) ---
 func _on_heroes_button_pressed() -> void:
@@ -548,12 +657,17 @@ func _hero_power_block_reason(player_idx: int) -> String:
 		return " [только в свой ход]"
 	if p.skip_turns > 0:
 		return " [ход пропускается]"
-	var dist := absi(p.step - players[1 - player_idx].step)
+	# Дистанции считаются только на общем треке: ветки 0–31 у героев разные
+	var dist := _shared_distance(player_idx)
 	match p.hero_id:
 		"jane":
+			if dist < 0:
+				return " [герои на разных ветках]"
 			if dist > 2:
 				return " [нужна дистанция <= 2, сейчас %d]" % dist
 		"chuck":
+			if dist < 0:
+				return " [герои на разных ветках]"
 			if dist < 1 or dist > 2:
 				return " [нужна дистанция 1–2, сейчас %d]" % dist
 	return ""
@@ -562,10 +676,11 @@ func _activate_hero_power(player_idx: int) -> void:
 	var p: PlayerState = players[player_idx]
 	var opp_idx: int = 1 - player_idx
 	var opp: PlayerState = players[opp_idx]
-	
+
 	if not _hero_power_block_reason(player_idx).is_empty():
 		return
 
+	_stat("hero:" + p.hero_id)
 	match p.hero_id:
 		"charlie":
 			p.hero_uses -= 1
@@ -573,95 +688,90 @@ func _activate_hero_power(player_idx: int) -> void:
 			status_label.text = "Сторожевой пёс! %s не пропустит врага в следующий ход" % p.display_name()
 			print("Сила Чарли активирована на клетке %d" % p.step)
 			await get_tree().create_timer(1.0).timeout
-			
+
 		"jane":
-			if absi(p.step - opp.step) > 2:
-				return
 			p.hero_uses -= 1
+			if await _hero_negated(player_idx):
+				return
 			p.shadow_active = true
 			status_label.text = "Шаг в тени! %s привязалась к %s" % [p.display_name(), opp.display_name()]
 			print("Сила Джейн активирована (цель: %s)" % opp.display_name())
 			await get_tree().create_timer(1.0).timeout
-			
+
 		"chuck":
 			var diff: int = opp.step - p.step
-			if absi(diff) < 1 or absi(diff) > 2:
-				return
 			p.hero_uses -= 1
+			if await _hero_negated(player_idx):
+				return
 			var target_step: int = p.step + (3 if diff > 0 else -3)
 			status_label.text = "Яростный рёв! %s отталкивает %s на клетку %d" % [p.display_name(), opp.display_name(), clampi(target_step, 0, opp.route.size() - 1)]
 			print("Сила Чака: %s (%d -> %d)" % [opp.display_name(), opp.step, target_step])
 			await get_tree().create_timer(0.8).timeout
 			await _move_player_to(opp_idx, target_step)
-			
+
 		"skairon":
 			var max_cell: int = opp.route.size() - 2
 			var picked_cells: Array[int] = []
 			for slot in range(1, 3):
 				var grid_opts: Array = []
 				for c in range(1, max_cell + 1):
-					grid_opts.append({"label": str(c), "value": c, "disabled": c in picked_cells or _has_trap_at(c)}) # не более одной ловушки на клетку
+					# не более одной ловушки на клетку
+					grid_opts.append({"label": str(c), "value": c, "disabled": c in picked_cells or _has_trap_at(c)})
 				var chosen = await _ask_modal("Бросить кости (%d/2)" % slot, "Выберите клетку для скелета:", grid_opts, true)
 				if chosen == null:
 					return
 				picked_cells.append(int(chosen))
-			
+
 			p.hero_uses -= 1
 			for c in picked_cells:
-				_spawn_skeleton_trap(c, player_idx)
+				_spawn_trap(c, player_idx, "skeleton")
 			status_label.text = "Скайрон призвал скелетов на клетки %d и %d!" % [picked_cells[0], picked_cells[1]]
 			print("Сила Скайрона: скелеты на клетках %s" % [str(picked_cells)])
 			await get_tree().create_timer(1.0).timeout
-			
+
 		"false_richard":
 			p.hero_uses -= 1
+			if await _hero_negated(player_idx):
+				return
 			await _run_duel(player_idx, true)
 
-func _spawn_skeleton_trap(cell_idx: int, owner_idx: int) -> void:
-	var opp: PlayerState = players[1 - owner_idx]
-	var marker := Node2D.new()
-	marker.global_position = opp.route[cell_idx]
-	
-	var lbl := Label.new()
-	lbl.text = "SK"
-	lbl.position = Vector2(-18, -38)
-	lbl.add_theme_font_size_override("font_size", 24)
-	lbl.add_theme_color_override("font_color", Color.WHITE)
-	lbl.add_theme_color_override("font_outline_color", Color.BLACK)
-	lbl.add_theme_constant_override("outline_size", 6)
-	marker.add_child(lbl)
-	
-	skeleton_markers_root.add_child(marker)
-	skeleton_traps.append({"cell": cell_idx, "owner": owner_idx, "node": marker})
-
 func _has_trap_at(cell_idx: int) -> bool:
-	for trap in skeleton_traps:
+	for trap in traps:
 		if trap["cell"] == cell_idx:
 			return true
 	return false
 
 # Сработавший скелет исчезает с поля
 func _remove_trap(trap: Dictionary) -> void:
-	skeleton_traps.erase(trap)
+	traps.erase(trap)
 	if is_instance_valid(trap["node"]):
 		trap["node"].queue_free()
 
-func _clear_skeletons() -> void:
-	for trap in skeleton_traps:
+func _clear_traps() -> void:
+	for trap in traps:
 		if is_instance_valid(trap["node"]):
 			trap["node"].queue_free()
-	skeleton_traps.clear()
+	traps.clear()
 
-# --- БРОСОК КУБИКА + РЕАКЦИЯ ФАТИХА ---
-func _roll_dice_for(player_idx: int) -> int:
+# is_turn_roll — основной бросок хода: на нём работают Мантия фортуны, Книга заклинаний и Амулет.
+# В поединках эти артефакты не действуют.
+func _roll_dice_for(player_idx: int, is_turn_roll: bool = false) -> int:
 	var p: PlayerState = players[player_idx]
 	var opp_idx: int = 1 - player_idx
 	var opp: PlayerState = players[opp_idx]
-	
+
 	while true:
-		var raw: int = randi_range(1, 6)
+		var raw: int
+		if is_turn_roll and p.fixed_roll > 0:
+			raw = p.fixed_roll
+			p.fixed_roll = 0
+			print("Мантия фортуны: %s назначил бросок %d" % [p.display_name(), raw])
+		else:
+			raw = _base_roll()
+		if is_turn_roll:
+			raw = await _post_roll_artifacts(player_idx, raw)
 		var result: int = maxi(0, raw + p.dice_modifier) # минимум после модификаторов — 0
-		
+
 		# Проверка реактивной способности Фатиха у противника
 		if opp.hero_id == "fatih" and opp.hero_uses > 0:
 			var mod_note := " (с учётом %+d)" % p.dice_modifier if p.dice_modifier != 0 else ""
@@ -675,24 +785,27 @@ func _roll_dice_for(player_idx: int) -> int:
 			else:
 				var ans = await _ask_modal("Невидимые страницы (%s)" % opp.display_name(), "%s выбросил %d%s. Перебросить?" % [p.display_name(), result, mod_note], opts)
 				reroll = (ans == true)
-			
+
 			if reroll:
 				opp.hero_uses -= 1
-				status_label.text = "Фатих отменяет бросок %d! Переброс..." % result
-				print("Фатих заставил %s перебросить %d (ост. зарядов: %d)" % [p.display_name(), result, opp.hero_uses])
-				await get_tree().create_timer(0.7).timeout
-				continue
-		
+				if await _hero_negated(opp_idx):
+					print("Переброс Фатиха отменён Щитом героя, остаётся %d" % result)
+				else:
+					_stat("hero:fatih")
+					status_label.text = "Фатих отменяет бросок %d! Переброс..." % result
+					print("Фатих заставил %s перебросить %d (ост. зарядов: %d)" % [p.display_name(), result, opp.hero_uses])
+					await get_tree().create_timer(0.7).timeout
+					continue
+
 		return result
 	return 1
 
-# --- ОСНОВНОЙ ХОД И ДВИЖЕНИЕ ---
 func _execute_turn() -> void:
 	var p: PlayerState = players[current_turn]
 	var opp: PlayerState = players[1 - current_turn]
 	is_busy = true
 	_set_main_buttons_disabled(true)
-	
+
 	if p.skip_turns > 0:
 		p.skip_turns -= 1
 		status_label.text = "%s пропустил ход (осталось: %d)" % [p.display_name(), p.skip_turns]
@@ -705,13 +818,29 @@ func _execute_turn() -> void:
 		is_busy = false
 		_prepare_turn_ui()
 		return
+
+	# Окно реакции соперника перед броском: Сфера безмолвия / Корона власти
+	turn_cancelled = false
+	await _turn_start_window(current_turn)
+	if turn_cancelled:
+		turn_cancelled = false
+		status_label.text = "Сфера безмолвия! Ход %s отменён" % p.display_name()
+		print("Сфера безмолвия: ход %s отменён" % p.display_name())
+		await get_tree().create_timer(0.6).timeout
+		if opp.guard_active:
+			opp.guard_active = false
+		p.fixed_roll = 0
+		current_turn = 1 - current_turn
+		is_busy = false
+		_prepare_turn_ui()
+		return
 	
-	var dice: int = await _roll_dice_for(current_turn)
+	var dice: int = await _roll_dice_for(current_turn, true)
 	var target_step: int = p.step + dice
-	
+
 	status_label.text = "%s выбросил %d" % [p.display_name(), dice]
 	print("%s бросил %d (%d -> %d)" % [p.display_name(), dice, p.step, mini(target_step, p.route.size() - 1)])
-	
+
 	if dice > 0:
 		await _move_player_to(current_turn, target_step)
 	else:
@@ -722,7 +851,8 @@ func _execute_turn() -> void:
 	# Снимаем эффект Чарли после завершения хода противника
 	if opp.guard_active:
 		opp.guard_active = false
-	
+	p.fixed_roll = 0
+
 	if not game_over:
 		current_turn = 1 - current_turn
 		is_busy = false
@@ -753,14 +883,20 @@ func _move_player_to(player_idx: int, new_step: int, is_teleport: bool = false, 
 
 	# Проверка «Сторожевого пса» Чарли: вперёд (в т.ч. телепортом) нельзя пройти через его клетку
 	# или встать на неё — остановка за 1 клетку до Чарли. Откат назад не блокируется.
-	if opp.guard_active and new_step > old_step and old_step < opp.step and new_step >= opp.step:
-		new_step = opp.step - 1
+	# Работает только когда Чарли стоит на общем треке (32+): личные ветки героев не пересекаются.
+	if opp.guard_active and opp.step >= GameData.SHARED_START and new_step > old_step \
+			and old_step < opp.step and new_step >= opp.step:
+		var stop_step: int = opp.step - 1
+		# Перенос порталом на клетку Чарли разрешён: герой встаёт на 34 и дальше не идёт
+		if via_portal and opp.step == GameData.PORTAL_TO:
+			stop_step = GameData.PORTAL_TO
+		new_step = stop_step
 		status_label.text = "Сторожевой пёс! %s остановлен на клетке %d" % [p.display_name(), new_step]
 		print("Чарли заблокировал проход %s на клетке %d" % [p.display_name(), new_step])
 		if new_step != old_step:
 			await get_tree().create_timer(0.4).timeout
 
-	# Если Чарли не пустил на 34, портал не пройден
+	# Если Чарли не пустил даже на 33 (стоит на 33 или раньше), портал не пройден
 	if via_portal and new_step < GameData.PORTAL_TO:
 		via_portal = false
 
@@ -776,6 +912,7 @@ func _move_player_to(player_idx: int, new_step: int, is_teleport: bool = false, 
 			await _animate_walk(p, old_step, GameData.PORTAL_FROM)
 		status_label.text = "Портал! %s переносится на клетку %d" % [p.display_name(), GameData.PORTAL_TO]
 		print("Портал: %s (%d -> %d)" % [p.display_name(), GameData.PORTAL_FROM, GameData.PORTAL_TO])
+		_stat("portal")
 		await get_tree().create_timer(0.5).timeout
 		await _animate_jump(p, GameData.PORTAL_TO)
 		p.step = GameData.PORTAL_TO
@@ -796,7 +933,7 @@ func _move_player_to(player_idx: int, new_step: int, is_teleport: bool = false, 
 		return
 
 	# Срабатывание «Шага в тени» Джейн после перемещения цели
-	if opp.shadow_active:
+	if opp.shadow_active and p.step >= GameData.SHARED_START:
 		opp.shadow_active = false
 		var shadow_dest: int = maxi(0, p.step - 1)
 		status_label.text = "Шаг в тени! %s переносится на клетку %d!" % [opp.display_name(), shadow_dest]
@@ -807,11 +944,17 @@ func _move_player_to(player_idx: int, new_step: int, is_teleport: bool = false, 
 			return
 
 	# Проверка скелетов Скайрона
-	for trap in skeleton_traps:
+	for trap in traps:
 		if trap["cell"] == p.step and trap["owner"] != player_idx:
+			_remove_trap(trap)
+			if trap["kind"] == "joker":
+				p.skip_turns += 2
+				status_label.text = "Ловушка Джокера на клетке %d! %s пропускает 2 хода" % [p.step, p.display_name()]
+				print("Ловушка Джокера на %d: %s +2 пропуска" % [p.step, p.display_name()])
+				await get_tree().create_timer(0.8).timeout
+				break # герой остаётся на клетке: эффекты клетки и чудища ниже тоже срабатывают
 			status_label.text = "Скелет на клетке %d! %s отходит на 2 назад" % [p.step, p.display_name()]
 			print("Скелет-ловушка на %d отбросил %s на -2" % [p.step, p.display_name()])
-			_remove_trap(trap)
 			await get_tree().create_timer(0.75).timeout
 			await _move_player_to(player_idx, p.step - 2, false, chain_depth + 1)
 			return
@@ -841,13 +984,29 @@ func _animate_jump(p: PlayerState, to_step: int) -> void:
 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
 	await tween.finished
 
-# Атака чудища: пропуск ходов. Сюда же позже подключатся реакции (Щит героя, Аркан пустоты)
+# Атака чудища по остановившемуся герою. Реакции: Щит героя (отражает), Аркан пустоты (на противника).
 func _monster_attack(player_idx: int, monster_id: String) -> void:
 	var p: PlayerState = players[player_idx]
+	var opp: PlayerState = players[1 - player_idx]
 	var m: Dictionary = GameData.MONSTERS[monster_id]
-	p.skip_turns += int(m["skip"])
-	status_label.text = "Клетка %d: %s! %s пропускает ходов: %d" % [p.step, m["name"], p.display_name(), m["skip"]]
-	print("Чудище «%s» (клетка %d): %s +%d пропуск(а)" % [m["name"], p.step, p.display_name(), m["skip"]])
+	var skip: int = int(m["skip"])
+
+	_stat("monster:" + monster_id)
+	var reaction: String = await _monster_window(player_idx, monster_id)
+	if reaction == "negated":
+		status_label.text = "Атака чудища «%s» отражена!" % m["name"]
+		await get_tree().create_timer(0.9).timeout
+		return
+	if reaction == "redirected":
+		opp.skip_turns += skip
+		status_label.text = "Аркан пустоты! «%s» нападает на %s: пропуск ходов: %d" % [m["name"], opp.display_name(), skip]
+		print("Аркан пустоты: «%s» перенаправлен на %s (+%d пропуск(а))" % [m["name"], opp.display_name(), skip])
+		await get_tree().create_timer(0.9).timeout
+		return
+
+	p.skip_turns += skip
+	status_label.text = "Клетка %d: %s! %s пропускает ходов: %d" % [p.step, m["name"], p.display_name(), skip]
+	print("Чудище «%s» (клетка %d): %s +%d пропуск(а)" % [m["name"], p.step, p.display_name(), skip])
 	await get_tree().create_timer(0.9).timeout
 
 func _get_cell_effect(p: PlayerState) -> Dictionary:
@@ -934,3 +1093,244 @@ func _run_duel(initiator_idx: int, is_richard_duel: bool = false, chain_depth: i
 		return
 	
 	await _move_player_to(loser_idx, loser.step - lose_move, false, chain_depth + 1)
+
+# Расстояние между героями на общем треке (клетки 32–90). -1, если кто-то из них ещё на личной ветке:
+# левая и правая ветки — разные дорожки, герои на них не пересекаются.
+func _shared_distance(player_idx: int) -> int:
+	var a: PlayerState = players[player_idx]
+	var b: PlayerState = players[1 - player_idx]
+	if a.step < GameData.SHARED_START or b.step < GameData.SHARED_START:
+		return -1
+	return absi(a.step - b.step)
+
+# Выдать артефакт в руку (с зарядами, если они у артефакта есть)
+func _give_artifact(player_idx: int, aid: String) -> void:
+	var p: PlayerState = players[player_idx]
+	p.artifacts.append(aid)
+	if GameData.ARTIFACTS[aid].has("charges"):
+		p.artifact_charges[aid] = int(GameData.ARTIFACTS[aid]["charges"])
+
+func _artifact_title(player_idx: int, aid: String) -> String:
+	var aname: String = GameData.ARTIFACTS[aid]["name"]
+	var p: PlayerState = players[player_idx]
+	if p.artifact_charges.has(aid):
+		return "%s (заряды: %d)" % [aname, p.artifact_charges[aid]]
+	return aname
+
+# Почему артефакт сейчас нельзя сыграть ("" — можно). reactive = играется как реакция в чужой ход.
+func _artifact_block_reason(player_idx: int, aid: String, reactive: bool = false) -> String:
+	var p: PlayerState = players[player_idx]
+	var opp: PlayerState = players[1 - player_idx]
+	if not (aid in p.artifacts):
+		return " [нет в руке]"
+	var uses: Array = GameData.ARTIFACTS[aid]["use"]
+	if not reactive:
+		if not ("turn" in uses):
+			return " [применяется после броска]" if "after_roll" in uses else " [только как реакция]"
+		if player_idx != current_turn:
+			return " [только в свой ход]"
+		if p.skip_turns > 0:
+			return " [ход пропускается]"
+	match aid:
+		"dream_scepter":
+			var d := _shared_distance(player_idx)
+			if d < 0 or d > 1:
+				return " [нужна дистанция <= 1 на общем треке]"
+		"chief_talisman":
+			if GameData.monster_near(opp.step).is_empty():
+				return " [противник не рядом с логовом]"
+		"hero_shield":
+			if p.shield_active:
+				return " [защита уже включена]"
+	return ""
+
+# Ловушка на клетке маршрута противника. kind: "skeleton" (Скайрон) или "joker" (Ловушка Джокера).
+func _spawn_trap(cell_idx: int, owner_idx: int, kind: String) -> void:
+	var opp: PlayerState = players[1 - owner_idx]
+	var marker := Node2D.new()
+	marker.global_position = opp.route[cell_idx]
+
+	var lbl := Label.new()
+	lbl.text = "SK" if kind == "skeleton" else "JK"
+	lbl.position = Vector2(-18, -38)
+	lbl.add_theme_font_size_override("font_size", 24)
+	lbl.add_theme_color_override("font_color", Color.WHITE)
+	lbl.add_theme_color_override("font_outline_color", Color.BLACK)
+	lbl.add_theme_constant_override("outline_size", 6)
+	marker.add_child(lbl)
+
+	skeleton_markers_root.add_child(marker)
+	traps.append({"cell": cell_idx, "owner": owner_idx, "kind": kind, "node": marker})
+
+# Один бросок d6 (в тестах значения можно подменить через test_rolls)
+func _base_roll() -> int:
+	if not test_rolls.is_empty():
+		return test_rolls.pop_front()
+	return randi_range(1, 6)
+
+# Артефакты «сразу после своего броска»: Книга заклинаний (переброс) и Амулет «Двойной дракон» (×2).
+# Возвращает значение кубика (до модификаторов) после всех решений игрока.
+func _post_roll_artifacts(player_idx: int, raw: int) -> int:
+	var p: PlayerState = players[player_idx]
+	while true:
+		var opts: Array = []
+		var charges: int = int(p.artifact_charges.get("spellbook", 0))
+		if "spellbook" in p.artifacts and charges > 0:
+			opts.append({"label": "Книга заклинаний: перебросить (заряды: %d)" % charges, "value": "spellbook"})
+		if "double_dragon" in p.artifacts:
+			opts.append({"label": "Амулет «Двойной дракон»: удвоить (%d → %d)" % [raw, raw * 2], "value": "double_dragon"})
+		if opts.is_empty():
+			break
+		opts.append({"label": "Оставить %d" % raw, "value": "__keep__"})
+
+		var ans = await _ask_modal("Бросок: %s" % p.display_name(), "Выпало %d. Применить артефакт?" % raw, opts)
+		if ans == "spellbook":
+			_stat("artifact:spellbook")
+			p.artifact_charges["spellbook"] = charges - 1
+			if p.artifact_charges["spellbook"] <= 0:
+				p.artifacts.erase("spellbook")
+				p.artifact_charges.erase("spellbook")
+			var old_raw := raw
+			raw = _base_roll()
+			status_label.text = "Книга заклинаний: бросок %d → %d" % [old_raw, raw]
+			print("Книга заклинаний: %s перебросил %d -> %d" % [p.display_name(), old_raw, raw])
+			await get_tree().create_timer(0.6).timeout
+		elif ans == "double_dragon":
+			_stat("artifact:double_dragon")
+			p.artifacts.erase("double_dragon")
+			raw *= 2
+			status_label.text = "Двойной дракон: бросок удвоен до %d" % raw
+			print("Двойной дракон: %s удвоил бросок до %d" % [p.display_name(), raw])
+			await get_tree().create_timer(0.6).timeout
+		else:
+			break
+	return raw
+
+# Убрать артефакт из руки (сыгран в ответ на событие)
+func _consume_artifact(player_idx: int, aid: String) -> void:
+	var p: PlayerState = players[player_idx]
+	p.artifacts.erase(aid)
+	p.artifact_charges.erase(aid)
+	print("Применён артефакт: %s -> «%s»" % [p.display_name(), GameData.ARTIFACTS[aid]["name"]])
+	_stat("artifact:" + aid)
+
+# Реакция на розыгрыш артефакта игроком actor_idx. Соперник может отменить действие
+# «Жезлом чёрного короля» (любой артефакт) или «Щитом героя» (только направленный на него).
+# Возвращает true, если действие артефакта отменено.
+func _artifact_negated(actor_idx: int, aid: String) -> bool:
+	var victim_idx: int = 1 - actor_idx
+	var victim: PlayerState = players[victim_idx]
+	var aname: String = GameData.ARTIFACTS[aid]["name"]
+	var directed: bool = GameData.ARTIFACTS[aid].get("targets", false)
+
+	# Щит, включённый заранее, срабатывает сам, без окна
+	if directed and victim.shield_active:
+		victim.shield_active = false
+		status_label.text = "Щит героя отражает «%s»!" % aname
+		print("Щит героя (%s) отразил артефакт «%s»" % [victim.display_name(), aname])
+		await get_tree().create_timer(0.8).timeout
+		return true
+
+	var opts: Array = []
+	if "black_king_rod" in victim.artifacts:
+		opts.append({"label": "Жезл чёрного короля: отменить «%s»" % aname, "value": "black_king_rod"})
+	if directed and "hero_shield" in victim.artifacts:
+		opts.append({"label": "Щит героя: отразить «%s»" % aname, "value": "hero_shield"})
+	if opts.is_empty():
+		return false
+	opts.append({"label": "Пропустить", "value": "__pass__"})
+
+	var ans = await _ask_modal("Реакция: %s" % victim.display_name(),
+		"%s разыгрывает «%s». Ответить?" % [players[actor_idx].display_name(), aname], opts)
+	if ans == "black_king_rod" or ans == "hero_shield":
+		_consume_artifact(victim_idx, ans)
+		status_label.text = "%s: «%s» отменён!" % [GameData.ARTIFACTS[ans]["name"], aname]
+		await get_tree().create_timer(0.8).timeout
+		return true
+	return false
+
+# Реакция на способность героя hero_owner_idx, направленную на соперника: «Щит героя» отменяет её.
+func _hero_negated(hero_owner_idx: int) -> bool:
+	var victim_idx: int = 1 - hero_owner_idx
+	var victim: PlayerState = players[victim_idx]
+	var ability: String = GameData.HEROES[players[hero_owner_idx].hero_id]["ability"]
+
+	if victim.shield_active:
+		victim.shield_active = false
+		status_label.text = "Щит героя отражает «%s»!" % ability
+		print("Щит героя (%s) отразил способность «%s»" % [victim.display_name(), ability])
+		await get_tree().create_timer(0.8).timeout
+		return true
+	if not ("hero_shield" in victim.artifacts):
+		return false
+
+	var opts: Array = [
+		{"label": "Щит героя: отразить «%s»" % ability, "value": "hero_shield"},
+		{"label": "Пропустить", "value": "__pass__"},
+	]
+	var ans = await _ask_modal("Реакция: %s" % victim.display_name(),
+		"%s применяет «%s». Ответить?" % [players[hero_owner_idx].display_name(), ability], opts)
+	if ans == "hero_shield":
+		_consume_artifact(victim_idx, "hero_shield")
+		status_label.text = "Щит героя отражает «%s»!" % ability
+		await get_tree().create_timer(0.8).timeout
+		return true
+	return false
+
+# Реакция на атаку чудища по игроку victim_idx. Возвращает "negated" (Щит героя),
+# "redirected" (Аркан пустоты) или "" (реакции нет).
+func _monster_window(victim_idx: int, monster_id: String) -> String:
+	var victim: PlayerState = players[victim_idx]
+	var m: Dictionary = GameData.MONSTERS[monster_id]
+
+	if victim.shield_active:
+		victim.shield_active = false
+		print("Щит героя (%s) отразил атаку чудища «%s»" % [victim.display_name(), m["name"]])
+		return "negated"
+
+	var opts: Array = []
+	if "hero_shield" in victim.artifacts:
+		opts.append({"label": "Щит героя: отразить атаку", "value": "hero_shield"})
+	if "void_lasso" in victim.artifacts:
+		opts.append({"label": "Аркан пустоты: направить атаку на противника", "value": "void_lasso"})
+	if opts.is_empty():
+		return ""
+	opts.append({"label": "Пропустить", "value": "__pass__"})
+
+	var ans = await _ask_modal("Реакция: %s" % victim.display_name(),
+		"Чудище «%s» нападает (пропуск ходов: %d). Ответить?" % [m["name"], m["skip"]], opts)
+	if ans == "hero_shield":
+		_consume_artifact(victim_idx, "hero_shield")
+		return "negated"
+	if ans == "void_lasso":
+		_consume_artifact(victim_idx, "void_lasso")
+		return "redirected"
+	return ""
+
+# Окно реакции перед броском игрока roller_idx: соперник может сыграть «Сферу безмолвия»
+# (отменить ход) или «Корону власти» (пропуск 2 ходов). Реакций можно сыграть несколько подряд.
+func _turn_start_window(roller_idx: int) -> void:
+	var responder_idx: int = 1 - roller_idx
+	var responder: PlayerState = players[responder_idx]
+	for _i in range(4):
+		var opts: Array = []
+		for aid in responder.artifacts:
+			var a: Dictionary = GameData.ARTIFACTS[aid]
+			if a.get("react_on", "") == "opp_turn" and _artifact_block_reason(responder_idx, aid, true).is_empty():
+				opts.append({"label": "%s\n%s" % [a["name"], a["desc"]], "value": aid})
+		if opts.is_empty():
+			return
+		opts.append({"label": "Пропустить", "value": "__pass__"})
+
+		var ans = await _ask_modal("Реакция: %s" % responder.display_name(),
+			"%s собирается бросить кубик. Ответить?" % players[roller_idx].display_name(), opts)
+		if ans is String and GameData.ARTIFACTS.has(ans):
+			await _use_artifact(responder_idx, ans, true)
+			if turn_cancelled or game_over:
+				return
+		else:
+			return
+
+# Счётчик событий для автотеста (см. tests/autorun.gd)
+func _stat(key: String) -> void:
+	play_stats[key] = int(play_stats.get(key, 0)) + 1

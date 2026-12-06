@@ -1,30 +1,102 @@
 class_name GameData
 extends RefCounted
 
+# Артефакты. Поля:
+#   use     — когда можно играть: "turn" (в свой ход через меню), "after_roll" (предлагается после своего
+#             броска), "react" (реактивно во всплывающем окне события)
+#   targets — действие направлено на противника (от него защищает «Щит героя»)
+#   charges — число зарядов (по умолчанию артефакт одноразовый)
+#   react_on — окно, в котором артефакт играется как реакция ("opp_turn": перед броском соперника)
 const ARTIFACTS: Dictionary = {
 	"diamond_arrow": {
 		"name": "Алмазная стрела",
 		"desc": "Отодвинь противника на 1–5 клеток назад.",
+		"use": ["turn"], "targets": true,
 	},
 	"sword_of_honor": {
 		"name": "Меч чести",
 		"desc": "Передвинь своего героя на 1–5 клеток вперёд.",
+		"use": ["turn"], "targets": false,
 	},
 	"lords_mark": {
 		"name": "Метка владыки",
 		"desc": "Передвинь противника на 1–3 клетки вперёд или назад.",
+		"use": ["turn"], "targets": true,
 	},
 	"poison_arrow": {
 		"name": "Отравленная стрела",
 		"desc": "Передвинь героя на 3 клетки вперёд. Противник пропускает ход.",
+		"use": ["turn"], "targets": true,
+	},
+	"portal_scroll": {
+		"name": "Свиток портала",
+		"desc": "Передвинь своего героя на 1–3 клетки вперёд или назад.",
+		"use": ["turn"], "targets": false,
 	},
 	"pathfinder_boots": {
 		"name": "Сапоги следопыта",
 		"desc": "До конца игры +1 к результату каждого броска кубика.",
+		"use": ["turn"], "targets": false,
 	},
 	"sorcery_curse": {
 		"name": "Колдовские чары",
 		"desc": "До конца игры противник получает −1 к каждому броску кубика.",
+		"use": ["turn"], "targets": true,
+	},
+	"spellbook": {
+		"name": "Книга заклинаний",
+		"desc": "Сразу после своего броска перебрось кубик. Не более 2 раз за партию.",
+		"use": ["after_roll"], "targets": false, "charges": 2,
+	},
+	"fortune_mantle": {
+		"name": "Мантия фортуны",
+		"desc": "Вместо броска кубика назначь любое число от 1 до 6.",
+		"use": ["turn"], "targets": false,
+	},
+	"double_dragon": {
+		"name": "Амулет «Двойной дракон»",
+		"desc": "Сразу после своего броска удвой выпавшее на кубике значение.",
+		"use": ["after_roll"], "targets": false,
+	},
+	"dream_scepter": {
+		"name": "Скипетр сновидений",
+		"desc": "Если противник на той же или соседней клетке общего трека, он пропускает 3 хода.",
+		"use": ["turn"], "targets": true,
+	},
+	"joker_trap": {
+		"name": "Ловушка Джокера",
+		"desc": "Отметь 2 разные клетки общего трека. Противник, остановившийся на одной из них, пропускает 2 хода, ловушка исчезает.",
+		"use": ["turn"], "targets": false,
+	},
+	"chief_talisman": {
+		"name": "Талисман вождя",
+		"desc": "Если противник в 1–2 клетках до или после логова чудища, он пропускает ходы от этого чудища (2 или 3).",
+		"use": ["turn"], "targets": true,
+	},
+	"crown_of_power": {
+		"name": "Корона власти",
+		"desc": "В свой ход или в ответ в чужой ход: соперник пропускает 2 хода.",
+		"use": ["turn", "react"], "react_on": "opp_turn", "targets": true,
+	},
+	"silence_sphere": {
+		"name": "Сфера безмолвия",
+		"desc": "В ответ на чужой ход: отмени ход противника, право хода сразу переходит дальше.",
+		"use": ["react"], "react_on": "opp_turn", "targets": true,
+	},
+	"hero_shield": {
+		"name": "Щит героя",
+		"desc": "Отражает атаку чудища, направленное действие артефакта или способность героя противника. В свой ход включает защиту заранее, в чужой — играется в ответ.",
+		"use": ["turn", "react"], "targets": false,
+	},
+	"void_lasso": {
+		"name": "Аркан пустоты",
+		"desc": "В ответ на атаку чудища: атака уходит на противника, он пропускает 2 или 3 хода на своей клетке.",
+		"use": ["react"], "targets": false,
+	},
+	"black_king_rod": {
+		"name": "Жезл чёрного короля",
+		"desc": "В ответ на артефакт противника: отмени его действие.",
+		"use": ["react"], "targets": false,
 	},
 }
 
@@ -116,6 +188,8 @@ const SHARED_CELLS: Dictionary = {
 
 # Портал: проход мимо клетки PORTAL_FROM или остановка на ней переносит на PORTAL_TO
 # и даёт выбор артефакта (логика — в _move_player_to)
+# Первая клетка общего трека (0–31 — личные ветки игроков, они не пересекаются)
+const SHARED_START: int = 32
 const PORTAL_FROM: int = 33
 const PORTAL_TO: int = 34
 
@@ -131,5 +205,13 @@ static func monster_at(step: int) -> String:
 	for mid in MONSTERS:
 		var m: Dictionary = MONSTERS[mid]
 		if step >= m["min"] and step <= m["max"]:
+			return mid
+	return ""
+
+# id чудища, рядом с логовом которого (1–2 клетки до или после) стоит клетка step ("" — нигде не рядом)
+static func monster_near(step: int) -> String:
+	for mid in MONSTERS:
+		var m: Dictionary = MONSTERS[mid]
+		if (step >= m["min"] - 2 and step < m["min"]) or (step > m["max"] and step <= m["max"] + 2):
 			return mid
 	return ""
