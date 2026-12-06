@@ -4,7 +4,19 @@ const AUTO_TEST_SPEED: float = 3.0
 const AUTO_TEST_HERO_CHANCE: float = 0.2 # шанс применить силу героя перед ходом в автотесте
 const MAX_CHAIN_DEPTH: int = 12
 
+# --- Камера и зоны поля ---
+const MOUNTAIN_H: float = 1158.0 * 1080.0 / 1358.0 # высота блока «Гора» в мире
+const DUNGEON_H: float = 2576.0 * 1080.0 / 4074.0 # высота блока «Подземелье»
+const WORLD_W: float = 1080.0
+const ZONE_ZOOM: float = 1.6 # крупность камеры на зоне
+const START_ZOOM: float = 2.6 # крупный план старта
+const INTRO_SECONDS: float = 1.5
+const ZONE_MOUNTAIN: String = "mountain"
+const ZONE_DUNGEON: String = "dungeon"
+const ZONE_ALL: String = "all"
+
 signal _modal_selected(value: Variant)
+signal _intro_done
 
 class PlayerState:
 	var base_name: String
@@ -57,6 +69,19 @@ var modal_desc: Label
 var modal_list_container: VBoxContainer
 var modal_grid_container: GridContainer
 var skeleton_markers_root: Node2D
+var hud_layer: CanvasLayer # поверх модального окна, чтобы обзор работал и во время выбора
+var view_buttons: Dictionary = {} # зона -> Button
+var player_cards: Array[Label] = []
+var player_card_panels: Array[PanelContainer] = []
+var peek_back_button: Button
+var intro_overlay: ColorRect
+var intro_cards: Array[Label] = []
+var camera: Camera2D
+var view_mode: String = ZONE_ALL
+var _cam_tween: Tween
+var _intro_active: bool = false
+var _intro_id: int = 0
+var force_cinematic: bool = false # тест анимаций камеры без окна: не пропускать их в headless
 
 var players: Array[PlayerState] = []
 var available_artifacts: Array[String] = [] # каждый артефакт существует в одном экземпляре на партию
@@ -76,7 +101,10 @@ var play_stats: Dictionary = {} # счётчики событий партии �
 
 func _ready() -> void:
 	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	camera = $Camera
 	_build_dynamic_ui()
+	_build_hud()
+	_camera_to(Vector2(WORLD_W / 2.0, (MOUNTAIN_H + DUNGEON_H) / 2.0), _fit_zoom(), 0.0)
 	
 	roll_button.pressed.connect(_on_roll_button_pressed)
 	auto_test_button.pressed.connect(_on_auto_test_button_pressed)
@@ -208,9 +236,11 @@ func _ask_modal(title: String, desc: String, options: Array, use_grid: bool = fa
 		btn.pressed.connect(_on_modal_btn_pressed.bind(opt["value"]))
 		target_box.add_child(btn)
 	
+	peek_back_button.visible = false
 	modal_overlay.visible = true
 	var chosen: Variant = await _modal_selected
 	modal_overlay.visible = false
+	peek_back_button.visible = false
 	is_modal_open = false
 	return chosen
 
@@ -260,6 +290,7 @@ func start_new_game(auto_draft: bool = false) -> void:
 	
 	print("=== НОВАЯ ПАРТИЯ ===")
 	await _run_draft(auto_draft)
+	await _play_intro()
 	
 	is_busy = false
 	_prepare_turn_ui()
@@ -334,6 +365,7 @@ func _prepare_turn_ui() -> void:
 	var p: PlayerState = players[current_turn]
 	_set_main_buttons_disabled(is_auto_test)
 	auto_test_button.disabled = false
+	_view_zone(_zone_of(p.step))
 	
 	artifacts_button.text = "Артефакты (%d)" % p.artifacts.size()
 	heroes_button.text = "Сила героя (%d)" % p.hero_uses
@@ -906,6 +938,7 @@ func _move_player_to(player_idx: int, new_step: int, is_teleport: bool = false, 
 
 	if via_portal:
 		# 1) дойти (или прыгнуть) до 33, 2) перенос на 34, 3) сразу выбор артефакта, 4) дошагать остаток
+		_follow_move(p, GameData.PORTAL_FROM)
 		if is_teleport:
 			await _animate_jump(p, GameData.PORTAL_FROM)
 		else:
@@ -914,13 +947,16 @@ func _move_player_to(player_idx: int, new_step: int, is_teleport: bool = false, 
 		print("Портал: %s (%d -> %d)" % [p.display_name(), GameData.PORTAL_FROM, GameData.PORTAL_TO])
 		_stat("portal")
 		await get_tree().create_timer(0.5).timeout
+		_view_zone(ZONE_DUNGEON, p.route[GameData.PORTAL_TO], 1.0) # камера переезжает в Подземелье
 		await _animate_jump(p, GameData.PORTAL_TO)
 		p.step = GameData.PORTAL_TO
 		await _grant_artifact_choice(player_idx, "Портал %d → %d — Новый артефакт (%s)" % [GameData.PORTAL_FROM, GameData.PORTAL_TO, p.display_name()])
 		await _animate_walk(p, GameData.PORTAL_TO, new_step)
 	elif is_teleport:
+		_follow_move(p, new_step)
 		await _animate_jump(p, new_step)
 	else:
+		_follow_move(p, new_step)
 		await _animate_walk(p, old_step, new_step)
 
 	p.step = new_step
@@ -1334,3 +1370,231 @@ func _turn_start_window(roller_idx: int) -> void:
 # Счётчик событий для автотеста (см. tests/autorun.gd)
 func _stat(key: String) -> void:
 	play_stats[key] = int(play_stats.get(key, 0)) + 1
+
+# --- КАМЕРА ---
+# В автотесте и в headless (tests/) все анимации камеры и паузы вступления пропускаются
+func _fast_mode() -> bool:
+	return not force_cinematic and (is_auto_test or DisplayServer.get_name() == "headless")
+
+func _zone_of(step: int) -> String:
+	return ZONE_MOUNTAIN if step <= GameData.PORTAL_FROM else ZONE_DUNGEON
+
+func _zone_title(step: int) -> String:
+	return "Гора" if step <= GameData.PORTAL_FROM else "Подземелье"
+
+func _zone_rect(zone: String) -> Rect2:
+	if zone == ZONE_MOUNTAIN:
+		return Rect2(0, 0, WORLD_W, MOUNTAIN_H)
+	if zone == ZONE_DUNGEON:
+		return Rect2(0, MOUNTAIN_H, WORLD_W, DUNGEON_H)
+	return Rect2(0, 0, WORLD_W, MOUNTAIN_H + DUNGEON_H)
+
+# Масштаб, при котором весь стол помещается в окно
+func _fit_zoom() -> float:
+	var vs: Vector2 = get_viewport_rect().size
+	var all_rect: Rect2 = _zone_rect(ZONE_ALL)
+	return minf(vs.x / all_rect.size.x, vs.y / all_rect.size.y)
+
+# Центр камеры: следуем за точкой, но не выходим за границы зоны
+func _clamped_center(target: Vector2, rect: Rect2, zoom: float) -> Vector2:
+	var half: Vector2 = get_viewport_rect().size / zoom / 2.0
+	var c := Vector2.ZERO
+	c.x = rect.get_center().x if rect.size.x <= half.x * 2.0 else clampf(target.x, rect.position.x + half.x, rect.end.x - half.x)
+	c.y = rect.get_center().y if rect.size.y <= half.y * 2.0 else clampf(target.y, rect.position.y + half.y, rect.end.y - half.y)
+	return c
+
+func _camera_to(pos: Vector2, zoom: float, duration: float = 0.9) -> void:
+	if _cam_tween != null and _cam_tween.is_valid():
+		_cam_tween.kill()
+	if duration <= 0.0 or _fast_mode():
+		camera.position = pos
+		camera.zoom = Vector2(zoom, zoom)
+		return
+	_cam_tween = create_tween().set_parallel(true).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_cam_tween.tween_property(camera, "position", pos, duration)
+	_cam_tween.tween_property(camera, "zoom", Vector2(zoom, zoom), duration)
+
+# Показать зону поля. Точка фокуса по умолчанию — активный игрок, если он в этой зоне.
+func _view_zone(zone: String, focus: Vector2 = Vector2.INF, duration: float = 0.8) -> void:
+	if players.is_empty():
+		return
+	view_mode = zone
+	_update_view_buttons()
+	if zone == ZONE_ALL:
+		_camera_to(_zone_rect(ZONE_ALL).get_center(), _fit_zoom(), duration)
+		return
+	if focus == Vector2.INF:
+		focus = _zone_rect(zone).get_center()
+		for idx in [current_turn, 1 - current_turn]:
+			var q: PlayerState = players[idx]
+			if _zone_of(q.step) == zone:
+				focus = q.route[q.step]
+				break
+	var zoom: float = _fit_zoom() * ZONE_ZOOM
+	_camera_to(_clamped_center(focus, _zone_rect(zone), zoom), zoom, duration)
+
+# Камера едет за ходящим героем, если игрок не выбрал «Весь стол»
+func _follow_move(p: PlayerState, to_step: int) -> void:
+	if view_mode == ZONE_ALL:
+		return
+	_view_zone(_zone_of(to_step), p.route[to_step], 0.5)
+
+func _update_view_buttons() -> void:
+	for zone in view_buttons.keys():
+		view_buttons[zone].button_pressed = (zone == view_mode)
+
+func _on_view_button_pressed(zone: String) -> void:
+	_view_zone(zone)
+	_peek_modal()
+
+func _cycle_view() -> void:
+	var order: Array = [ZONE_ALL, ZONE_MOUNTAIN, ZONE_DUNGEON]
+	_view_zone(order[(order.find(view_mode) + 1) % order.size()])
+	_peek_modal()
+
+# Во время выбора в модальном окне обзор прячет окно, пока игрок не вернётся к выбору
+func _peek_modal() -> void:
+	if is_modal_open and modal_overlay.visible:
+		modal_overlay.visible = false
+		peek_back_button.visible = true
+
+func _on_peek_back_pressed() -> void:
+	if is_modal_open:
+		modal_overlay.visible = true
+	peek_back_button.visible = false
+
+func _input(event: InputEvent) -> void:
+	if _intro_active:
+		var skip: bool = (event is InputEventMouseButton and event.pressed) \
+			or (event is InputEventKey and event.pressed and event.keycode == KEY_SPACE)
+		if skip:
+			_intro_done.emit()
+			get_viewport().set_input_as_handled()
+		return
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_TAB:
+		_cycle_view()
+		get_viewport().set_input_as_handled()
+
+# --- HUD: карточки игроков, кнопки обзора, вступление ---
+func _build_hud() -> void:
+	hud_layer = CanvasLayer.new()
+	hud_layer.layer = 5
+	add_child(hud_layer)
+	
+	for i in 2:
+		var panel := PanelContainer.new()
+		panel.position = Vector2(20 + i * 530, 10)
+		panel.size = Vector2(510, 92)
+		var lbl := Label.new()
+		lbl.add_theme_font_size_override("font_size", 26)
+		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		panel.add_child(lbl)
+		hud_layer.add_child(panel)
+		player_card_panels.append(panel)
+		player_cards.append(lbl)
+	
+	var titles := {ZONE_MOUNTAIN: "Гора", ZONE_DUNGEON: "Подземелье", ZONE_ALL: "Весь стол"}
+	var x: float = 20.0
+	for zone in [ZONE_MOUNTAIN, ZONE_DUNGEON, ZONE_ALL]:
+		var b := Button.new()
+		b.text = titles[zone]
+		b.toggle_mode = true
+		b.focus_mode = Control.FOCUS_NONE # Tab не должен переключать фокус кнопок
+		b.position = Vector2(x, 112)
+		b.size = Vector2(340, 60)
+		b.add_theme_font_size_override("font_size", 26)
+		b.pressed.connect(_on_view_button_pressed.bind(zone))
+		hud_layer.add_child(b)
+		view_buttons[zone] = b
+		x += 350.0
+	_update_view_buttons()
+	
+	peek_back_button = Button.new()
+	peek_back_button.text = "Вернуться к выбору"
+	peek_back_button.position = Vector2(240, 190)
+	peek_back_button.size = Vector2(600, 70)
+	peek_back_button.add_theme_font_size_override("font_size", 28)
+	peek_back_button.visible = false
+	peek_back_button.pressed.connect(_on_peek_back_pressed)
+	hud_layer.add_child(peek_back_button)
+	
+	intro_overlay = ColorRect.new()
+	intro_overlay.color = Color(0, 0, 0, 0.5)
+	intro_overlay.size = Vector2(1080, 1920)
+	intro_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	intro_overlay.visible = false
+	hud_layer.add_child(intro_overlay)
+	var row := HBoxContainer.new()
+	row.position = Vector2(20, 230)
+	row.size = Vector2(1040, 600)
+	row.add_theme_constant_override("separation", 12)
+	intro_overlay.add_child(row)
+	for i in 2:
+		if i == 1:
+			var vs := Label.new()
+			vs.text = "VS"
+			vs.add_theme_font_size_override("font_size", 64)
+			vs.add_theme_color_override("font_outline_color", Color.BLACK)
+			vs.add_theme_constant_override("outline_size", 12)
+			vs.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			row.add_child(vs)
+		var panel := PanelContainer.new()
+		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var lbl := Label.new()
+		lbl.add_theme_font_size_override("font_size", 28)
+		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		panel.add_child(lbl)
+		row.add_child(panel)
+		intro_cards.append(lbl)
+	var hint := Label.new()
+	hint.text = "Клик или Space — пропустить"
+	hint.position = Vector2(0, 860)
+	hint.size = Vector2(1080, 50)
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.add_theme_font_size_override("font_size", 28)
+	intro_overlay.add_child(hint)
+
+func _token_color(p: PlayerState) -> Color:
+	return Color(0.35, 0.5, 1.0) if p.base_name.begins_with("Синий") else Color(1.0, 0.35, 0.35)
+
+func _process(_delta: float) -> void:
+	if players.size() < 2 or player_cards.size() < 2:
+		return
+	for i in 2:
+		var p: PlayerState = players[i]
+		var txt: String = "%s\n%s · кл. %d" % [p.display_name(), _zone_title(p.step), p.step]
+		if player_cards[i].text != txt:
+			player_cards[i].text = txt
+		player_cards[i].add_theme_color_override("font_color", _token_color(p))
+		player_card_panels[i].modulate = Color.WHITE if (i == current_turn and not game_over) else Color(1, 1, 1, 0.6)
+
+# Вступление: крупный план старта + VS-оверлей, затем общий план и наезд на Гору
+func _play_intro() -> void:
+	var start_pos: Vector2 = players[0].route[0]
+	view_mode = ZONE_ALL
+	_update_view_buttons()
+	if _fast_mode():
+		_view_zone(ZONE_MOUNTAIN)
+		return
+	_camera_to(start_pos, _fit_zoom() * START_ZOOM, 0.0)
+	for i in 2:
+		var p: PlayerState = players[i]
+		var h: Dictionary = GameData.HEROES[p.hero_id]
+		var art: String = "—"
+		if not p.artifacts.is_empty():
+			art = GameData.ARTIFACTS[p.artifacts[0]]["name"]
+		intro_cards[i].text = "%s\n\n%s\n«%s»\n%s\n\nСтартовый артефакт:\n%s" % [p.base_name, h["name"], h["ability"], h["desc"], art]
+		intro_cards[i].add_theme_color_override("font_color", _token_color(p))
+	intro_overlay.visible = true
+	_intro_active = true
+	_intro_id += 1
+	var my_id: int = _intro_id
+	get_tree().create_timer(INTRO_SECONDS).timeout.connect(func(): if _intro_active and _intro_id == my_id: _intro_done.emit())
+	await _intro_done
+	_intro_active = false
+	intro_overlay.visible = false
+	_view_zone(ZONE_ALL, Vector2.INF, 1.0)
+	await get_tree().create_timer(1.1).timeout
+	_view_zone(ZONE_MOUNTAIN, Vector2.INF, 1.0)
+	await get_tree().create_timer(1.0).timeout
