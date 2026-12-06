@@ -439,26 +439,26 @@ texture = ExtResource("3_cmh4g")
 [node name="UI" type="CanvasLayer" parent="." unique_id=1338196594]
 
 [node name="AutoTestButton" type="Button" parent="UI" unique_id=1754907115]
-offset_left = 290.0
-offset_top = 1783.0
-offset_right = 790.0
-offset_bottom = 1903.0
-theme_override_font_sizes/font_size = 42
+offset_left = 340.0
+offset_top = 1884.0
+offset_right = 740.0
+offset_bottom = 1912.0
+theme_override_font_sizes/font_size = 18
 text = "автотест"
 
 [node name="StatusLabel" type="Label" parent="UI" unique_id=920255855]
-offset_left = 140.0
-offset_top = 1580.0
-offset_right = 940.0
-offset_bottom = 1660.0
-theme_override_font_sizes/font_size = 42
+offset_left = 40.0
+offset_top = 1558.0
+offset_right = 1040.0
+offset_bottom = 1634.0
+theme_override_font_sizes/font_size = 28
 text = "Нажмите кнопку для хода"
 horizontal_alignment = 1
 
 [node name="RollButton" type="Button" parent="UI" unique_id=1160386785]
-offset_left = 290.0
-offset_top = 1647.0
-offset_right = 790.0
-offset_bottom = 1767.0
-theme_override_font_sizes/font_size = 42
+offset_left = 40.0
+offset_top = 1650.0
+offset_right = 1040.0
+offset_bottom = 1770.0
+theme_override_font_sizes/font_size = 44
 text = "Бросить кубик"

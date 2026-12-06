@@ -69,6 +69,15 @@ var modal_title: Label
 var modal_desc: Label
 var modal_list_container: VBoxContainer
 var modal_grid_container: GridContainer
+var modal_card_grid: GridContainer # 2 колонки карточек (артефакты, герои)
+var modal_footer: VBoxContainer # кнопки под карточками («Закрыть», «Пропустить»), вне прокрутки
+var bottom_panel: Panel
+var victory_overlay: ColorRect
+var victory_title: Label
+var victory_desc: Label
+var player_chip_boxes: Array[HFlowContainer] = []
+var _card_sig: Array[String] = ["", ""]
+var _card_active: Array[int] = [-1, -1]
 var skeleton_markers_root: Node2D
 var hud_layer: CanvasLayer # поверх модального окна, чтобы обзор работал и во время выбора
 var view_buttons: Dictionary = {} # зона -> Button
@@ -108,6 +117,7 @@ func _ready() -> void:
 	camera = $Camera
 	_build_dynamic_ui()
 	_build_hud()
+	_build_victory_overlay()
 	_camera_to(Vector2(WORLD_W / 2.0, (MOUNTAIN_H + DUNGEON_H) / 2.0), _fit_zoom(), 0.0)
 	
 	roll_button.pressed.connect(_on_roll_button_pressed)
@@ -127,22 +137,58 @@ func _build_dynamic_ui() -> void:
 	add_child(skeleton_markers_root)
 	move_child(skeleton_markers_root, $Players.get_index()) # значки ловушек лежат под фишками
 	
+	# Нижняя панель действий: подложка, статус, «Бросить кубик», артефакты/силы героев, автотест
+	bottom_panel = Panel.new()
+	bottom_panel.position = Vector2(0, 1540)
+	bottom_panel.size = Vector2(1080, 380)
+	bottom_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	var bp_style := UITheme.box(Color(UITheme.SLATE, 0.94), UITheme.GOLD, 3, 0)
+	bp_style.border_width_left = 0
+	bp_style.border_width_right = 0
+	bp_style.border_width_bottom = 0
+	bottom_panel.add_theme_stylebox_override("panel", bp_style)
+	ui_layer.add_child(bottom_panel)
+	ui_layer.move_child(bottom_panel, 0) # под кнопками сцены
+	
+	status_label.position = Vector2(40, 1558)
+	status_label.size = Vector2(1000, 76)
+	status_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	status_label.add_theme_font_size_override("font_size", 28)
+	status_label.add_theme_color_override("font_color", UITheme.PARCHMENT)
+	status_label.add_theme_stylebox_override("normal", UITheme.box(UITheme.SLATE_DARK, UITheme.GOLD_DARK, 2, 10, Vector4(14, 6, 14, 6)))
+	
+	roll_button.position = Vector2(40, 1650)
+	roll_button.size = Vector2(1000, 120)
+	UITheme.style_button(roll_button, "gold", 44)
+	
 	artifacts_button = Button.new()
 	artifacts_button.text = "Артефакты (0)"
-	artifacts_button.position = Vector2(80, 1825)
-	artifacts_button.size = Vector2(440, 80)
-	artifacts_button.add_theme_font_size_override("font_size", 28)
+	artifacts_button.position = Vector2(40, 1785)
+	artifacts_button.size = Vector2(490, 96)
+	UITheme.style_button(artifacts_button, "stone", 30)
 	ui_layer.add_child(artifacts_button)
 	
 	heroes_button = Button.new()
-	heroes_button.text = "Силы героев"
-	heroes_button.position = Vector2(560, 1825)
-	heroes_button.size = Vector2(440, 80)
-	heroes_button.add_theme_font_size_override("font_size", 28)
+	heroes_button.text = "Сила героя"
+	heroes_button.position = Vector2(550, 1785)
+	heroes_button.size = Vector2(490, 96)
+	UITheme.style_button(heroes_button, "stone", 30)
 	ui_layer.add_child(heroes_button)
 	
+	auto_test_button.position = Vector2(340, 1890)
+	auto_test_button.size = Vector2(400, 20)
+	auto_test_button.custom_minimum_size = Vector2(400, 0)
+	UITheme.style_button(auto_test_button, "stone", 18)
+	for st in ["normal", "hover", "pressed", "disabled"]:
+		var sb: StyleBoxFlat = auto_test_button.get_theme_stylebox(st).duplicate()
+		sb.content_margin_top = 2
+		sb.content_margin_bottom = 2
+		auto_test_button.add_theme_stylebox_override(st, sb)
+	auto_test_button.size = Vector2(400, 28)
+	auto_test_button.position = Vector2(340, 1884)
+	
 	modal_overlay = ColorRect.new()
-	modal_overlay.color = Color(0, 0, 0, 0.78)
+	modal_overlay.color = UITheme.SHADE
 	modal_overlay.position = Vector2.ZERO
 	modal_overlay.size = Vector2(1080, 1920)
 	modal_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -150,35 +196,33 @@ func _build_dynamic_ui() -> void:
 	ui_layer.add_child(modal_overlay)
 	
 	var panel := PanelContainer.new()
-	panel.position = Vector2(60, 220)
-	panel.size = Vector2(960, 1460)
+	panel.position = Vector2(40, 190)
+	panel.size = Vector2(1000, 1500)
+	panel.add_theme_stylebox_override("panel", UITheme.window_style())
 	modal_overlay.add_child(panel)
 	
-	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 32)
-	margin.add_theme_constant_override("margin_right", 32)
-	margin.add_theme_constant_override("margin_top", 32)
-	margin.add_theme_constant_override("margin_bottom", 32)
-	panel.add_child(margin)
-	
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 18)
-	margin.add_child(vbox)
+	vbox.add_theme_constant_override("separation", 16)
+	panel.add_child(vbox)
 	
 	modal_title = Label.new()
 	modal_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	modal_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	modal_title.add_theme_font_size_override("font_size", 36)
+	modal_title.add_theme_color_override("font_color", UITheme.GOLD_LIGHT)
+	modal_title.add_theme_stylebox_override("normal", UITheme.title_style())
 	vbox.add_child(modal_title)
 	
 	modal_desc = Label.new()
 	modal_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	modal_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	modal_desc.add_theme_font_size_override("font_size", 24)
+	modal_desc.add_theme_font_size_override("font_size", 25)
+	modal_desc.add_theme_color_override("font_color", UITheme.PARCHMENT)
 	vbox.add_child(modal_desc)
 	
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	vbox.add_child(scroll)
 	
 	var content_holder := VBoxContainer.new()
@@ -191,12 +235,36 @@ func _build_dynamic_ui() -> void:
 	modal_list_container.add_theme_constant_override("separation", 14)
 	content_holder.add_child(modal_list_container)
 	
+	modal_card_grid = GridContainer.new()
+	modal_card_grid.columns = 2
+	modal_card_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	modal_card_grid.add_theme_constant_override("h_separation", 16)
+	modal_card_grid.add_theme_constant_override("v_separation", 16)
+	content_holder.add_child(modal_card_grid)
+	
 	modal_grid_container = GridContainer.new()
 	modal_grid_container.columns = 6
 	modal_grid_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	modal_grid_container.add_theme_constant_override("h_separation", 10)
 	modal_grid_container.add_theme_constant_override("v_separation", 10)
 	content_holder.add_child(modal_grid_container)
+	
+	modal_footer = VBoxContainer.new()
+	modal_footer.add_theme_constant_override("separation", 12)
+	vbox.add_child(modal_footer)
+
+# Данные карточки артефакта: название, метки типа применения, описание, причина недоступности
+func _artifact_card(a: Dictionary, title: String, note: String = "") -> Dictionary:
+	return {"title": title, "tags": UITheme.artifact_tags(a["use"]), "desc": a["desc"], "note": note}
+
+func _hero_card(h: Dictionary, owner: String = "", extra: String = "", note: String = "") -> Dictionary:
+	var sub: String = "«%s»" % h["ability"]
+	if not owner.is_empty():
+		sub = "%s\n%s" % [owner, sub]
+	var desc: String = h["desc"]
+	if not extra.is_empty():
+		desc += "\n" + extra
+	return {"title": h["name"] if owner.is_empty() else h["short_name"], "subtitle": sub, "desc": desc, "note": note}
 
 func _ask_modal(title: String, desc: String, options: Array, use_grid: bool = false) -> Variant:
 	last_modal_options = options
@@ -222,24 +290,40 @@ func _ask_modal(title: String, desc: String, options: Array, use_grid: bool = fa
 	modal_desc.text = desc
 	modal_desc.visible = not desc.is_empty()
 	
-	for child in modal_list_container.get_children():
-		child.queue_free()
-	for child in modal_grid_container.get_children():
-		child.queue_free()
+	for box in [modal_list_container, modal_grid_container, modal_card_grid, modal_footer]:
+		for child in box.get_children():
+			box.remove_child(child)
+			child.queue_free()
 	
+	var has_cards: bool = options.any(func(o): return o.has("card"))
 	modal_list_container.visible = not use_grid
 	modal_grid_container.visible = use_grid
-	var target_box: Container = modal_grid_container if use_grid else modal_list_container
+	modal_card_grid.visible = has_cards
+	var seen_card: bool = false
 	
 	for opt in options:
+		var disabled: bool = opt.get("disabled", false)
+		if opt.has("card"):
+			seen_card = true
+			var card: PanelContainer = UITheme.make_card(opt["card"], disabled)
+			var cbtn: Button = card.get_child(card.get_child_count() - 1)
+			cbtn.pressed.connect(_on_modal_btn_pressed.bind(opt["value"]))
+			modal_card_grid.add_child(card)
+			continue
 		var btn := Button.new()
 		btn.text = opt["label"]
-		btn.disabled = opt.get("disabled", false)
-		btn.custom_minimum_size = Vector2(130, 82) if use_grid else Vector2(0, 96)
+		btn.disabled = disabled
+		btn.custom_minimum_size = Vector2(130, 90) if use_grid else Vector2(0, 100)
 		btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		btn.add_theme_font_size_override("font_size", 26 if use_grid else 24)
+		var is_gold: bool = opt["value"] is String and opt["value"] == "__random_all__"
+		UITheme.style_button(btn, "gold" if is_gold else "stone", 26)
 		btn.pressed.connect(_on_modal_btn_pressed.bind(opt["value"]))
-		target_box.add_child(btn)
+		if has_cards and seen_card:
+			modal_footer.add_child(btn)
+		elif use_grid:
+			modal_grid_container.add_child(btn)
+		else:
+			modal_list_container.add_child(btn) # при карточках — кнопки над ними
 	
 	peek_back_button.visible = false
 	modal_picks_cells = use_grid
@@ -270,6 +354,7 @@ func _set_main_buttons_disabled(disabled: bool) -> void:
 # --- НОВАЯ ПАРТИЯ И ДРАФТ ---
 func start_new_game(auto_draft: bool = false) -> void:
 	game_over = false
+	victory_overlay.visible = false
 	is_busy = true
 	current_turn = 0
 	
@@ -326,7 +411,8 @@ func _run_draft(force_random: bool = false) -> void:
 			var h: Dictionary = GameData.HEROES[hid]
 			opts.append({
 				"label": "%s — «%s»\n%s" % [h["name"], h["ability"], h["desc"]],
-				"value": hid
+				"value": hid,
+				"card": _hero_card(h)
 			})
 		
 		var chosen = await _ask_modal("Выбор героя: %s" % players[i].base_name, "Выберите персонажа для партии", opts)
@@ -474,7 +560,8 @@ func _on_artifacts_button_pressed() -> void:
 		opts.append({
 			"label": "%s%s\n%s" % [_artifact_title(current_turn, aid), note, a["desc"]],
 			"value": aid,
-			"disabled": not note.is_empty()
+			"disabled": not note.is_empty(),
+			"card": _artifact_card(a, _artifact_title(current_turn, aid), note.strip_edges())
 		})
 	opts.append({"label": "Закрыть", "value": "__cancel__"})
 
@@ -499,7 +586,7 @@ func _grant_artifact_choice(player_idx: int, title: String) -> void:
 	var opts: Array = []
 	for aid in available_artifacts:
 		var a: Dictionary = GameData.ARTIFACTS[aid]
-		opts.append({"label": "%s\n%s" % [a["name"], a["desc"]], "value": aid})
+		opts.append({"label": "%s\n%s" % [a["name"], a["desc"]], "value": aid, "card": _artifact_card(a, a["name"])})
 	
 	var chosen = await _ask_modal(title, "Выберите один артефакт из доступных:", opts)
 	if chosen != null and chosen in available_artifacts:
@@ -671,7 +758,8 @@ func _on_heroes_button_pressed() -> void:
 		opts.append({
 			"label": "%s — «%s» (ост: %d)%s\n%s" % [p.display_name(), h["ability"], p.hero_uses, note, h["desc"]],
 			"value": i,
-			"disabled": not note.is_empty()
+			"disabled": not note.is_empty(),
+			"card": _hero_card(h, p.display_name(), "Осталось применений: %d" % p.hero_uses, note.strip_edges())
 		})
 	opts.append({"label": "Закрыть", "value": "__cancel__"})
 	
@@ -974,6 +1062,7 @@ func _move_player_to(player_idx: int, new_step: int, is_teleport: bool = false, 
 	if p.step >= max_index:
 		game_over = true
 		status_label.text = "Победил: %s!" % p.display_name()
+		_show_victory(p)
 		print("ПОБЕДА: %s достиг клетки %d" % [p.display_name(), p.step])
 		return
 
@@ -1443,7 +1532,7 @@ func _turn_start_window(roller_idx: int) -> void:
 		for aid in responder.artifacts:
 			var a: Dictionary = GameData.ARTIFACTS[aid]
 			if a.get("react_on", "") == "opp_turn" and _artifact_block_reason(responder_idx, aid, true).is_empty():
-				opts.append({"label": "%s\n%s" % [a["name"], a["desc"]], "value": aid})
+				opts.append({"label": "%s\n%s" % [a["name"], a["desc"]], "value": aid, "card": _artifact_card(a, a["name"])})
 		if opts.is_empty():
 			return
 		opts.append({"label": "Пропустить", "value": "__pass__"})
@@ -1599,14 +1688,24 @@ func _build_hud() -> void:
 	for i in 2:
 		var panel := PanelContainer.new()
 		panel.position = Vector2(20 + i * 530, 10)
-		panel.size = Vector2(510, 92)
+		panel.size = Vector2(510, 108)
+		panel.add_theme_stylebox_override("panel", _player_card_style(i, false))
+		var vb := VBoxContainer.new()
+		vb.add_theme_constant_override("separation", 4)
+		panel.add_child(vb)
 		var lbl := Label.new()
 		lbl.add_theme_font_size_override("font_size", 26)
-		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		panel.add_child(lbl)
+		lbl.clip_text = true
+		lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		vb.add_child(lbl)
+		var chips := HFlowContainer.new()
+		chips.add_theme_constant_override("h_separation", 6)
+		chips.add_theme_constant_override("v_separation", 4)
+		vb.add_child(chips)
 		hud_layer.add_child(panel)
 		player_card_panels.append(panel)
 		player_cards.append(lbl)
+		player_chip_boxes.append(chips)
 	
 	var titles := {ZONE_MOUNTAIN: "Гора", ZONE_DUNGEON: "Подземелье", ZONE_ALL: "Весь стол"}
 	var x: float = 20.0
@@ -1615,9 +1714,9 @@ func _build_hud() -> void:
 		b.text = titles[zone]
 		b.toggle_mode = true
 		b.focus_mode = Control.FOCUS_NONE # Tab не должен переключать фокус кнопок
-		b.position = Vector2(x, 112)
-		b.size = Vector2(340, 60)
-		b.add_theme_font_size_override("font_size", 26)
+		b.position = Vector2(x, 128)
+		b.size = Vector2(340, 84)
+		UITheme.style_button(b, "view", 30)
 		b.pressed.connect(_on_view_button_pressed.bind(zone))
 		hud_layer.add_child(b)
 		view_buttons[zone] = b
@@ -1627,15 +1726,15 @@ func _build_hud() -> void:
 	
 	peek_back_button = Button.new()
 	peek_back_button.text = "Вернуться к выбору"
-	peek_back_button.position = Vector2(240, 190)
-	peek_back_button.size = Vector2(600, 70)
-	peek_back_button.add_theme_font_size_override("font_size", 28)
+	peek_back_button.position = Vector2(240, 230)
+	peek_back_button.size = Vector2(600, 90)
+	UITheme.style_button(peek_back_button, "gold", 30)
 	peek_back_button.visible = false
 	peek_back_button.pressed.connect(_on_peek_back_pressed)
 	hud_layer.add_child(peek_back_button)
 	
 	intro_overlay = ColorRect.new()
-	intro_overlay.color = Color(0, 0, 0, 0.5)
+	intro_overlay.color = Color(UITheme.SLATE, 0.6)
 	intro_overlay.size = Vector2(1080, 1920)
 	intro_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 	intro_overlay.visible = false
@@ -1650,14 +1749,17 @@ func _build_hud() -> void:
 			var vs := Label.new()
 			vs.text = "VS"
 			vs.add_theme_font_size_override("font_size", 64)
-			vs.add_theme_color_override("font_outline_color", Color.BLACK)
-			vs.add_theme_constant_override("outline_size", 12)
+			vs.add_theme_color_override("font_color", UITheme.GOLD_LIGHT)
+			vs.add_theme_color_override("font_outline_color", UITheme.SLATE_DARK)
+			vs.add_theme_constant_override("outline_size", 14)
 			vs.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			row.add_child(vs)
 		var panel := PanelContainer.new()
 		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		panel.add_theme_stylebox_override("panel", UITheme.card_style())
 		var lbl := Label.new()
-		lbl.add_theme_font_size_override("font_size", 28)
+		lbl.add_theme_font_size_override("font_size", 27)
+		lbl.add_theme_color_override("font_color", UITheme.INK)
 		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		panel.add_child(lbl)
@@ -1669,21 +1771,109 @@ func _build_hud() -> void:
 	hint.size = Vector2(1080, 50)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint.add_theme_font_size_override("font_size", 28)
+	hint.add_theme_color_override("font_color", UITheme.GOLD_LIGHT)
 	intro_overlay.add_child(hint)
 
 func _token_color(p: PlayerState) -> Color:
-	return Color(0.35, 0.5, 1.0) if p.base_name.begins_with("Синий") else Color(1.0, 0.35, 0.35)
+	return UITheme.P1_COLOR if p.base_name.begins_with("Синий") else UITheme.P2_COLOR
+
+# Карточка игрока вверху: цветная полоса слева, золотая рамка у активного
+func _player_card_style(i: int, active: bool) -> StyleBoxFlat:
+	var col: Color = UITheme.P1_COLOR if i == 0 else UITheme.P2_COLOR
+	if players.size() == 2:
+		col = _token_color(players[i])
+	var st := UITheme.box(Color(UITheme.SLATE, 0.92), UITheme.GOLD if active else col.darkened(0.2), 3 if active else 2, 12, Vector4(18, 6, 12, 6))
+	st.border_width_left = 12
+	if active:
+		st.shadow_color = Color(UITheme.GOLD, 0.45)
+		st.shadow_size = 10
+	return st
+
+func _build_victory_overlay() -> void:
+	victory_overlay = ColorRect.new()
+	victory_overlay.color = Color(UITheme.SLATE_DARK, 0.78)
+	victory_overlay.size = Vector2(1080, 1920)
+	victory_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	victory_overlay.visible = false
+	hud_layer.add_child(victory_overlay)
+	var panel := PanelContainer.new()
+	panel.position = Vector2(90, 560)
+	panel.size = Vector2(900, 640)
+	panel.add_theme_stylebox_override("panel", UITheme.window_style())
+	victory_overlay.add_child(panel)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 22)
+	vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	panel.add_child(vb)
+	var crown := UITheme.make_label("ПОБЕДА", 84, UITheme.GOLD_LIGHT, false)
+	crown.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(crown)
+	victory_title = UITheme.make_label("", 44, UITheme.PARCHMENT)
+	victory_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(victory_title)
+	victory_desc = UITheme.make_label("", 28, UITheme.PARCHMENT_DARK)
+	victory_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(victory_desc)
+	var again := Button.new()
+	again.text = "Новая партия"
+	again.custom_minimum_size = Vector2(0, 120)
+	UITheme.style_button(again, "gold", 44)
+	again.pressed.connect(_on_victory_again_pressed)
+	vb.add_child(again)
+	var view := Button.new()
+	view.text = "Посмотреть поле"
+	view.custom_minimum_size = Vector2(0, 90)
+	UITheme.style_button(view, "stone", 30)
+	view.pressed.connect(func(): victory_overlay.visible = false)
+	vb.add_child(view)
+
+func _show_victory(p: PlayerState) -> void:
+	if _fast_mode():
+		return
+	victory_title.text = p.display_name()
+	victory_desc.text = "Достиг клетки %d и выиграл партию" % p.step
+	victory_overlay.visible = true
+
+func _on_victory_again_pressed() -> void:
+	victory_overlay.visible = false
+	if game_over and not is_busy and not is_modal_open:
+		await start_new_game(false)
 
 func _process(_delta: float) -> void:
 	if players.size() < 2 or player_cards.size() < 2:
 		return
 	for i in 2:
 		var p: PlayerState = players[i]
-		var txt: String = "%s\n%s · кл. %d" % [p.display_name(), _zone_title(p.step), p.step]
+		var txt: String = p.display_name()
 		if player_cards[i].text != txt:
 			player_cards[i].text = txt
 		player_cards[i].add_theme_color_override("font_color", _token_color(p))
-		player_card_panels[i].modulate = Color.WHITE if (i == current_turn and not game_over) else Color(1, 1, 1, 0.6)
+		var active: bool = i == current_turn and not game_over
+		var sig: String = "%d|%d|%d|%d|%d|%s|%s" % [p.step, p.hero_uses, p.dice_modifier, p.skip_turns, 1 if p.shield_active else 0, p.hero_id, p.base_name]
+		if sig != _card_sig[i]:
+			_card_sig[i] = sig
+			_rebuild_chips(i, p)
+		var st_key: int = (1 if active else 0) + (2 if p.base_name.begins_with("Синий") else 0)
+		if _card_active[i] != st_key:
+			_card_active[i] = st_key
+			player_card_panels[i].add_theme_stylebox_override("panel", _player_card_style(i, active))
+		player_card_panels[i].modulate = Color.WHITE if active else Color(1, 1, 1, 0.7)
+
+# Плашки статуса: зона и клетка, заряды силы, модификатор кубика, пропуски хода, щит
+func _rebuild_chips(i: int, p: PlayerState) -> void:
+	var box: HFlowContainer = player_chip_boxes[i]
+	for c in box.get_children():
+		box.remove_child(c)
+		c.queue_free()
+	box.add_child(UITheme.make_chip("%s · кл. %d" % [_zone_title(p.step), p.step], UITheme.SLATE_LIGHT, 20, UITheme.PARCHMENT))
+	if not p.hero_id.is_empty():
+		box.add_child(UITheme.make_chip("Сила: %d" % p.hero_uses, UITheme.GOLD_DARK if p.hero_uses > 0 else Color("#4A4636"), 20))
+	if p.dice_modifier != 0:
+		box.add_child(UITheme.make_chip("Куб %+d" % p.dice_modifier, Color("#3F7D4E") if p.dice_modifier > 0 else Color("#8A3B3B"), 20))
+	if p.skip_turns > 0:
+		box.add_child(UITheme.make_chip("Пропуск ×%d" % p.skip_turns, Color("#8A3B3B"), 20))
+	if p.shield_active:
+		box.add_child(UITheme.make_chip("Щит", Color("#3C6EA5"), 20))
 
 # Вступление: крупный план старта + VS-оверлей, затем общий план и наезд на Гору
 func _play_intro() -> void:
