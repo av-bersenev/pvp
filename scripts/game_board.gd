@@ -14,6 +14,7 @@ const INTRO_SECONDS: float = 1.5
 const ZONE_MOUNTAIN: String = "mountain"
 const ZONE_DUNGEON: String = "dungeon"
 const ZONE_ALL: String = "all"
+const ZONE_FREE: String = "free" # камеру сдвинули мышкой/пальцем
 
 signal _modal_selected(value: Variant)
 signal _intro_done
@@ -80,6 +81,9 @@ var camera: Camera2D
 var view_mode: String = ZONE_ALL
 var _cam_tween: Tween
 var _intro_active: bool = false
+var modal_picks_cells: bool = false # открыто окно выбора клетки на карте (обзор разрешён)
+var _dragging: bool = false
+var finish_marker: Node2D
 var _intro_id: int = 0
 var force_cinematic: bool = false # тест анимаций камеры без окна: не пропускать их в headless
 
@@ -121,6 +125,7 @@ func _build_dynamic_ui() -> void:
 	skeleton_markers_root = Node2D.new()
 	skeleton_markers_root.name = "SkeletonMarkers"
 	add_child(skeleton_markers_root)
+	move_child(skeleton_markers_root, $Players.get_index()) # значки ловушек лежат под фишками
 	
 	artifacts_button = Button.new()
 	artifacts_button.text = "Артефакты (0)"
@@ -237,11 +242,15 @@ func _ask_modal(title: String, desc: String, options: Array, use_grid: bool = fa
 		target_box.add_child(btn)
 	
 	peek_back_button.visible = false
+	modal_picks_cells = use_grid
+	_refresh_view_ui()
 	modal_overlay.visible = true
 	var chosen: Variant = await _modal_selected
 	modal_overlay.visible = false
 	peek_back_button.visible = false
+	modal_picks_cells = false
 	is_modal_open = false
+	_refresh_view_ui()
 	return chosen
 
 # Безопасная проверка отмены: значения опций бывают int/bool/String,
@@ -1185,18 +1194,99 @@ func _spawn_trap(cell_idx: int, owner_idx: int, kind: String) -> void:
 	var opp: PlayerState = players[1 - owner_idx]
 	var marker := Node2D.new()
 	marker.global_position = opp.route[cell_idx]
+	marker.z_index = 1
+
+	# значок поверх клетки: красный — скелет Скайрона, фиолетовый — Ловушка Джокера
+	var color: Color = Color(0.85, 0.12, 0.12) if kind == "skeleton" else Color(0.55, 0.2, 0.85)
+	var badge := Polygon2D.new()
+	badge.polygon = _circle_points(15.0)
+	badge.color = color
+	marker.add_child(badge)
+	var ring := Line2D.new()
+	ring.points = _circle_points(15.0)
+	ring.closed = true
+	ring.width = 3.0
+	ring.default_color = Color.WHITE
+	marker.add_child(ring)
 
 	var lbl := Label.new()
-	lbl.text = "SK" if kind == "skeleton" else "JK"
-	lbl.position = Vector2(-18, -38)
-	lbl.add_theme_font_size_override("font_size", 24)
+	lbl.text = "СК" if kind == "skeleton" else "ДЖ"
+	lbl.size = Vector2(30, 30)
+	lbl.position = Vector2(-15, -15)
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl.add_theme_font_size_override("font_size", 14)
 	lbl.add_theme_color_override("font_color", Color.WHITE)
 	lbl.add_theme_color_override("font_outline_color", Color.BLACK)
-	lbl.add_theme_constant_override("outline_size", 6)
+	lbl.add_theme_constant_override("outline_size", 4)
 	marker.add_child(lbl)
 
 	skeleton_markers_root.add_child(marker)
 	traps.append({"cell": cell_idx, "owner": owner_idx, "kind": kind, "node": marker})
+
+func _circle_points(radius: float, count: int = 24) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	for i in count:
+		var a: float = TAU * float(i) / float(count)
+		pts.append(Vector2(cos(a), sin(a)) * radius)
+	return pts
+
+# Заметный кубок на клетке 90 (Финиш)
+func _build_finish_marker() -> void:
+	finish_marker = Node2D.new()
+	finish_marker.name = "FinishMarker"
+	finish_marker.z_index = 1
+	finish_marker.global_position = path_shared_node.get_child(path_shared_node.get_child_count() - 1).global_position
+	var gold := Color(1.0, 0.82, 0.15)
+	var dark := Color(0.45, 0.3, 0.0)
+	var disc := Polygon2D.new()
+	disc.polygon = _circle_points(27.0, 32)
+	disc.color = Color(1, 1, 1, 0.85)
+	finish_marker.add_child(disc)
+	var ring := Line2D.new()
+	ring.points = _circle_points(27.0, 32)
+	ring.closed = true
+	ring.width = 4.0
+	ring.default_color = dark
+	finish_marker.add_child(ring)
+	# чаша, ножка и основание кубка
+	for shape in [
+		[PackedVector2Array([Vector2(-13, -15), Vector2(13, -15), Vector2(10, 1), Vector2(4, 7), Vector2(-4, 7), Vector2(-10, 1)]), gold],
+		[PackedVector2Array([Vector2(-3, 7), Vector2(3, 7), Vector2(3, 13), Vector2(-3, 13)]), gold],
+		[PackedVector2Array([Vector2(-10, 13), Vector2(10, 13), Vector2(10, 18), Vector2(-10, 18)]), dark],
+	]:
+		var poly := Polygon2D.new()
+		poly.polygon = shape[0]
+		poly.color = shape[1]
+		finish_marker.add_child(poly)
+		var edge := Line2D.new()
+		edge.points = shape[0]
+		edge.closed = true
+		edge.width = 2.0
+		edge.default_color = dark
+		finish_marker.add_child(edge)
+	for side in [-1.0, 1.0]: # ручки
+		var handle := Line2D.new()
+		handle.points = PackedVector2Array([Vector2(13 * side, -12), Vector2(20 * side, -10), Vector2(18 * side, -2), Vector2(10 * side, 0)])
+		handle.width = 3.0
+		handle.default_color = dark
+		finish_marker.add_child(handle)
+	var lbl := Label.new()
+	lbl.text = "ФИНИШ"
+	lbl.position = Vector2(-60, 28)
+	lbl.size = Vector2(120, 30)
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.add_theme_font_size_override("font_size", 22)
+	lbl.add_theme_color_override("font_color", Color(1, 0.9, 0.3))
+	lbl.add_theme_color_override("font_outline_color", Color.BLACK)
+	lbl.add_theme_constant_override("outline_size", 8)
+	finish_marker.add_child(lbl)
+	add_child(finish_marker)
+	move_child(finish_marker, $Players.get_index()) # под фишками героев
+	if not _fast_mode():
+		var tw := finish_marker.create_tween().set_loops()
+		tw.tween_property(finish_marker, "scale", Vector2(1.12, 1.12), 0.8).set_trans(Tween.TRANS_SINE)
+		tw.tween_property(finish_marker, "scale", Vector2.ONE, 0.8).set_trans(Tween.TRANS_SINE)
 
 # Один бросок d6 (в тестах значения можно подменить через test_rolls)
 func _base_roll() -> int:
@@ -1435,7 +1525,7 @@ func _view_zone(zone: String, focus: Vector2 = Vector2.INF, duration: float = 0.
 
 # Камера едет за ходящим героем, если игрок не выбрал «Весь стол»
 func _follow_move(p: PlayerState, to_step: int) -> void:
-	if view_mode == ZONE_ALL:
+	if view_mode == ZONE_ALL or view_mode == ZONE_FREE:
 		return
 	_view_zone(_zone_of(to_step), p.route[to_step], 0.5)
 
@@ -1443,14 +1533,39 @@ func _update_view_buttons() -> void:
 	for zone in view_buttons.keys():
 		view_buttons[zone].button_pressed = (zone == view_mode)
 
+# Кнопки обзора видны вне окон и в окне выбора клетки; в текстовых окнах (артефакт, реакция) скрыты
+func _refresh_view_ui() -> void:
+	var buttons_on: bool = not is_modal_open or modal_picks_cells
+	for b in view_buttons.values():
+		b.visible = buttons_on
+
 func _on_view_button_pressed(zone: String) -> void:
+	if is_modal_open and not modal_picks_cells:
+		return
 	_view_zone(zone)
 	_peek_modal()
 
 func _cycle_view() -> void:
+	if is_modal_open and not modal_picks_cells:
+		return
 	var order: Array = [ZONE_ALL, ZONE_MOUNTAIN, ZONE_DUNGEON]
 	_view_zone(order[(order.find(view_mode) + 1) % order.size()])
 	_peek_modal()
+
+# Свободное перетаскивание камеры мышкой/пальцем в пределах поля
+func _unhandled_input(event: InputEvent) -> void:
+	if _intro_active or camera == null:
+		return
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		_dragging = event.pressed
+	elif event is InputEventMouseMotion and _dragging and (event.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
+		if _cam_tween != null and _cam_tween.is_valid():
+			_cam_tween.kill()
+		var z: float = camera.zoom.x
+		camera.position = _clamped_center(camera.position - event.relative / z, _zone_rect(ZONE_ALL), z)
+		if view_mode != ZONE_FREE:
+			view_mode = ZONE_FREE
+			_update_view_buttons()
 
 # Во время выбора в модальном окне обзор прячет окно, пока игрок не вернётся к выбору
 func _peek_modal() -> void:
@@ -1508,6 +1623,7 @@ func _build_hud() -> void:
 		view_buttons[zone] = b
 		x += 350.0
 	_update_view_buttons()
+	_build_finish_marker()
 	
 	peek_back_button = Button.new()
 	peek_back_button.text = "Вернуться к выбору"
