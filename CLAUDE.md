@@ -34,12 +34,14 @@ The full game design lives in `docs/` (in Russian):
 - [`docs/HEROES.md`](docs/HEROES.md): the 6 heroes and their abilities.
 - [`docs/ARTIFACTS.md`](docs/ARTIFACTS.md): all 18 artifacts.
 - [`docs/BOARD.md`](docs/BOARD.md): route layout and cell effects.
+- [`docs/UI.md`](docs/UI.md): board layers, camera, HUD, trap and finish markers.
 
 **Before changing any game mechanic, read the matching file in `docs/` first.** When you change game logic, update both the code and the docs in the same change, so they never diverge.
 
 ## Architecture
 
 There is one scene, `scenes/game_board.tscn` (root `Node2D` with `scripts/game_board.gd`):
+- `MountainMap`/`DungeonMap` (backgrounds) and `MountainCellsLayer`/`DungeonCellsLayer` (cell circles on top) form the board: mountain 1080×921 above dungeon 1080×683. `Camera` is a `Camera2D` driven by `_camera_to` / `_view_zone` (see `docs/UI.md`). Re-place cell markers with `python3 tools/place_cells.py` after changing the layers.
 - `Cells/Patch_P1`, `Cells/Patch_P2` hold 32 `Marker2D` cells each (`Cell_0`..`Cell_31`), one per player's own branch. `Cells/Patch_Shared` holds the 59 cells of the common track.
 - `Players/Player1|Player2` are the token sprites. `UI` (CanvasLayer) holds the `StatusLabel`, `RollButton` and `AutoTestButton`.
 - Extra UI (the artifacts/heroes buttons and the modal overlay) is built in code in `_build_dynamic_ui()`, not in the scene.
@@ -57,6 +59,7 @@ There is one scene, `scenes/game_board.tscn` (root `Node2D` with `scripts/game_b
 - `PlayerState` (inner class) holds all per-player state: step, skips, dice modifier, hero charges, and the one-turn flags `guard_active` / `shadow_active`.
 - The whole game is **coroutine-driven**. Turns, moves, effects and duels are `async` functions chained with `await`. `_ask_modal()` awaits the `_modal_selected` signal for player input, and in autotest it returns a random valid option instead. Guard re-entry with `is_busy` / `is_modal_open`, and always `await` the async helpers.
 - **Reactions** are modal windows that appear only when the responder holds a matching card: `_turn_start_window` (Silence Sphere, Crown of Power before the opponent's roll), `_artifact_negated` (Black King's Rod / Hero Shield against a played artifact), `_hero_negated` (Hero Shield against a hero ability, including Fatih's reroll), `_monster_window` (Hero Shield, Void Lasso against a monster attack). A Hero Shield played in your own turn sets `shield_active` and answers the next attack without a window.
+- Camera and HUD: view zones are `mountain` (cells 0–33), `dungeon` (34–90), `all`, `free` (drag-pan). View buttons live on `hud_layer` above the modal and are hidden in text modals (`modal_picks_cells` is true only for the cell-grid modal). `_fast_mode()` (autotest or headless unless `force_cinematic`) skips all camera tweens and the intro.
 - Distances for hero powers/artifacts and Charlie's block only count on the shared track (`_shared_distance`, `GameData.SHARED_START`); cells 0–31 are two separate lanes.
 - `_execute_turn` → `_roll_dice_for` → `_move_player_to` is the core path. `_move_player_to` runs the tween, then the win check, Jane's shadow step, traps (skeletons, Joker's), the monster attack, and finally `_resolve_cell_effect`. Effects can call `_move_player_to` again recursively (teleports, pushes, duels). `chain_depth` is capped by `MAX_CHAIN_DEPTH` to stop infinite loops.
 
