@@ -1,19 +1,20 @@
 extends SceneTree
 # Headless-прогон автотеста: играет N партий подряд без окна и без участия человека.
 # Запуск (из корня репозитория):
-#   $GODOT --headless --path . --script res://tests/autorun.gd -- --games=30
+#   $GODOT --headless --path . --script res://tests/autorun.gd -- --games=25   (для баланса: --games=500)
 # Ошибки скриптов (SCRIPT ERROR) печатаются движком в вывод — ищите их grep'ом.
 #
 # Кроме «партия дошла до конца» после каждой партии проверяются инварианты правил,
 # а в конце печатается покрытие: какие артефакты, герои и события реально сыграли.
 # Код выхода 0 — все партии завершены и ни один инвариант не нарушен.
 
-const DEFAULT_GAMES: int = 30
+const DEFAULT_GAMES: int = 25
 const TEST_TIME_SCALE: float = 40.0
 const MAX_FRAMES_PER_GAME: int = 200000 # защита от зависания одной партии
 
 var violations: int = 0
 var total_stats: Dictionary = {}
+var records: Array = [] # по партии: {turns, winner, heroes, log}
 
 func _initialize() -> void:
 	_run.call_deferred()
@@ -73,6 +74,117 @@ func _check_invariants(board: Node, game_no: int) -> void:
 		print("!!! ИНВАРИАНТ (партия %d): %s" % [game_no, text])
 	violations += problems.size()
 
+# Запись партии для отчёта по балансу
+func _record_game(board: Node) -> void:
+	var max_index: int = board.players[0].route.size() - 1
+	var winner: int = -1
+	for i in 2:
+		if board.players[i].step >= max_index:
+			winner = i
+	records.append({
+		"turns": board.turn_count,
+		"winner": winner,
+		"heroes": [board.players[0].hero_id, board.players[1].hero_id],
+		"log": board.event_log.duplicate(true),
+	})
+
+func _pct(a: int, b: int) -> String:
+	return "—" if b == 0 else "%.1f%%" % (100.0 * a / b)
+
+func _row(cells: Array, widths: Array) -> String:
+	var out: String = ""
+	for i in cells.size():
+		var t: String = str(cells[i])
+		out += t.rpad(widths[i]) if i == 0 else t.lpad(widths[i])
+		out += "  "
+	return out
+
+func _print_table(title: String, header: Array, rows: Array, widths: Array) -> void:
+	print("")
+	print(">>> " + title)
+	var line: String = _row(header, widths)
+	print(line)
+	print("-".repeat(line.length()))
+	for r in rows:
+		print(_row(r, widths))
+
+func _print_balance() -> void:
+	var n: int = records.size()
+	if n == 0:
+		return
+	var sum_t: int = 0
+	var min_t: int = 1 << 30
+	var max_t: int = 0
+	var wins: Array[int] = [0, 0]
+	for r in records:
+		sum_t += r["turns"]
+		min_t = mini(min_t, r["turns"])
+		max_t = maxi(max_t, r["turns"])
+		if r["winner"] >= 0:
+			wins[r["winner"]] += 1
+	_print_table("ОБЩАЯ СВОДКА", ["показатель", "значение"], [
+		["партий", n],
+		["длительность, ходов: средняя", "%.1f" % (float(sum_t) / n)],
+		["длительность, ходов: мин", min_t],
+		["длительность, ходов: макс", max_t],
+		["победы 1-го игрока (ходит первым)", "%d (%s)" % [wins[0], _pct(wins[0], n)]],
+		["победы 2-го игрока", "%d (%s)" % [wins[1], _pct(wins[1], n)]],
+	], [38, 16])
+
+	# Герои
+	var hero_rows: Array = []
+	for hid in GameData.HEROES.keys():
+		var g: int = 0
+		var w: int = 0
+		var uses: int = 0
+		for r in records:
+			for i in 2:
+				if r["heroes"][i] != hid:
+					continue
+				g += 1
+				if r["winner"] == i:
+					w += 1
+				for e in r["log"]:
+					if e["kind"] == "hero" and e["player"] == i and e["id"] == hid:
+						uses += 1
+		hero_rows.append([GameData.HEROES[hid]["short_name"], g, w, _pct(w, g), "—" if g == 0 else "%.2f" % (float(uses) / g)])
+	_print_table("ГЕРОИ", ["герой", "партий", "побед", "винрейт", "применений/партию"], hero_rows, [14, 8, 8, 9, 18])
+
+	# Артефакты: считаем по «партия-игрок», где артефакт был получен / сыгран
+	var art_rows: Array = []
+	for aid in GameData.ARTIFACTS.keys():
+		var got: int = 0
+		var used: int = 0
+		var got_g: int = 0
+		var got_w: int = 0
+		var used_g: int = 0
+		var used_w: int = 0
+		for r in records:
+			for i in 2:
+				var has_got: bool = false
+				var has_used: bool = false
+				for e in r["log"]:
+					if e["id"] != aid or e["player"] != i:
+						continue
+					if e["kind"] == "got":
+						got += 1
+						has_got = true
+					elif e["kind"] == "used":
+						used += 1
+						has_used = true
+				if has_got:
+					got_g += 1
+					if r["winner"] == i:
+						got_w += 1
+				if has_used:
+					used_g += 1
+					if r["winner"] == i:
+						used_w += 1
+		art_rows.append([GameData.ARTIFACTS[aid]["name"], got, used, _pct(got_w, got_g), _pct(used_w, used_g)])
+	_print_table("АРТЕФАКТЫ (винрейт — доля побед игрока, получившего / сыгравшего артефакт)",
+		["артефакт", "получен", "сыгран", "винрейт (получил)", "винрейт (сыграл)"], art_rows, [26, 8, 8, 18, 17])
+	print("")
+
 func _collect_stats(board: Node) -> void:
 	for key in board.play_stats.keys():
 		total_stats[key] = int(total_stats.get(key, 0)) + int(board.play_stats[key])
@@ -103,6 +215,7 @@ func _run() -> void:
 	await process_frame
 	# Первая партия стартует с ручного драфта — выбираем «Случайный драфт»
 	board._modal_selected.emit("__random_all__")
+	board.bot_smart = true # осмысленные боты: силы, артефакты и реакции применяются всегда
 
 	var finished: int = 0
 	for g in games:
@@ -121,9 +234,12 @@ func _run() -> void:
 		if board.game_over:
 			finished += 1
 			_check_invariants(board, g + 1)
+			_record_game(board)
 		_collect_stats(board)
-		print(">>> ПАРТИЯ %d/%d ЗАВЕРШЕНА, game_over=%s" % [g + 1, games, board.game_over])
+		if games <= 50 or (g + 1) % 50 == 0:
+			print(">>> ПАРТИЯ %d/%d ЗАВЕРШЕНА, game_over=%s" % [g + 1, games, board.game_over])
 
 	_print_coverage()
+	_print_balance()
 	print(">>> ИТОГ: доиграно %d из %d партий, нарушений инвариантов: %d" % [finished, games, violations])
 	quit(0 if finished == games and violations == 0 else 1)

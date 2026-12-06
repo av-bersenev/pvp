@@ -110,6 +110,9 @@ var turn_cancelled: bool = false # «Сфера безмолвия» отмен�
 var test_rolls: Array[int] = []
 var test_choices: Array = []
 var last_modal_options: Array = [] # опции последнего окна (проверка, что в выборе все артефакты)
+var bot_smart: bool = false # осмысленные боты (tests/autorun.gd): силы, артефакты и реакции применяются всегда
+var event_log: Array = [] # журнал для статистики баланса: {kind: got|used|hero, player, id}
+var turn_count: int = 0 # ходов в текущей партии (включая пропущенные)
 var play_stats: Dictionary = {} # счётчики событий партии для автотеста: ключ -> сколько раз
 
 func _ready() -> void:
@@ -266,6 +269,21 @@ func _hero_card(h: Dictionary, owner: String = "", extra: String = "", note: Str
 		desc += "\n" + extra
 	return {"title": h["name"] if owner.is_empty() else h["short_name"], "subtitle": sub, "desc": desc, "note": note}
 
+# Осмысленный выбор бота. Возвращает null — выбрать случайно (драфт, клетки, числа).
+# Реакции и пост-бросковые артефакты применяются всегда, а не пропускаются.
+func _bot_pick(title: String, valid: Array) -> Variant:
+	var active: Array = valid.filter(func(o): return not (o["value"] is String and o["value"] in ["__pass__", "__keep__"]))
+	if active.is_empty():
+		return null
+	if title.begins_with("Реакция") or title.begins_with("Невидимые страницы"):
+		return active.pick_random()["value"]
+	if title.begins_with("Бросок"):
+		for o in active:
+			if o["value"] is String and o["value"] == "double_dragon":
+				return "double_dragon"
+		return active.pick_random()["value"]
+	return null
+
 func _ask_modal(title: String, desc: String, options: Array, use_grid: bool = false) -> Variant:
 	last_modal_options = options
 	if is_auto_test:
@@ -281,6 +299,10 @@ func _ask_modal(title: String, desc: String, options: Array, use_grid: bool = fa
 				if typeof(o["value"]) == typeof(want) and o["value"] == want:
 					return want
 			print("ТЕСТ: ответ «%s» не найден среди вариантов окна «%s»" % [str(want), title])
+		if bot_smart:
+			var smart: Variant = _bot_pick(title, valid)
+			if smart != null:
+				return smart
 		return valid.pick_random()["value"]
 	
 	is_modal_open = true
@@ -357,6 +379,8 @@ func start_new_game(auto_draft: bool = false) -> void:
 	victory_overlay.visible = false
 	is_busy = true
 	current_turn = 0
+	turn_count = 0
+	event_log.clear()
 	
 	available_artifacts.clear()
 	for id in GameData.ARTIFACTS.keys():
@@ -511,7 +535,7 @@ func _run_auto_test() -> void:
 		# Силу героя можно применить и в чужой ход, поэтому перед каждым ходом
 		# каждый герой с доступной силой пробует её применить
 		for i in players.size():
-			if _hero_power_block_reason(i).is_empty() and randf() < AUTO_TEST_HERO_CHANCE:
+			if _hero_power_block_reason(i).is_empty() and (bot_smart or randf() < AUTO_TEST_HERO_CHANCE):
 				print("Автотест: %s применяет силу героя" % players[i].display_name())
 				is_busy = true
 				await _activate_hero_power(i)
@@ -523,17 +547,29 @@ func _run_auto_test() -> void:
 
 		# В автотесте с шансом 40% игрок пробует использовать артефакт перед броском
 		var p: PlayerState = players[current_turn]
-		if p.skip_turns == 0 and randf() < 0.4:
+		if p.skip_turns == 0 and (bot_smart or randf() < 0.4):
 			var usable: Array = []
 			for aid in p.artifacts:
 				if _artifact_block_reason(current_turn, aid).is_empty():
+					# умный бот держит артефакты с реакцией для чужого хода (Щит героя, Корона власти)
+					if bot_smart and "react" in GameData.ARTIFACTS[aid]["use"]:
+						continue
 					usable.append(aid)
-			if not usable.is_empty():
+			# умный бот играет все доступные артефакты подряд, обычный автотест — один случайный
+			if bot_smart:
+				usable.shuffle()
+			elif not usable.is_empty():
+				usable = [usable.pick_random()]
+			for aid in usable:
+				if not (aid in p.artifacts) or not _artifact_block_reason(current_turn, aid).is_empty():
+					continue
 				is_busy = true
-				await _use_artifact(current_turn, usable.pick_random())
+				await _use_artifact(current_turn, aid)
 				is_busy = false
 				if game_over or not is_auto_test:
 					break
+			if game_over or not is_auto_test:
+				break
 		
 		await _execute_turn()
 		if is_auto_test and not game_over:
@@ -670,6 +706,7 @@ func _use_artifact(player_idx: int, aid: String, reactive: bool = false) -> bool
 	p.artifact_charges.erase(aid)
 	print("Применён артефакт: %s -> «%s»" % [p.display_name(), aname])
 	_stat("artifact:" + aid)
+	_log_event("used", player_idx, aid)
 	
 	# 3) реакция соперника (Жезл чёрного короля / Щит героя) может отменить действие
 	if await _artifact_negated(player_idx, aid):
@@ -810,6 +847,7 @@ func _activate_hero_power(player_idx: int) -> void:
 		return
 
 	_stat("hero:" + p.hero_id)
+	_log_event("hero", player_idx, p.hero_id)
 	match p.hero_id:
 		"charlie":
 			p.hero_uses -= 1
@@ -921,6 +959,7 @@ func _roll_dice_for(player_idx: int, is_turn_roll: bool = false) -> int:
 					print("Переброс Фатиха отменён Щитом героя, остаётся %d" % result)
 				else:
 					_stat("hero:fatih")
+					_log_event("hero", opp_idx, "fatih")
 					status_label.text = "Фатих отменяет бросок %d! Переброс..." % result
 					print("Фатих заставил %s перебросить %d (ост. зарядов: %d)" % [p.display_name(), result, opp.hero_uses])
 					await get_tree().create_timer(0.7).timeout
@@ -933,6 +972,7 @@ func _execute_turn() -> void:
 	var p: PlayerState = players[current_turn]
 	var opp: PlayerState = players[1 - current_turn]
 	is_busy = true
+	turn_count += 1
 	_set_main_buttons_disabled(true)
 
 	if p.skip_turns > 0:
@@ -1241,6 +1281,7 @@ func _shared_distance(player_idx: int) -> int:
 func _give_artifact(player_idx: int, aid: String) -> void:
 	var p: PlayerState = players[player_idx]
 	p.artifacts.append(aid)
+	_log_event("got", player_idx, aid)
 	if GameData.ARTIFACTS[aid].has("charges"):
 		p.artifact_charges[aid] = int(GameData.ARTIFACTS[aid]["charges"])
 
@@ -1401,6 +1442,7 @@ func _post_roll_artifacts(player_idx: int, raw: int) -> int:
 		var ans = await _ask_modal("Бросок: %s" % p.display_name(), "Выпало %d. Применить артефакт?" % raw, opts)
 		if ans == "spellbook":
 			_stat("artifact:spellbook")
+			_log_event("used", player_idx, "spellbook")
 			p.artifact_charges["spellbook"] = charges - 1
 			if p.artifact_charges["spellbook"] <= 0:
 				p.artifacts.erase("spellbook")
@@ -1412,6 +1454,7 @@ func _post_roll_artifacts(player_idx: int, raw: int) -> int:
 			await get_tree().create_timer(0.6).timeout
 		elif ans == "double_dragon":
 			_stat("artifact:double_dragon")
+			_log_event("used", player_idx, "double_dragon")
 			p.artifacts.erase("double_dragon")
 			raw *= 2
 			status_label.text = "Двойной дракон: бросок удвоен до %d" % raw
@@ -1428,6 +1471,7 @@ func _consume_artifact(player_idx: int, aid: String) -> void:
 	p.artifact_charges.erase(aid)
 	print("Применён артефакт: %s -> «%s»" % [p.display_name(), GameData.ARTIFACTS[aid]["name"]])
 	_stat("artifact:" + aid)
+	_log_event("used", player_idx, aid)
 
 # Реакция на розыгрыш артефакта игроком actor_idx. Соперник может отменить действие
 # «Жезлом чёрного короля» (любой артефакт) или «Щитом героя» (только направленный на него).
@@ -1547,6 +1591,9 @@ func _turn_start_window(roller_idx: int) -> void:
 			return
 
 # Счётчик событий для автотеста (см. tests/autorun.gd)
+func _log_event(kind: String, player_idx: int, id: String) -> void:
+	event_log.append({"kind": kind, "player": player_idx, "id": id})
+
 func _stat(key: String) -> void:
 	play_stats[key] = int(play_stats.get(key, 0)) + 1
 
