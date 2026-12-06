@@ -25,6 +25,16 @@ grep -c 'SCRIPT ERROR' autorun.log       # must be 0
 
 `tests/autorun.gd` runs the same autotest without a window or human input. It picks the random draft, presses AutoTest, and runs at x40 speed. Script errors don't stop a headless run, so always grep the log for `SCRIPT ERROR`. `--script` needs `--path .`: without a project, Godot hangs in the project manager.
 
+## Game rules documentation
+
+The full game design lives in `docs/` (in Russian):
+- [`docs/RULES.md`](docs/RULES.md): general rules, turn structure, route bounds, duels, monsters, reactions.
+- [`docs/HEROES.md`](docs/HEROES.md): the 6 heroes and their abilities.
+- [`docs/ARTIFACTS.md`](docs/ARTIFACTS.md): all 18 artifacts.
+- [`docs/BOARD.md`](docs/BOARD.md): route layout and cell effects.
+
+**Before changing any game mechanic, read the matching file in `docs/` first.** When you change game logic, update both the code and the docs in the same change, so they never diverge.
+
 ## Architecture
 
 There is one scene, `scenes/game_board.tscn` (root `Node2D` with `scripts/game_board.gd`):
