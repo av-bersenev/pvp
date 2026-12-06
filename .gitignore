@@ -2,3 +2,4 @@
 .godot/
 /android/
 autorun.log
+.DS_Store
