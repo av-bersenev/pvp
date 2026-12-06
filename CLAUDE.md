@@ -23,6 +23,8 @@ grep -c 'SCRIPT ERROR' autorun.log       # must be 0
 
 **Testing is done by autoplay.** The in-game "AutoTest" button (`_on_auto_test_button_pressed`) plays full games on its own, picking random modal choices at `Engine.time_scale = AUTO_TEST_SPEED`. Before each turn, every hero whose power is available (`_hero_power_block_reason`) uses it with chance `AUTO_TEST_HERO_CHANCE`, and the current player uses an artifact 40% of the time. Game events go to stdout through `print()`, so run from a terminal to read the game log.
 
+`tests/scenarios.gd` is a deterministic rules check: it places the tokens by hand (portal, Charlie, monsters, skeletons, zero rolls, hero-turn restriction) and asserts the final cells. Run it with `$GODOT --headless --path . --script res://tests/scenarios.gd`; exit code 0 means every check passed. Extend it whenever you change a mechanic that the random autotest rarely hits.
+
 `tests/autorun.gd` runs the same autotest without a window or human input. It picks the random draft, presses AutoTest, and runs at x40 speed. Script errors don't stop a headless run, so always grep the log for `SCRIPT ERROR`. `--script` needs `--path .`: without a project, Godot hangs in the project manager.
 
 ## Game rules documentation
@@ -47,7 +49,8 @@ There is one scene, `scenes/game_board.tscn` (root `Node2D` with `scripts/game_b
 **`scripts/game_data.gd` (`GameData`, static consts)** holds the content:
 - `HEROES` and `ARTIFACTS` are keyed by string id. The behaviour for each id is hard-coded in `game_board.gd` (`_activate_hero_power`, `_use_artifact`, and the reactive checks such as Fatih's reroll in `_roll_dice_for`). Adding an entry here means adding its logic there as well.
 - `LEFT_CELLS` / `RIGHT_CELLS` are keyed by route index ≤ 31 and are chosen by `PlayerState.side`. `SHARED_CELLS` is keyed by route index ≥ 32. Effect keys are `skip`, `teleport`, `push_enemy`, `duel` and `artifact`, resolved in `_resolve_cell_effect`.
-- `MONSTER_2_MIN/MAX` is a zone that adds 3 skipped turns when a player enters it.
+- `MONSTERS` holds the three monster lairs (cell range `min..max` and `skip` turns); `GameData.monster_at(step)` finds the lair for a cell. The attack triggers on **every stop** in a lair (`_monster_attack`), not only on entering. `PORTAL_FROM/PORTAL_TO` (33 → 34) describe the portal, which is handled inside `_move_player_to` (passing or stopping on 33 gives an artifact choice, the final cell shifts by +1).
+- Dice results have a floor of 0 after modifiers. A move that doesn't change the step (0 steps, full Charlie block, clamp) returns early so the current cell's effect never fires twice.
 
 **Flow in `game_board.gd`:**
 - `PlayerState` (inner class) holds all per-player state: step, skips, dice modifier, hero charges, and the one-turn flags `guard_active` / `shadow_active`.

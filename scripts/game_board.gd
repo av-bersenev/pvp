@@ -18,7 +18,6 @@ class PlayerState:
 	var dice_modifier: int = 0
 	var step: int = 0
 	var skip_turns: int = 0
-	var in_monster2_zone: bool = false
 	var guard_active: bool = false
 	var shadow_active: bool = false
 
@@ -57,8 +56,7 @@ var modal_grid_container: GridContainer
 var skeleton_markers_root: Node2D
 
 var players: Array[PlayerState] = []
-var available_artifacts: Array[String] = []
-var used_artifacts: Array[String] = []
+var available_artifacts: Array[String] = [] # каждый артефакт существует в одном экземпляре на партию
 var skeleton_traps: Array = [] # [{cell: int, owner: int, node: Node2D}]
 
 var current_turn: int = 0
@@ -221,7 +219,6 @@ func start_new_game(auto_draft: bool = false) -> void:
 	available_artifacts.clear()
 	for id in GameData.ARTIFACTS.keys():
 		available_artifacts.append(id)
-	used_artifacts.clear()
 	_clear_skeletons()
 	
 	var left_route: Array[Vector2] = _build_route(path_p1_node)
@@ -321,8 +318,7 @@ func _prepare_turn_ui() -> void:
 	auto_test_button.disabled = false
 	
 	artifacts_button.text = "Артефакты (%d)" % p.artifacts.size()
-	var total_uses: int = players[0].hero_uses + players[1].hero_uses
-	heroes_button.text = "Силы героев (%d)" % total_uses
+	heroes_button.text = "Сила героя (%d)" % p.hero_uses
 	
 	var mod_txt: String = ""
 	if p.dice_modifier != 0:
@@ -424,11 +420,7 @@ func _on_artifacts_button_pressed() -> void:
 	_prepare_turn_ui()
 
 func _grant_artifact_choice(player_idx: int, title: String) -> void:
-	if available_artifacts.is_empty() and not used_artifacts.is_empty():
-		available_artifacts.append_array(used_artifacts)
-		used_artifacts.clear()
-		print("Пул артефактов обновлён из использованных!")
-	
+	# Пул не пополняется: взятый или сыгранный артефакт изъят до конца партии
 	if available_artifacts.is_empty():
 		status_label.text = "Свободных артефактов больше нет"
 		await get_tree().create_timer(0.8).timeout
@@ -483,9 +475,8 @@ func _use_artifact(player_idx: int, aid: String) -> void:
 			if _is_cancel(chosen_val):
 				return
 	
-	# Списываем артефакт в использованные
+	# Сыгранный артефакт уходит из игры насовсем
 	p.artifacts.erase(aid)
-	used_artifacts.append(aid)
 	print("Применён артефакт: %s -> «%s»" % [p.display_name(), aname])
 	
 	match aid:
@@ -534,7 +525,7 @@ func _on_heroes_button_pressed() -> void:
 		})
 	opts.append({"label": "Закрыть", "value": "__cancel__"})
 	
-	var chosen = await _ask_modal("Силы героев", "Силу героя можно применить в свой или чужой ход", opts)
+	var chosen = await _ask_modal("Силы героев", "Активную силу героя можно применить только в свой ход", opts)
 	if _is_cancel(chosen):
 		_prepare_turn_ui()
 		return
@@ -550,10 +541,15 @@ func _hero_power_block_reason(player_idx: int) -> String:
 	var p: PlayerState = players[player_idx]
 	if p.hero_uses <= 0:
 		return " [заряды израсходованы]"
+	if p.hero_id == "fatih":
+		return " [авто-вопрос при броске врага]"
+	# Активные способности — только в свой непропускаемый ход
+	if player_idx != current_turn:
+		return " [только в свой ход]"
+	if p.skip_turns > 0:
+		return " [ход пропускается]"
 	var dist := absi(p.step - players[1 - player_idx].step)
 	match p.hero_id:
-		"fatih":
-			return " [авто-вопрос при броске врага]"
 		"jane":
 			if dist > 2:
 				return " [нужна дистанция <= 2, сейчас %d]" % dist
@@ -567,9 +563,9 @@ func _activate_hero_power(player_idx: int) -> void:
 	var opp_idx: int = 1 - player_idx
 	var opp: PlayerState = players[opp_idx]
 	
-	if p.hero_uses <= 0:
+	if not _hero_power_block_reason(player_idx).is_empty():
 		return
-	
+
 	match p.hero_id:
 		"charlie":
 			p.hero_uses -= 1
@@ -604,7 +600,7 @@ func _activate_hero_power(player_idx: int) -> void:
 			for slot in range(1, 3):
 				var grid_opts: Array = []
 				for c in range(1, max_cell + 1):
-					grid_opts.append({"label": str(c), "value": c, "disabled": c in picked_cells})
+					grid_opts.append({"label": str(c), "value": c, "disabled": c in picked_cells or _has_trap_at(c)}) # не более одной ловушки на клетку
 				var chosen = await _ask_modal("Бросить кости (%d/2)" % slot, "Выберите клетку для скелета:", grid_opts, true)
 				if chosen == null:
 					return
@@ -638,6 +634,18 @@ func _spawn_skeleton_trap(cell_idx: int, owner_idx: int) -> void:
 	skeleton_markers_root.add_child(marker)
 	skeleton_traps.append({"cell": cell_idx, "owner": owner_idx, "node": marker})
 
+func _has_trap_at(cell_idx: int) -> bool:
+	for trap in skeleton_traps:
+		if trap["cell"] == cell_idx:
+			return true
+	return false
+
+# Сработавший скелет исчезает с поля
+func _remove_trap(trap: Dictionary) -> void:
+	skeleton_traps.erase(trap)
+	if is_instance_valid(trap["node"]):
+		trap["node"].queue_free()
+
 func _clear_skeletons() -> void:
 	for trap in skeleton_traps:
 		if is_instance_valid(trap["node"]):
@@ -652,7 +660,7 @@ func _roll_dice_for(player_idx: int) -> int:
 	
 	while true:
 		var raw: int = randi_range(1, 6)
-		var result: int = maxi(1, raw + p.dice_modifier)
+		var result: int = maxi(0, raw + p.dice_modifier) # минимум после модификаторов — 0
 		
 		# Проверка реактивной способности Фатиха у противника
 		if opp.hero_id == "fatih" and opp.hero_uses > 0:
@@ -704,8 +712,13 @@ func _execute_turn() -> void:
 	status_label.text = "%s выбросил %d" % [p.display_name(), dice]
 	print("%s бросил %d (%d -> %d)" % [p.display_name(), dice, p.step, mini(target_step, p.route.size() - 1)])
 	
-	await _move_player_to(current_turn, target_step)
-	
+	if dice > 0:
+		await _move_player_to(current_turn, target_step)
+	else:
+		# 0 шагов: герой стоит на месте, эффект клетки повторно не срабатывает
+		status_label.text = "%s выбросил 0 и остаётся на месте" % p.display_name()
+		await get_tree().create_timer(0.7).timeout
+
 	# Снимаем эффект Чарли после завершения хода противника
 	if opp.guard_active:
 		opp.guard_active = false
@@ -721,44 +734,69 @@ func _execute_turn() -> void:
 func _move_player_to(player_idx: int, new_step: int, is_teleport: bool = false, chain_depth: int = 0) -> void:
 	if game_over or chain_depth > MAX_CHAIN_DEPTH:
 		return
-	
+
 	var p: PlayerState = players[player_idx]
 	var opp_idx: int = 1 - player_idx
 	var opp: PlayerState = players[opp_idx]
 	var old_step: int = p.step
 	var max_index: int = p.route.size() - 1
 	new_step = clampi(new_step, 0, max_index)
-	
-	# Проверка «Сторожевого пса» Чарли (нельзя пройти мимо вперёд)
-	if opp.guard_active and new_step > old_step and old_step <= opp.step and new_step > opp.step:
-		new_step = opp.step
+
+	# Портал 33 → 34 срабатывает при проходе мимо 33 или остановке на ней (только вперёд).
+	# Телепорт «проходом» не считается — только если он приземляется ровно на 33.
+	# Шаг на клетку 33 — это шаг, перенос на 34 бесплатный, поэтому итоговая клетка сдвигается на +1.
+	var via_portal: bool = false
+	if new_step > old_step and old_step < GameData.PORTAL_FROM and new_step >= GameData.PORTAL_FROM \
+			and (not is_teleport or new_step == GameData.PORTAL_FROM):
+		via_portal = true
+		new_step = mini(new_step + 1, max_index)
+
+	# Проверка «Сторожевого пса» Чарли: вперёд (в т.ч. телепортом) нельзя пройти через его клетку
+	# или встать на неё — остановка за 1 клетку до Чарли. Откат назад не блокируется.
+	if opp.guard_active and new_step > old_step and old_step < opp.step and new_step >= opp.step:
+		new_step = opp.step - 1
 		status_label.text = "Сторожевой пёс! %s остановлен на клетке %d" % [p.display_name(), new_step]
 		print("Чарли заблокировал проход %s на клетке %d" % [p.display_name(), new_step])
-	
-	if new_step != old_step:
-		var tween := create_tween()
+		if new_step != old_step:
+			await get_tree().create_timer(0.4).timeout
+
+	# Если Чарли не пустил на 34, портал не пройден
+	if via_portal and new_step < GameData.PORTAL_TO:
+		via_portal = false
+
+	# Движения нет (0 шагов, полная блокировка, упор в границу) — эффект клетки повторно не срабатывает
+	if new_step == old_step:
+		return
+
+	if via_portal:
+		# 1) дойти (или прыгнуть) до 33, 2) перенос на 34, 3) сразу выбор артефакта, 4) дошагать остаток
 		if is_teleport:
-			var target_pos: Vector2 = p.route[new_step] + p.offset
-			tween.tween_property(p.sprite, "global_position", target_pos, 0.35) \
-				.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
+			await _animate_jump(p, GameData.PORTAL_FROM)
 		else:
-			var direction: int = 1 if new_step > old_step else -1
-			for idx in range(old_step + direction, new_step + direction, direction):
-				var target_pos: Vector2 = p.route[idx] + p.offset
-				tween.tween_property(p.sprite, "global_position", target_pos, 0.16)
-		await tween.finished
-	
+			await _animate_walk(p, old_step, GameData.PORTAL_FROM)
+		status_label.text = "Портал! %s переносится на клетку %d" % [p.display_name(), GameData.PORTAL_TO]
+		print("Портал: %s (%d -> %d)" % [p.display_name(), GameData.PORTAL_FROM, GameData.PORTAL_TO])
+		await get_tree().create_timer(0.5).timeout
+		await _animate_jump(p, GameData.PORTAL_TO)
+		p.step = GameData.PORTAL_TO
+		await _grant_artifact_choice(player_idx, "Портал %d → %d — Новый артефакт (%s)" % [GameData.PORTAL_FROM, GameData.PORTAL_TO, p.display_name()])
+		await _animate_walk(p, GameData.PORTAL_TO, new_step)
+	elif is_teleport:
+		await _animate_jump(p, new_step)
+	else:
+		await _animate_walk(p, old_step, new_step)
+
 	p.step = new_step
-	
+
 	# Проверка победы
 	if p.step >= max_index:
 		game_over = true
 		status_label.text = "Победил: %s!" % p.display_name()
 		print("ПОБЕДА: %s достиг клетки %d" % [p.display_name(), p.step])
 		return
-	
+
 	# Срабатывание «Шага в тени» Джейн после перемещения цели
-	if opp.shadow_active and new_step != old_step:
+	if opp.shadow_active:
 		opp.shadow_active = false
 		var shadow_dest: int = maxi(0, p.step - 1)
 		status_label.text = "Шаг в тени! %s переносится на клетку %d!" % [opp.display_name(), shadow_dest]
@@ -767,29 +805,50 @@ func _move_player_to(player_idx: int, new_step: int, is_teleport: bool = false, 
 		await _move_player_to(opp_idx, shadow_dest, true, chain_depth + 1)
 		if game_over:
 			return
-	
+
 	# Проверка скелетов Скайрона
 	for trap in skeleton_traps:
 		if trap["cell"] == p.step and trap["owner"] != player_idx:
 			status_label.text = "Скелет на клетке %d! %s отходит на 2 назад" % [p.step, p.display_name()]
 			print("Скелет-ловушка на %d отбросил %s на -2" % [p.step, p.display_name()])
+			_remove_trap(trap)
 			await get_tree().create_timer(0.75).timeout
 			await _move_player_to(player_idx, p.step - 2, false, chain_depth + 1)
 			return
-	
-	# Проверка зоны 81-86 (пропуск 3 ходов при входе)
-	var now_in_m2: bool = p.step >= GameData.MONSTER_2_MIN and p.step <= GameData.MONSTER_2_MAX
-	if now_in_m2 and not p.in_monster2_zone:
-		p.in_monster2_zone = true
-		p.skip_turns += 3
-		status_label.text = "Клетка %d: %s пропускает 3 хода!" % [p.step, p.display_name()]
-		print("%s вошёл в зону 81-86 (+3 пропуска)" % p.display_name())
-		await get_tree().create_timer(0.9).timeout
+
+	# Чудища: атака при каждой остановке на клетке логова
+	var monster_id: String = GameData.monster_at(p.step)
+	if not monster_id.is_empty():
+		await _monster_attack(player_idx, monster_id)
 		return
-	elif not now_in_m2:
-		p.in_monster2_zone = false
-	
+
 	await _resolve_cell_effect(player_idx, chain_depth)
+
+# Плавная ходьба по клеткам от from_step до to_step (вперёд или назад)
+func _animate_walk(p: PlayerState, from_step: int, to_step: int) -> void:
+	if from_step == to_step:
+		return
+	var direction: int = 1 if to_step > from_step else -1
+	var tween := create_tween()
+	for idx in range(from_step + direction, to_step + direction, direction):
+		tween.tween_property(p.sprite, "global_position", p.route[idx] + p.offset, 0.16)
+	await tween.finished
+
+# Прыжок на клетку (телепорт, портал)
+func _animate_jump(p: PlayerState, to_step: int) -> void:
+	var tween := create_tween()
+	tween.tween_property(p.sprite, "global_position", p.route[to_step] + p.offset, 0.35) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
+	await tween.finished
+
+# Атака чудища: пропуск ходов. Сюда же позже подключатся реакции (Щит героя, Аркан пустоты)
+func _monster_attack(player_idx: int, monster_id: String) -> void:
+	var p: PlayerState = players[player_idx]
+	var m: Dictionary = GameData.MONSTERS[monster_id]
+	p.skip_turns += int(m["skip"])
+	status_label.text = "Клетка %d: %s! %s пропускает ходов: %d" % [p.step, m["name"], p.display_name(), m["skip"]]
+	print("Чудище «%s» (клетка %d): %s +%d пропуск(а)" % [m["name"], p.step, p.display_name(), m["skip"]])
+	await get_tree().create_timer(0.9).timeout
 
 func _get_cell_effect(p: PlayerState) -> Dictionary:
 	if p.step <= 31:

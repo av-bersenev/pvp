@@ -106,21 +106,30 @@ const SHARED_CELLS: Dictionary = {
 	39: {"skip": 1},
 	40: {"skip": 1},
 	42: {"duel": true},
-	44: {"skip": 2},
-	45: {"skip": 2},
-	46: {"skip": 2},
-	47: {"skip": 2},
 	53: {"push_enemy": 4},
 	60: {"teleport": 56},
 	62: {"artifact": true},
 	63: {"artifact": true},
-	66: {"skip": 2},
-	67: {"skip": 2},
-	68: {"skip": 2},
-	69: {"skip": 2},
 	75: {"push_enemy": 4},
 	80: {"artifact": true},
 }
 
-const MONSTER_2_MIN: int = 81
-const MONSTER_2_MAX: int = 86
+# Портал: проход мимо клетки PORTAL_FROM или остановка на ней переносит на PORTAL_TO
+# и даёт выбор артефакта (логика — в _move_player_to)
+const PORTAL_FROM: int = 33
+const PORTAL_TO: int = 34
+
+# Логова чудищ: атака при каждой остановке на любой клетке min..max, пропуск skip ходов
+const MONSTERS: Dictionary = {
+	"spider": {"name": "Паук-Сапиенс", "min": 44, "max": 47, "skip": 2},
+	"ash_born": {"name": "Рождённый в пепле", "min": 66, "max": 69, "skip": 2},
+	"abyss_king": {"name": "Король Бездны", "min": 81, "max": 86, "skip": 3},
+}
+
+# id чудища, в логове которого стоит клетка step ("" — клетка не логово)
+static func monster_at(step: int) -> String:
+	for mid in MONSTERS:
+		var m: Dictionary = MONSTERS[mid]
+		if step >= m["min"] and step <= m["max"]:
+			return mid
+	return ""
