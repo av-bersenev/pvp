@@ -73,8 +73,12 @@ There is one scene, `scenes/game_board.tscn` (root `Node2D` with `scripts/game_b
 - Commit the `*.gd.uid` and `*.import` files. Resources are referenced by `uid://`, and the main scene is set by UID in `project.godot`. `.godot/` is ignored.
 - `.tscn` and `project.godot` are editor-managed text files. Keep hand edits minimal and consistent (for example `unique_id`s and the `ext_resource` ids).
 
-## Handoff log (`docs/HANDOFF.md`) & workflow
+## Task inbox (`docs/TASK.md`), handoff log (`docs/HANDOFF.md`) & workflow
 
 - **Role:** you own implementation, tests (`--import`, `scenarios.gd`, `autorun.gd`), and local `docs/*.md`. Architecture, roadmap, product vision, and Notion updates are owned by Antigravity — only edit Notion if explicitly requested in the prompt.
 - **No unrequested commits:** never run `git commit` or `git push` unless the user explicitly asks; leave changes in the working tree for manual testing and review.
-- After finishing each task, prepend a short entry to the top of `docs/HANDOFF.md` (keep at most 10 latest entries) using the existing format: date/time, task title, git status (uncommitted or commit hash), Notion status, changed files (1 line each), test results (`--import`, `scenarios.gd`, `autorun.gd`, `SCRIPT ERROR`), decisions made where the spec was silent, and notes for manual review.
+- **Reading tasks from `docs/TASK.md`:** when the user tells you to check `docs/TASK.md` (e.g. «читай `docs/TASK.md` и делай» / «смотри файл и делай»):
+  1. Check the **Статус** line at the top of `docs/TASK.md`.
+  2. If the status is `DONE` or `IDLE`, do **not** make any code changes — simply inform the user that there is no active task in `docs/TASK.md`.
+  3. If the status is `READY`, implement the task strictly according to `docs/TASK.md`, run the required verification commands, update affected `docs/*.md`, prepend a summary entry to `docs/HANDOFF.md` (including the `ID задачи`), and change **Статус** in `docs/TASK.md` from `READY` to `DONE`.
+- After finishing each task, prepend a short entry to the top of `docs/HANDOFF.md` (keep at most 10 latest entries) using the existing format: date/time, task ID and title, git status (uncommitted or commit hash), Notion status, changed files (1 line each), test results (`--import`, `scenarios.gd`, `autorun.gd`, `SCRIPT ERROR`), decisions made where the spec was silent, and notes for manual review.
