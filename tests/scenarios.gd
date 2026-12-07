@@ -33,6 +33,7 @@ func _setup(s0: int, s1: int) -> void:
 	board.is_busy = false
 	board.current_turn = 0
 	board.turn_cancelled = false
+	board._reset_turn_state()
 	board.test_rolls.clear()
 	board.test_choices.clear()
 	board._clear_traps()
@@ -74,6 +75,10 @@ func _run() -> void:
 	board.is_auto_test = true # модальные окна отвечают случайно и сразу
 	await board.start_new_game(true)
 	board.is_auto_test = true
+	# окно драфта, открытое при создании сцены, не должно ловить ответы поздних сценариев
+	for c in board.get_signal_connection_list("_modal_selected"):
+		board.disconnect("_modal_selected", c["callable"])
+	board.modal_overlay.visible = false
 	p0 = board.players[0]
 	p1 = board.players[1]
 	board._assign_hero(p0, "false_richard") # без реакций на бросок, не мешает сценариям
@@ -94,6 +99,12 @@ func _run() -> void:
 	_t_all_artifacts_covered()
 	await _t_stage1_navigation()
 	await _t_stage2_ai()
+	await _t_board_choice()
+	_t_player_info()
+	await _t_auto_skip()
+	_t_event_feed()
+	await _t_post_move()
+	await _t_turn_timer()
 
 	print(">>> СЦЕНАРИИ: пройдено %d, провалено %d" % [passed, failed])
 	quit(1 if failed > 0 else 0)
@@ -864,3 +875,409 @@ func _t_stage2_ai() -> void:
 					ai_btn = b
 	_check(ai_btn != null and not ai_btn.disabled and "Скоро" not in ai_btn.text, "кнопка «Против ИИ» активна и без плашки «Скоро»")
 	menu.queue_free()
+
+# ---------------------------------------------------------------- этап 2.5
+
+func _marks(kind: String = "") -> Dictionary:
+	var out: Dictionary = {} # клетка -> подсветка
+	for h in board.last_board_highlights:
+		if kind.is_empty() or h["kind"] == kind:
+			out[h["cell"]] = h
+	return out
+
+func _human(on: bool) -> void:
+	board.is_auto_test = not on
+	board.is_modal_open = false
+
+func _wait_idle(turn_owner: int) -> void:
+	for i in 2000:
+		if board.current_turn == turn_owner and not board.is_busy:
+			return
+		await process_frame
+
+func _t_board_choice() -> void:
+	print("== Подсветка хода")
+	_setup(31, 80)
+	var cells: Dictionary = {}
+	for h in board._passive_highlights(0):
+		cells[h["cell"]] = h["kind"]
+	_check(cells.has(34) and cells[34] == "reward" and not cells.has(33), "портал: с 31 бросок 1–2 ведёт на 34 и дальше, подсветка бирюзовая")
+	_setup(42, 80)
+	board._spawn_trap(43, 1, "joker")
+	cells.clear()
+	for h in board._passive_highlights(0):
+		cells[h["cell"]] = h["kind"]
+	_check(cells[43] == "danger" and cells[44] == "danger" and cells[48] == "normal", "чужая ловушка и логово — красные, обычная клетка — золотая")
+	p0.fixed_roll = 3
+	p0.dice_modifier = 1
+	var one: Array = board._passive_highlights(0)
+	_check(one.size() == 1 and one[0]["cell"] == 46, "Мантия: подсвечена одна клетка с учётом модификатора (42 + 3 + 1)")
+	_setup(48, 50)
+	p1.guard_active = true
+	one = board._passive_highlights(0)
+	_check(one.size() == 1 and one[0]["cell"] == 49, "Сторожевой пёс: достижима только клетка перед Чарли")
+
+	print("== Выбор цели на карте")
+	_human(true)
+	_setup(54, 80)
+	_give(0, "sword_of_honor")
+	_choices([2])
+	await board._use_artifact(0, "sword_of_honor")
+	var m: Dictionary = _marks("self")
+	_check(p0.step == 56 and m.size() == 5 and m[59]["label"] == "+5" and m[59]["pos"] == p0.route[59], "Меч чести: 5 клеток впереди на своём маршруте")
+	_check(board.last_modal_options.size() == 6, "контракт options сохранён (5 чисел и отмена)")
+	_setup(40, 2)
+	_give(0, "diamond_arrow")
+	_choices(["__cancel__"])
+	var used: bool = await board._use_artifact(0, "diamond_arrow")
+	m = _marks("enemy")
+	_check(not used and "diamond_arrow" in p0.artifacts, "Алмазная стрела: отмена на карте ничего не тратит")
+	_check(m.size() == 2 and m[0]["value"] == 2 and m[1]["value"] == 1 and m[0]["pos"] == p1.route[0], "упор в 0: клетке достаётся наименьшая дельта, координаты — маршрут противника")
+	_setup(40, 33)
+	_give(0, "diamond_arrow")
+	_choices(["__cancel__"])
+	await board._use_artifact(0, "diamond_arrow")
+	_check(_marks()[30]["pos"] == p1.route[30] and p1.route[30] != p0.route[30], "откат с общего трека подсвечен на ветке противника")
+	_setup(40, 80)
+	_give(0, "joker_trap")
+	_choices([50, 51])
+	await board._use_artifact(0, "joker_trap")
+	m = _marks()
+	_check(board.traps.size() == 2 and m.has(32) and m.has(89) and not m.has(31) and m[50]["kind"] == "picked" and m[50]["value"] == null,
+		"Ловушка Джокера: клетки 32–89, первая выбранная помечена и повторно не нажимается")
+	board._assign_hero(p0, "skairon")
+	_setup(10, 12)
+	_choices([5, 20])
+	await board._activate_hero_power(0)
+	m = _marks()
+	_check(m[20]["pos"] == p1.route[20] and m[20]["pos"] != p0.route[20], "Скайрон: клетки 1–31 подсвечены на ветке противника")
+	_check(board.traps.size() == 2 and board.traps[0]["node"].position == p1.route[5] and p0.hero_uses == 0, "скелеты стоят там, где подсвечивались")
+	_setup(10, 12)
+	_choices([5, "__cancel__"])
+	await board._activate_hero_power(0)
+	_check(board.traps.is_empty() and p0.hero_uses == 1, "отмена выбора Скайрона не тратит заряд")
+	board._assign_hero(p0, "false_richard")
+
+	# настоящий режим выбора: подсказка на поле и тап по клетке
+	_setup(40, 80)
+	_give(0, "sword_of_honor")
+	board._use_artifact(0, "sword_of_honor")
+	_check(board.is_modal_open and not board.modal_overlay.visible and board._board_hint != null and board.highlight_layer.items.size() == 5,
+		"режим выбора: окно скрыто, есть подсказка и подсветка")
+	_check(board._board_value_at(p0.route[43]) == 3 and board._board_value_at(Vector2(-900, -900)) == null, "тап по клетке даёт её значение, мимо — ничего")
+	board._modal_selected.emit(board._board_value_at(p0.route[43]))
+	for i in 600:
+		if p0.step == 43 and p0.artifacts.is_empty():
+			break
+		await process_frame
+	_check(p0.step == 43 and board._board_hint == null and not board.is_modal_open, "выбор тапом применил артефакт и закрыл режим")
+	_check(board.highlight_layer.get_index() < board.skeleton_markers_root.get_index() \
+		and board.highlight_layer.get_index() > board.board_viewport.get_node("DungeonCellsLayer").get_index(), "слой подсветки над клетками и под значками")
+	_human(false)
+
+func _t_player_info() -> void:
+	print("== Сведения об игроке")
+	_setup(40, 45)
+	_give(1, "spellbook")
+	_give(1, "hero_shield")
+	p1.dice_modifier = -1
+	p1.shield_active = true
+	p1.fixed_roll = 4
+	board._spawn_trap(50, 1, "joker")
+	var info: Dictionary = board._player_info(1)
+	_check(info["artifacts"].size() == 2 and "заряды: 2" in info["artifacts"][0]["title"], "артефакты противника открыты, с зарядами")
+	var text: String = " ".join(info["statuses"] + info["traps"])
+	_check("-1" in text and "Щит" in text and "будет 4" in text and "50" in text, "статусы и ловушки перечислены")
+	_check(info["step"] == 45 and info["distance"] == 5 and info["side"] == "Правая" and info["zone"] == "Подземелье", "клетка, дистанция, ветка и зона")
+	_check(board._token_at(p1.sprite.global_position) == 1, "тап по фишке находит игрока")
+	p0.sprite.global_position = p1.sprite.global_position
+	_check(board._token_at(p1.sprite.global_position) == 1, "две фишки рядом: приоритет у противника")
+	board.is_modal_open = false
+	board._show_player_info(1)
+	_check(board._info_popup != null, "окно сведений открывается")
+	board._close_player_info()
+	board._clear_traps()
+
+func _t_auto_skip() -> void:
+	print("== Автопропуск хода")
+	_human(true)
+	_setup(10, 12)
+	p0.skip_turns = 2
+	var turns: int = board.turn_count
+	board._prepare_turn_ui()
+	_check(board.roll_button.disabled, "кнопки заблокированы на время пропуска")
+	await _wait_idle(1)
+	_check(board.current_turn == 1 and p0.skip_turns == 1 and p0.step == 10 and board.turn_count == turns + 1, "ход пропущен сам, без нажатия")
+	_human(false)
+
+func _t_event_feed() -> void:
+	print("== Лента событий")
+	_setup(10, 12)
+	board.recent_events.clear()
+	var log_before: int = board.event_log.size()
+	for i in 25:
+		board._push_event("событие %d" % i)
+	_check(board.recent_events.size() == 20 and board.status_label.text == "событие 24", "в памяти 20 записей, в плашке последняя")
+	board._toggle_event_feed()
+	_check(board._event_panel.visible and board._event_rows.get_child_count() == 5, "раскрытая панель показывает 5 строк")
+	board._toggle_event_feed()
+	_check(not board._event_panel.visible, "панель сворачивается")
+	_check(board.event_log.size() == log_before, "event_log лента не трогает")
+	_give(0, "pathfinder_boots")
+	var e: Dictionary = board.event_log.back()
+	_check(e.keys() == ["kind", "player", "id"], "формат event_log прежний")
+	var data: Dictionary = board._serialize_state()
+	_check(data["recent_events"].size() == 10, "в сохранение идут 10 записей")
+	var parsed: Dictionary = JSON.parse_string(JSON.stringify(data))
+	board._restore_state(parsed)
+	_check(board.recent_events.size() == 10 and board.recent_events.back()["text"] == "событие 24" and board.recent_events.back()["turn"] is int, "лента восстановлена")
+	parsed.erase("recent_events")
+	parsed.erase("turn_phase")
+	board._restore_state(parsed)
+	_check(board.recent_events.is_empty() and board.turn_phase == board.TurnPhase.PRE_ROLL, "старое сохранение читается: пустая лента, фаза до броска")
+	p0 = board.players[0]
+	p1 = board.players[1]
+
+func _t_post_move() -> void:
+	print("== Фаза после движения")
+	_human(true)
+	_setup(10, 80)
+	_rolls([1])
+	await board._execute_turn()
+	_check(board.turn_phase == board.TurnPhase.POST_MOVE and board.current_turn == 0 and p0.step == 11, "после движения ход не уходит сам")
+	_check(board._has_post_move_actions(0) and not board.end_turn_highlighted, "сила героя доступна — кнопка не выделена")
+	_check(board._serialize_state()["turn_phase"] == board.TurnPhase.POST_MOVE, "фаза попадает в сохранение")
+	_give(0, "pathfinder_boots")
+	await board._use_artifact(0, "pathfinder_boots")
+	_check(p0.dice_modifier == 1, "артефакт применяется после движения")
+	p0.hero_uses = 0
+	board._prepare_turn_ui()
+	_check(board.end_turn_highlighted and not board._has_post_move_actions(0), "действий нет — кнопка «ЗАВЕРШИТЬ ХОД» выделена")
+	p1.guard_active = true
+	board._on_roll_button_pressed()
+	_check(board.current_turn == 1 and board.turn_phase == board.TurnPhase.PRE_ROLL and not p1.guard_active and not board.end_turn_highlighted,
+		"кнопка завершает ход, пёс соперника снят")
+
+	_setup(43, 40)
+	_rolls([2])
+	await board._execute_turn()
+	_give(0, "sword_of_honor")
+	_check(p0.skip_turns == 2 and board._artifact_block_reason(0, "sword_of_honor").is_empty() and board._hero_power_block_reason(0).is_empty(),
+		"после атаки чудища артефакты и сила всё ещё доступны")
+	_choices([5])
+	await board._use_artifact(0, "sword_of_honor")
+	_check(p0.step == 50, "Меч чести после попадания на чудище сработал")
+	board._end_turn()
+
+	_setup(10, 80)
+	_rolls([1])
+	await board._execute_turn()
+	_give(0, "fortune_mantle")
+	_choices([6])
+	await board._use_artifact(0, "fortune_mantle")
+	board._end_turn()
+	_check(p0.fixed_roll == 6, "Мантия, сыгранная после движения, сохраняется")
+	_rolls([1])
+	await board._execute_turn()
+	board._end_turn()
+	_rolls([1])
+	await board._execute_turn()
+	_check(p0.step == 17 and p0.fixed_roll == 0, "и заменяет следующий основной бросок (11 + 6)")
+	_human(false)
+
+# Прокрутить таймеры на заданное число реальных секунд
+func _tick(seconds: float) -> void:
+	board._process(seconds * Engine.time_scale)
+
+func _timed_out_events() -> int:
+	return board.recent_events.filter(func(e): return e["text"].begins_with("Время реакции вышло:")).size()
+
+func _t_timer_own_windows() -> void:
+	# «Силы героев» и выбор клетки скелета до броска
+	board._assign_hero(p0, "skairon")
+	for on_map in [false, true]:
+		_setup(10, 80)
+		board._prepare_turn_ui()
+		board._on_heroes_button_pressed()
+		if on_map:
+			board._modal_selected.emit(0)
+		var before: float = board._turn_time_left
+		_tick(2.0)
+		_check(board.is_modal_open and (board._board_hint != null) == on_map and before - board._turn_time_left > 1.9,
+			"таймер идёт: %s" % ("выбор цели на карте" if on_map else "окно «Силы героев»"))
+		_rolls([1])
+		_tick(60.0)
+		await _wait_idle(1)
+		_check(board.current_turn == 1 and p0.step == 11 and p0.hero_uses == 1 and board.traps.is_empty(), "таймаут: автоход, сила не потрачена")
+		_check(not board.is_modal_open and not board.is_busy and board._board_hint == null and not board.modal_overlay.visible, "флаги и окна не залипли")
+	board._assign_hero(p0, "false_richard")
+
+	# выбор цели артефакта после движения
+	_setup(10, 80)
+	_give(0, "sword_of_honor")
+	_rolls([1])
+	await board._execute_turn()
+	board._on_artifacts_button_pressed()
+	board._modal_selected.emit("sword_of_honor")
+	_check(board._board_hint != null, "выбор цели после движения открыт")
+	_tick(60.0)
+	await _wait_idle(1)
+	_check(board.current_turn == 1 and p0.step == 11 and "sword_of_honor" in p0.artifacts and board._board_hint == null and not board.is_modal_open,
+		"таймаут в POST_MOVE: ход завершён, артефакт цел")
+
+func _t_timer_reactions(session: Node) -> void:
+	# «Невидимые страницы» Фатиха
+	board._assign_hero(p1, "fatih")
+	_setup(10, 80)
+	board._prepare_turn_ui()
+	_rolls([1])
+	board._execute_turn()
+	var main_before: float = board._turn_time_left
+	var fired: int = _timed_out_events()
+	_check(board.is_modal_open and board._modal_who == 1 and board._reaction_time_left == 15.0, "Фатих: заведён таймер реакции 15 с")
+	_tick(5.0)
+	_check(board._turn_time_left == main_before and absf(board._reaction_time_left - 10.0) < 0.5, "основной таймер стоит, тикает реакция")
+	_tick(11.0)
+	await _wait_idle(0)
+	_check(p0.step == 11 and p1.hero_uses == 1 and board.turn_phase == board.TurnPhase.POST_MOVE and not board._turn_timed_out,
+		"реакция пропущена, ход идёт дальше")
+	_check(_timed_out_events() == fired + 1, "таймаут реакции записан в ленту")
+	board._assign_hero(p1, "charlie")
+
+	# «Щит героя» на артефакт соперника
+	_setup(10, 80)
+	_give(0, "sorcery_curse")
+	_give(1, "hero_shield")
+	board._use_artifact(0, "sorcery_curse")
+	_check(board.is_modal_open and board._modal_who == 1, "окно «Щита героя» открыто")
+	_tick(16.0)
+	for i in 600:
+		if p1.dice_modifier == -1:
+			break
+		await process_frame
+	_check(p1.dice_modifier == -1 and "hero_shield" in p1.artifacts and not board.is_modal_open, "щит не потрачен, артефакт сработал")
+
+	# цепочка перед броском и короткий общий лимит
+	session.turn_time_limit = 10
+	_setup(10, 80)
+	_give(1, "crown_of_power")
+	board._prepare_turn_ui()
+	_rolls([1])
+	board._execute_turn()
+	_check(board._reaction_time_left == 10.0, "реакция не длиннее лимита хода")
+	_tick(11.0)
+	await _wait_idle(0)
+	_check(p0.step == 11 and p0.skip_turns == 0 and "crown_of_power" in p1.artifacts, "окно перед броском пропущено, бросок выполнен")
+	session.turn_time_limit = 30
+
+	# реакция человека во время хода ИИ
+	_setup(10, 80)
+	p1.is_ai = true
+	board.current_turn = 1
+	_give(0, "hero_shield")
+	_give(1, "sorcery_curse")
+	board._use_artifact(1, "sorcery_curse")
+	_check(board.is_modal_open and board._modal_who == 0 and not board._timer_applies(), "ход ИИ: окно реакции человека")
+	_tick(5.0)
+	_check(absf(board._reaction_time_left - 10.0) < 0.5 and board._modal_timer_box.visible, "таймер реакции идёт и виден во время хода ИИ")
+	_tick(11.0)
+	for i in 600:
+		if p0.dice_modifier == -1:
+			break
+		await process_frame
+	_check(not board.is_modal_open and p0.dice_modifier == -1 and "hero_shield" in p0.artifacts, "по таймауту окно закрыто")
+	p1.is_ai = false
+
+func _t_timer_indicator(session: Node) -> void:
+	_setup(10, 80)
+	board._prepare_turn_ui()
+	board._on_heroes_button_pressed()
+	_check(board._modal_timer_box.visible and board._modal_timer_label.text.begins_with("Осталось на ход:"), "в своём окне виден остаток хода")
+	board._modal_selected.emit("__cancel__")
+
+	_give(0, "sorcery_curse")
+	_give(1, "hero_shield")
+	board._use_artifact(0, "sorcery_curse")
+	_check(board._modal_timer_box.visible and board._modal_timer_label.text == "Время на реакцию: 0:15", "в окне реакции виден таймер реакции")
+	board._modal_selected.emit("__pass__")
+	for i in 600:
+		if p1.dice_modifier == -1:
+			break
+		await process_frame
+
+	board._on_pause_pressed()
+	_check(board.is_modal_open and not board._modal_timer_box.visible, "в паузе индикатора нет")
+	board._modal_selected.emit("resume")
+
+	session.turn_time_limit = 0
+	board._on_heroes_button_pressed()
+	_check(board.is_modal_open and not board._modal_timer_box.visible, "при выключенном лимите индикатора нет")
+	board._modal_selected.emit("__cancel__")
+	session.turn_time_limit = 30
+
+	_setup(10, 80)
+	board._prepare_turn_ui()
+	_tick(0.0)
+	_check(board.hud._timer_label.visible, "в обычном ходу таймер в плашке виден")
+	p0.skip_turns = 1
+	board._prepare_turn_ui()
+	_tick(0.0)
+	_check(not board.hud._timer_label.visible and not board.hud._timer_bar.visible, "во время автопропуска таймер в плашке скрыт")
+	await _wait_idle(1)
+
+func _t_turn_timer() -> void:
+	print("== Лимит времени на ход")
+	var session: Node = root.get_node("GameSession")
+	session.turn_time_limit = 30
+	_human(true)
+	_setup(10, 80)
+	board._game_started = true
+	board.force_timer_in_tests = true
+	board._prepare_turn_ui()
+	Engine.time_scale = 2.0
+	var before: float = board._turn_time_left
+	board._process(2.0)
+	_check(absf(before - board._turn_time_left - 1.0) < 0.001, "при 2x тратится реальное время")
+	board.is_busy = true
+	before = board._turn_time_left
+	board._process(2.0)
+	_check(board._turn_time_left == before, "во время анимаций таймер стоит")
+	board.is_busy = false
+	board.is_modal_open = true
+	board._modal_who = 1
+	board._process(2.0)
+	_check(board._turn_time_left == before, "в окне реакции соперника таймер стоит")
+	board.is_modal_open = false
+	board._modal_who = -1
+	Engine.time_scale = TEST_TIME_SCALE
+
+	# таймаут с открытым мешком: окно закрывается, автобросок без артефактов и POST_MOVE
+	_give(0, "sword_of_honor")
+	_give(0, "double_dragon")
+	board._on_artifacts_button_pressed()
+	_rolls([3])
+	board._turn_time_left = 0.001
+	board._process(1.0)
+	await _wait_idle(1)
+	_check(p0.step == 13 and board.current_turn == 1 and board.turn_phase == board.TurnPhase.PRE_ROLL, "таймаут до броска: автоход и конец хода")
+	_check(p0.artifacts.size() == 2 and p0.hero_uses == 1 and not board.modal_overlay.visible, "артефакты и сила не использованы")
+	_check(board.recent_events.any(func(e): return e["text"].begins_with("Время вышло! Автоход:")), "таймаут записан в ленту")
+
+	_setup(10, 80)
+	_rolls([1])
+	await board._execute_turn()
+	board._turn_time_left = 0.001
+	board._process(1.0)
+	await _wait_idle(1)
+	_check(board.current_turn == 1 and board.turn_phase == board.TurnPhase.PRE_ROLL and p0.step == 11, "таймаут после движения: ход завершён")
+
+	_check(board._timeout_choice([{"value": "__keep__"}, {"value": "spellbook"}], false) == "__keep__"
+		and board._timeout_choice([{"value": "spellbook"}, {"value": "void_lasso"}], false) is String, "чем закрываются окна по таймауту")
+	await _t_timer_own_windows()
+	await _t_timer_reactions(session)
+	await _t_timer_indicator(session)
+
+	board.force_timer_in_tests = false
+	session.turn_time_limit = 45
+	_human(false)
+	_setup(0, 0)

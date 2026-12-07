@@ -9,12 +9,14 @@ const MODE_AI: String = "ai" # «Против ИИ»: игрок 1 — чело�
 const MODE_ONLINE: String = "online" # зарезервировано для этапа 8
 
 const SETTINGS_PATH: String = "user://settings.json"
+const TURN_LIMITS: Array[int] = [0, 30, 45, 60] # секунды на ход, 0 — без лимита
 const MAIN_MENU_SCENE: String = "res://scenes/main_menu.tscn"
 const GAME_SCENE: String = "res://scenes/game_board.tscn"
 
 var mode: String = MODE_HOTSEAT
 var anim_speed: float = 1.0 # скорость анимаций: 1x или 2x
 var camera_follow: bool = true # камера следует за активным героем
+var turn_time_limit: int = 45 # лимит времени на ход человека, см. TURN_LIMITS
 
 func _ready() -> void:
 	load_settings()
@@ -41,13 +43,15 @@ func load_settings() -> void:
 		return
 	anim_speed = 2.0 if float(data.get("anim_speed", 1.0)) >= 2.0 else 1.0
 	camera_follow = bool(data.get("camera_follow", true))
+	var limit: int = int(data.get("turn_time_limit", 45))
+	turn_time_limit = limit if limit in TURN_LIMITS else 45
 
 func save_settings() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	var f := FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
 	if f != null:
-		f.store_string(JSON.stringify({"anim_speed": anim_speed, "camera_follow": camera_follow}))
+		f.store_string(JSON.stringify({"anim_speed": anim_speed, "camera_follow": camera_follow, "turn_time_limit": turn_time_limit}))
 
 # Скорость анимаций сразу применяется ко всему движку (Tween и таймеры)
 func apply_speed() -> void:

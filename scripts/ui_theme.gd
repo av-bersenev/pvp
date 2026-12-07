@@ -152,6 +152,9 @@ static func make_card(card: Dictionary, disabled: bool, interactive: bool = true
 	var desc: String = card.get("desc", "")
 	if not desc.is_empty():
 		v.add_child(make_label(desc, 23, INK))
+	var hint: String = card.get("hint", "")
+	if not hint.is_empty():
+		v.add_child(make_label(hint, 21, Color("#2F6B3A")))
 	var note: String = card.get("note", "")
 	if not note.is_empty():
 		v.add_child(make_label(note, 21, Color("#8A2F2F")))

@@ -6,6 +6,11 @@ extends Button
 @export var pill := false # овальная золотая кнопка «Бросить»
 
 var _shift := 0.0
+## Сила золотого свечения овальной кнопки (0 — нет): «действий больше нет, завершайте ход»
+var glow := 0.0:
+	set(value):
+		glow = value
+		queue_redraw()
 
 func _draw() -> void:
 	var mode := get_draw_mode()
@@ -42,6 +47,12 @@ func _draw_pill(rect: Rect2, mode: DrawMode) -> void:
 		DRAW_DISABLED:
 			top = Color("#8D8368")
 			bottom = Color("#625A45")
+	if glow > 0.0:
+		for i in range(4, 0, -1):
+			var halo := capsule(rect.grow(i * 4.0 - 4.0))
+			halo.append(halo[0])
+			draw_polyline(halo, Color(1.0, 0.86, 0.3, glow * (0.95 - 0.18 * i)), 6.0, true)
+		top = top.lerp(Color("#FFF0A0"), glow * 0.6)
 	var colors := PackedColorArray()
 	for p in points:
 		colors.append(top.lerp(bottom, clampf((p.y - inner.position.y) / inner.size.y, 0.0, 1.0)))
@@ -49,6 +60,10 @@ func _draw_pill(rect: Rect2, mode: DrawMode) -> void:
 	var bevel := capsule(rect.grow(-9.0))
 	bevel.append(bevel[0])
 	draw_polyline(bevel, Color(1.0, 0.93, 0.62, 0.3 if disabled else 0.85), 2.5, true)
+	if glow > 0.0:
+		var frame := capsule(rect.grow(-2.0))
+		frame.append(frame[0])
+		draw_polyline(frame, Color(1, 1, 1, 0.55 + 0.45 * glow), 4.0, true)
 
 # Контур «таблетки», вписанной в прямоугольник (используется и окантовкой нижней панели)
 static func capsule(r: Rect2, steps: int = 24) -> PackedVector2Array:
