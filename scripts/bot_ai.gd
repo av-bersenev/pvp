@@ -134,6 +134,11 @@ static func _pick_param(board: Node, who: int, aid: String, values: Array) -> Va
 	var opp = board.players[1 - who]
 	var best: Variant = null
 	var best_s: float = -INF
+	# из логова в свой ход: если есть варианты, выводящие наружу, выбираем только среди них
+	if aid in ["sword_of_honor", "portal_scroll"] and _must_escape(board, who):
+		var out: Array = values.filter(func(v): return typeof(v) == TYPE_INT and _escapes(board, who, v))
+		if not out.is_empty():
+			values = out
 	for v in values:
 		if typeof(v) != TYPE_INT:
 			continue
@@ -213,6 +218,27 @@ static func pick_trap_cell(board: Node, who: int, valid: Array) -> Variant:
 			best = c
 	return best
 
+# --- ПОБЕГ ИЗ ЛОГОВА ---
+# Артефакты, двигающие своего героя, и доступные им сдвиги (Метка владыки двигает только соперника)
+const SELF_MOVES: Dictionary = {
+	"sword_of_honor": [1, 2, 3, 4, 5], "portal_scroll": [-3, -2, -1, 1, 2, 3], "poison_arrow": [3],
+}
+
+# Бот после движения стоит в логове, и чудище нападёт в конце хода
+static func _must_escape(board: Node, idx: int) -> bool:
+	return idx == board.current_turn and board.turn_phase == board.TurnPhase.POST_MOVE \
+		and board._monster_pending and not GameData.monster_at(board.players[idx].step).is_empty()
+
+# Выводит ли сдвиг на delta из логова (и не в чужую ловушку)
+static func _escapes(board: Node, idx: int, delta: int) -> bool:
+	var p = board.players[idx]
+	var dest: int = board._resolve_destination(idx, p.step + delta)["step"]
+	if dest >= p.route.size() - 1:
+		return true
+	if dest == p.step or not GameData.monster_at(dest).is_empty():
+		return false
+	return not board.traps.any(func(t): return t["cell"] == dest and t["owner"] != idx)
+
 # --- ДЕЙСТВИЯ В СВОЙ ХОД ---
 # Применять ли силу героя сейчас. Чарли держит пса, пока соперник не окажется позади него на общем треке.
 static func should_use_hero(board: Node, idx: int) -> bool:
@@ -234,4 +260,10 @@ static func artifacts_to_play(board: Node, idx: int) -> Array:
 			continue
 		out.append(aid)
 	out.sort_custom(func(a, b): return ARTIFACT_PRIORITY.find(a) < ARTIFACT_PRIORITY.find(b))
+	if _must_escape(board, idx):
+		for aid in out:
+			if SELF_MOVES.get(aid, []).any(func(d): return _escapes(board, idx, d)):
+				# сначала побег; прочие передвижения себя придерживаем, чтобы не вернуться в логово
+				var rest: Array = out.filter(func(a): return not SELF_MOVES.has(a))
+				return [aid] + rest
 	return out

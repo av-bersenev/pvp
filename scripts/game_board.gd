@@ -137,6 +137,7 @@ var _turn_time_left: float = 0.0
 var _turn_timer_key: String = "" # «номер хода:игрок», для которого заведён таймер
 var _turn_timer_limit: int = 0
 var _turn_timed_out: bool = false
+var _monster_pending: bool = false # ходящий встал в логово: чудище нападёт в конце хода, если он не уйдёт
 var _timeout_pending: bool = false # ждём освобождения партии, чтобы сделать автоход
 var _modal_who: int = -1 # кому адресовано открытое окно или выбор цели
 var _modal_timeout_value: Variant = "__cancel__"
@@ -779,7 +780,15 @@ func _auto_skip_turn() -> void:
 	await _execute_turn()
 
 # Завершение хода: снять «Сторожевого пса» соперника и передать очередь
+# Асинхронная: отложенная атака чудища может открыть окно реакции, на это время партия занята.
 func _end_turn() -> void:
+	is_busy = true
+	_set_main_buttons_disabled(true)
+	if _monster_pending:
+		_monster_pending = false
+		var monster_id: String = GameData.monster_at(players[current_turn].step)
+		if not monster_id.is_empty():
+			await _monster_attack(current_turn, monster_id)
 	var opp: PlayerState = players[1 - current_turn]
 	opp.guard_active = false
 	turn_phase = TurnPhase.PRE_ROLL
@@ -797,6 +806,7 @@ func _reset_turn_state() -> void:
 	_skip_announced = false
 	_turn_timed_out = false
 	_timeout_pending = false
+	_monster_pending = false
 	_turn_timer_key = ""
 	_set_end_turn_highlight(false)
 
@@ -827,7 +837,7 @@ func _on_roll_button_pressed() -> void:
 		await start_new_game(false)
 		return
 	if turn_phase == TurnPhase.POST_MOVE:
-		_end_turn()
+		await _end_turn()
 		return
 	await _execute_turn()
 
@@ -848,7 +858,7 @@ func _on_auto_test_button_pressed() -> void:
 	if game_over:
 		await start_new_game(true)
 	elif turn_phase == TurnPhase.POST_MOVE:
-		_end_turn()
+		await _end_turn()
 	
 	_run_auto_test()
 
@@ -1306,7 +1316,7 @@ func _execute_turn() -> void:
 		print("%s пропустил ход (осталось: %d)" % [p.display_name(), p.skip_turns])
 		if is_auto_test:
 			await get_tree().create_timer(0.45).timeout
-		_end_turn()
+		await _end_turn()
 		return
 	_skip_announced = false
 
@@ -1319,7 +1329,8 @@ func _execute_turn() -> void:
 		print("Сфера безмолвия: ход %s отменён" % p.display_name())
 		await get_tree().create_timer(0.6).timeout
 		p.fixed_roll = 0
-		_end_turn()
+		_monster_pending = false # отменённый ход не заканчивается атакой чудища
+		await _end_turn()
 		return
 	
 	var dice: int = await _roll_dice_for(idx, true)
@@ -1341,7 +1352,7 @@ func _execute_turn() -> void:
 		_prepare_turn_ui()
 		return
 	if is_auto_test or _turn_timed_out:
-		_end_turn()
+		await _end_turn()
 		return
 	turn_phase = TurnPhase.POST_MOVE
 	_turn_executing = false
@@ -1475,10 +1486,17 @@ func _move_player_to(player_idx: int, new_step: int, is_teleport: bool = false, 
 			await _move_player_to(player_idx, p.step - 2, false, chain_depth + 1)
 			return
 
-	# Чудища: атака при каждой остановке на клетке логова
+	# Чудища: каждая остановка на клетке логова. Ходящий может уйти до конца хода (атака в _end_turn),
+	# по не ходящему чудище бьёт сразу.
 	var monster_id: String = GameData.monster_at(p.step)
 	if not monster_id.is_empty():
-		await _monster_attack(player_idx, monster_id)
+		if player_idx == current_turn:
+			_monster_pending = true
+			var m: Dictionary = GameData.MONSTERS[monster_id]
+			_push_event("Клетка %d: логово «%s»! Уйдите до конца хода или пропустите ходов: %d" % [p.step, m["name"], m["skip"]])
+			print("Логово «%s» (клетка %d): %s может уйти до конца хода" % [m["name"], p.step, p.display_name()])
+		else:
+			await _monster_attack(player_idx, monster_id)
 		return
 
 	await _resolve_cell_effect(player_idx, chain_depth)
@@ -2377,6 +2395,7 @@ func _serialize_state() -> Dictionary:
 		"traps": tlist,
 		"event_log": event_log.duplicate(true),
 		"turn_phase": turn_phase,
+		"monster_pending": _monster_pending,
 		"recent_events": recent_events.slice(maxi(0, recent_events.size() - RECENT_SAVED)).duplicate(true),
 	}
 
@@ -2422,6 +2441,7 @@ func _restore_state(d: Dictionary) -> void:
 		event_log.append({"kind": str(e.get("kind", "")), "player": int(e.get("player", 0)), "id": str(e.get("id", ""))})
 	_reset_turn_state()
 	turn_phase = TurnPhase.POST_MOVE if int(d.get("turn_phase", 0)) == TurnPhase.POST_MOVE else TurnPhase.PRE_ROLL
+	_monster_pending = bool(d.get("monster_pending", false))
 	recent_events.clear()
 	for e in d.get("recent_events", []):
 		recent_events.append({"turn": int(e.get("turn", 0)), "text": str(e.get("text", ""))})
@@ -2494,7 +2514,7 @@ func _ai_finish_turn() -> void:
 		is_busy = false
 		_prepare_turn_ui()
 		return
-	_end_turn()
+	await _end_turn()
 
 # --- МЕНЮ ПАУЗЫ ---
 func _on_pause_pressed() -> void:
@@ -3202,6 +3222,6 @@ func _run_timeout_action() -> void:
 	if game_over:
 		return
 	if turn_phase == TurnPhase.POST_MOVE:
-		_end_turn()
+		await _end_turn()
 	else:
 		_execute_turn()

@@ -156,17 +156,51 @@ func _t_monsters() -> void:
 	print("== Чудища")
 	_setup(81, 10)
 	await board._move_player_to(0, 83)
-	_check(p0.skip_turns == 3, "Король Бездны: остановка 81 → 83 даёт +3 пропуска")
+	_check(p0.skip_turns == 0 and board._monster_pending, "ходящий в логове: атака отложена до конца хода")
+	await board._end_turn()
+	_check(p0.skip_turns == 3 and not board._monster_pending, "Король Бездны: остановка 81 → 83 даёт +3 пропуска в конце хода")
+	board.current_turn = 0
 	await board._move_player_to(0, 85)
+	await board._end_turn()
 	_check(p0.skip_turns == 6, "повторная остановка внутри логова снова атакует (флаг одноразовости убран)")
 
 	_setup(43, 10)
 	await board._move_player_to(0, 45)
+	await board._end_turn()
 	_check(p0.skip_turns == 2, "Паук-Сапиенс: остановка на 45 даёт +2 пропуска")
 
 	_setup(64, 10)
 	await board._move_player_to(0, 70) # пролёт через 66–69 без остановки
-	_check(p0.skip_turns == 0, "пролёт мимо логова Рождённого в пепле не атакует")
+	_check(p0.skip_turns == 0 and not board._monster_pending, "пролёт мимо логова Рождённого в пепле не атакует")
+
+	_setup(43, 10)
+	await board._move_player_to(0, 45)
+	await board._move_player_to(0, 66)
+	await board._end_turn()
+	_check(p0.skip_turns == 2 and board.recent_events.any(func(e): return e["text"].begins_with("Клетка 66: Рождённый")),
+		"из логова в другое логово: нападает чудище конечной клетки")
+
+	_setup(43, 10)
+	_give(0, "sword_of_honor")
+	_choices([2])
+	await board._use_artifact(0, "sword_of_honor") # 45, до броска
+	_rolls([4])
+	await board._execute_turn()
+	_check(p0.step == 49 and p0.skip_turns == 0, "вошёл в логово артефактом до броска и вышел броском — атаки нет")
+
+	_setup(43, 10)
+	await board._move_player_to(0, 45)
+	_give(1, "silence_sphere")
+	_choices(["silence_sphere"])
+	await board._execute_turn()
+	_check(p0.skip_turns == 0 and not board._monster_pending, "ход отменён Сферой — чудище не атакует")
+
+	_setup(40, 45)
+	_give(0, "diamond_arrow")
+	_choices([1])
+	await board._use_artifact(0, "diamond_arrow")
+	_check(p1.step == 44 and p1.skip_turns == 2 and board.current_turn == 0 and not board._monster_pending,
+		"соперника столкнули в логово — атака сразу, до конца хода")
 
 func _t_charlie() -> void:
 	print("== Сторожевой пёс Чарли")
@@ -546,6 +580,7 @@ func _t_stage4_reactions() -> void:
 	_setup(43, 80)
 	p0.shield_active = true
 	await board._move_player_to(0, 45)
+	await board._end_turn()
 	_check(p0.skip_turns == 0 and not p0.shield_active, "включённый Щит отразил атаку Паука-Сапиенса")
 	# отражает способность героя
 	board._assign_hero(p1, "chuck")
@@ -567,6 +602,7 @@ func _t_stage4_reactions() -> void:
 	_give(0, "hero_shield")
 	_choices(["hero_shield"])
 	await board._move_player_to(0, 45)
+	await board._end_turn()
 	_check(p0.skip_turns == 0 and p0.artifacts.is_empty(), "Щит из руки в ответ отразил атаку чудища")
 	# реакция Фатиха в общей системе: Щит у бросающего отменяет переброс
 	board._assign_hero(p1, "fatih")
@@ -592,12 +628,14 @@ func _t_stage4_reactions() -> void:
 	_check(not board._artifact_block_reason(0, "void_lasso").is_empty(), "Аркан нельзя сыграть из меню")
 	_choices(["void_lasso"])
 	await board._move_player_to(0, 45)
+	await board._end_turn()
 	_check(p0.skip_turns == 0 and p1.skip_turns == 2 and p1.step == 50, "Паук-Сапиенс: пропуск 2 хода у противника, он никуда не переносится")
 	_check(p0.artifacts.is_empty(), "Аркан потрачен")
 	_setup(80, 50)
 	_give(0, "void_lasso")
 	_choices(["void_lasso"])
 	await board._move_player_to(0, 83)
+	await board._end_turn()
 	_check(p0.skip_turns == 0 and p1.skip_turns == 3, "Король Бездны: противник пропускает 3 хода")
 	_setup(40, 50)
 	_give(0, "void_lasso")
@@ -1062,12 +1100,14 @@ func _t_post_move() -> void:
 	_rolls([2])
 	await board._execute_turn()
 	_give(0, "sword_of_honor")
-	_check(p0.skip_turns == 2 and board._artifact_block_reason(0, "sword_of_honor").is_empty() and board._hero_power_block_reason(0).is_empty(),
-		"после атаки чудища артефакты и сила всё ещё доступны")
+	_check(p0.skip_turns == 0 and board._artifact_block_reason(0, "sword_of_honor").is_empty() and board._hero_power_block_reason(0).is_empty() and not board.end_turn_highlighted,
+		"в логове артефакты и сила доступны, кнопка конца хода не выделена")
 	_choices([5])
 	await board._use_artifact(0, "sword_of_honor")
-	_check(p0.step == 50, "Меч чести после попадания на чудище сработал")
-	board._end_turn()
+	await board._end_turn()
+	_check(p0.step == 50 and p0.skip_turns == 0, "Мечом чести ушёл из логова паука до конца хода — пропуска нет")
+
+	await _t_monster_escape()
 
 	_setup(10, 80)
 	_rolls([1])
@@ -1075,15 +1115,89 @@ func _t_post_move() -> void:
 	_give(0, "fortune_mantle")
 	_choices([6])
 	await board._use_artifact(0, "fortune_mantle")
-	board._end_turn()
+	await board._end_turn()
 	_check(p0.fixed_roll == 6, "Мантия, сыгранная после движения, сохраняется")
 	_rolls([1])
 	await board._execute_turn()
-	board._end_turn()
+	await board._end_turn()
 	_rolls([1])
 	await board._execute_turn()
 	_check(p0.step == 17 and p0.fixed_roll == 0, "и заменяет следующий основной бросок (11 + 6)")
 	_human(false)
+
+# Ход человека: встать броском в логово (фаза после движения)
+func _enter_lair(from_cell: int, roll: int) -> void:
+	_setup(from_cell, 10)
+	_rolls([roll])
+	await board._execute_turn()
+
+func _t_monster_escape() -> void:
+	print("== Уход из логова до конца хода")
+	await _enter_lair(43, 2)
+	p0.shield_active = true
+	_give(0, "sword_of_honor")
+	_choices([3])
+	await board._use_artifact(0, "sword_of_honor")
+	await board._end_turn()
+	_check(p0.step == 48 and p0.skip_turns == 0 and p0.shield_active, "побег 45 → 48: пропуска нет, Щит героя не потрачен")
+
+	await _enter_lair(42, 2)
+	_give(0, "sword_of_honor")
+	_choices([2])
+	await board._use_artifact(0, "sword_of_honor")
+	_check(p0.step == 46 and p0.skip_turns == 0, "сдвиг внутри логова 44 → 46: до конца хода атаки нет")
+	await board._end_turn()
+	_check(p0.skip_turns == 2, "в конце хода одна атака, а не две")
+
+	await _enter_lair(43, 2)
+	board._on_roll_button_pressed()
+	_check(board.is_busy and board.roll_button.disabled, "на время атаки партия занята")
+	board._on_roll_button_pressed() # повторное нажатие игнорируется
+	await _wait_idle(1)
+	_check(board.current_turn == 1 and p0.skip_turns == 2, "ничего не сделал — чудище напало, ход перешёл один раз")
+
+	var session: Node = root.get_node("GameSession")
+	var limit: int = session.turn_time_limit
+	session.turn_time_limit = 30
+	board._game_started = true
+	board.force_timer_in_tests = true
+	await _enter_lair(43, 2)
+	_give(0, "hero_shield")
+	board._turn_time_left = 0.001
+	board._process(1.0)
+	await _wait_idle(1)
+	_check(board.current_turn == 1 and p0.skip_turns == 2 and "hero_shield" in p0.artifacts and not board.is_modal_open,
+		"таймаут в логове: атака, реакция пропущена, зависания нет")
+	board.force_timer_in_tests = false
+	session.turn_time_limit = limit
+
+	_setup(45, 10)
+	_rolls([1])
+	p0.dice_modifier = -1
+	await board._execute_turn()
+	await board._end_turn()
+	_check(p0.step == 45 and p0.skip_turns == 0, "стоял в логове и выбросил 0 — повторной атаки нет")
+
+	await _enter_lair(43, 2)
+	_give(0, "portal_scroll")
+	_give(0, "poison_arrow")
+	var plan: Array = BotAI.artifacts_to_play(board, 0)
+	_check(plan == ["poison_arrow"], "ИИ в логове: сначала побег, второе передвижение придержано (%s)" % str(plan))
+	var deltas: Array = []
+	for d in [-3, -2, -1, 1, 2, 3]:
+		deltas.append({"label": str(d), "value": d})
+	var picked: Variant = BotAI.pick(board, 0, GameData.ARTIFACTS["portal_scroll"]["name"], "", deltas, false)
+	_check(picked in [-3, -2, 3], "ИИ: Свиток портала выводит из логова (%s)" % str(picked))
+
+	var data: Dictionary = JSON.parse_string(JSON.stringify(board._serialize_state()))
+	board._monster_pending = false
+	board._restore_state(data)
+	_check(board._monster_pending and board.turn_phase == board.TurnPhase.POST_MOVE, "отложенная атака сохраняется и восстанавливается")
+	data.erase("monster_pending")
+	board._restore_state(data)
+	_check(not board._monster_pending, "старое сохранение без monster_pending читается")
+	p0 = board.players[0]
+	p1 = board.players[1]
 
 # Прокрутить таймеры на заданное число реальных секунд
 func _tick(seconds: float) -> void:
