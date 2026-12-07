@@ -19,7 +19,7 @@ func _init() -> void:
 
 func _ready() -> void:
 	_session = get_node_or_null("/root/GameSession")
-	var vb: VBoxContainer = UITheme.make_window(self, Vector2(60, 340), Vector2(960, 1180))
+	var vb: VBoxContainer = UITheme.make_window(self, Vector2(960, 1500))
 	vb.add_child(UITheme.make_title("Настройки"))
 	vb.add_child(UITheme.make_label("Скорость анимаций", 28, UITheme.PARCHMENT))
 	var row := HBoxContainer.new()

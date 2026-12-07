@@ -29,11 +29,11 @@ var _scroll: ScrollContainer
 
 func _init() -> void:
 	color = UITheme.SHADE
-	size = Vector2(1080, 1920)
+	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 
 func _ready() -> void:
-	var vb: VBoxContainer = UITheme.make_window(self, Vector2(30, 90), Vector2(1020, 1740))
+	var vb: VBoxContainer = UITheme.make_window(self, Vector2(1020, 1740), true)
 	vb.add_child(UITheme.make_title("Герои и артефакты"))
 	var tabs := HBoxContainer.new()
 	tabs.add_theme_constant_override("separation", 10)

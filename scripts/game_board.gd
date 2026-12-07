@@ -76,6 +76,9 @@ var board_viewport: SubViewport
 var roll_button: Button
 var artifacts_button: Button # мешок
 var heroes_button: Button # аватар
+const VIEW_HEIGHT: float = 84.0
+const VIEW_GAP: float = 16.0
+const TAP_SLOP: float = 22.0 # тап пальцем отличается от перетаскивания этим сдвигом, px
 var view_menu: HBoxContainer # «Гора / Подземелье / Весь стол», открывается кнопкой карты
 var _view_menu_open: bool = false
 var modal_overlay: ColorRect
@@ -298,6 +301,8 @@ func _zoom_by(factor: float) -> void:
 
 func _on_map_pressed() -> void:
 	_view_menu_open = not _view_menu_open
+	if _view_menu_open and _events_open:
+		_toggle_event_feed() # меню обзора и раскрытая лента не показываются вместе
 	_refresh_view_ui()
 
 func _on_settings_pressed() -> void:
@@ -326,11 +331,8 @@ func _build_dynamic_ui() -> void:
 	modal_overlay.visible = false
 	ui_layer.add_child(modal_overlay)
 	
-	var panel := PanelContainer.new()
-	panel.position = Vector2(40, 190)
-	panel.size = Vector2(1000, 1500)
+	var panel := UITheme.center_panel(modal_overlay, Vector2(1000, 1500), true)
 	panel.add_theme_stylebox_override("panel", UITheme.window_style())
-	modal_overlay.add_child(panel)
 	
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 16)
@@ -2041,7 +2043,19 @@ func _refresh_view_ui() -> void:
 		_view_menu_open = false
 	var picking: bool = is_modal_open and modal_picks_cells
 	view_menu.visible = picking or _view_menu_open
-	view_menu.position = Vector2(20, 60.0 if picking else get_viewport_rect().size.y - 300.0)
+	_place_view_ui()
+
+# Кнопки обзора: в выборе клетки — под вырезом экрана, иначе — над строкой событий
+func _place_view_ui() -> void:
+	if view_menu == null or peek_back_button == null:
+		return
+	var screen: Vector2 = get_viewport_rect().size
+	var safe: Vector4 = UITheme.safe_insets(self)
+	var picking: bool = is_modal_open and modal_picks_cells
+	var y: float = safe.y + VIEW_GAP if picking else status_label.get_global_rect().position.y - VIEW_HEIGHT - VIEW_GAP
+	view_menu.position = Vector2(safe.x + 20.0, y)
+	view_menu.size = Vector2(screen.x - safe.x - safe.z - 40.0, VIEW_HEIGHT)
+	peek_back_button.position = Vector2((screen.x - 600.0) / 2.0, safe.y + VIEW_HEIGHT + VIEW_GAP * 4.0)
 
 func _on_view_button_pressed(zone: String) -> void:
 	if is_modal_open and not modal_picks_cells:
@@ -2067,14 +2081,14 @@ func _on_map_input(event: InputEvent) -> void:
 		if event.pressed:
 			_press_pos = event.position
 			_press_moved = false
-		elif not _press_moved and event.position.distance_to(_press_pos) < 14.0:
+		elif not _press_moved and event.position.distance_to(_press_pos) < TAP_SLOP:
 			if _board_choice.is_empty():
 				_try_cell_tap(event.position)
 			else:
 				_try_board_pick(event.position)
 		_dragging = event.pressed
 	elif event is InputEventMouseMotion and _dragging and (event.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
-		if event.position.distance_to(_press_pos) >= 14.0:
+		if event.position.distance_to(_press_pos) >= TAP_SLOP:
 			_press_moved = true
 		if _cam_tween != null and _cam_tween.is_valid():
 			_cam_tween.kill()
@@ -2147,7 +2161,6 @@ func _build_hud() -> void:
 	
 	var titles := {ZONE_MOUNTAIN: "Гора", ZONE_DUNGEON: "Подземелье", ZONE_ALL: "Весь стол"}
 	view_menu = HBoxContainer.new()
-	view_menu.size = Vector2(1040, 84)
 	view_menu.add_theme_constant_override("separation", 10)
 	hud_layer.add_child(view_menu)
 	for zone in [ZONE_MOUNTAIN, ZONE_DUNGEON, ZONE_ALL]:
@@ -2155,24 +2168,25 @@ func _build_hud() -> void:
 		b.text = titles[zone]
 		b.toggle_mode = true
 		b.focus_mode = Control.FOCUS_NONE # Tab не должен переключать фокус кнопок
-		b.custom_minimum_size = Vector2(0, 84)
+		b.custom_minimum_size = Vector2(0, VIEW_HEIGHT)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		UITheme.style_button(b, "view", 30)
 		b.pressed.connect(_on_view_button_pressed.bind(zone))
 		view_menu.add_child(b)
 		view_buttons[zone] = b
 	_update_view_buttons()
-	_refresh_view_ui()
 	_build_finish_marker()
 	
 	peek_back_button = Button.new()
 	peek_back_button.text = "Вернуться к выбору"
-	peek_back_button.position = Vector2(240, 230)
 	peek_back_button.size = Vector2(600, 90)
 	UITheme.style_button(peek_back_button, "gold", 30)
 	peek_back_button.visible = false
 	peek_back_button.pressed.connect(_on_peek_back_pressed)
 	hud_layer.add_child(peek_back_button)
+	status_label.item_rect_changed.connect(_place_view_ui)
+	get_viewport().size_changed.connect(func(): _place_view_ui.call_deferred())
+	_refresh_view_ui()
 	
 	intro_overlay = ColorRect.new()
 	intro_overlay.color = Color(UITheme.SLATE, 0.6)
@@ -2180,11 +2194,16 @@ func _build_hud() -> void:
 	intro_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 	intro_overlay.visible = false
 	hud_layer.add_child(intro_overlay)
+	var intro_margin := UITheme.SafeMargin.new(Vector4(20, 20, 20, 20))
+	intro_overlay.add_child(intro_margin)
+	var intro_col := VBoxContainer.new()
+	intro_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	intro_col.add_theme_constant_override("separation", 30)
+	intro_margin.add_child(intro_col)
 	var row := HBoxContainer.new()
-	row.position = Vector2(20, 230)
-	row.size = Vector2(1040, 600)
+	row.custom_minimum_size = Vector2(0, 600)
 	row.add_theme_constant_override("separation", 12)
-	intro_overlay.add_child(row)
+	intro_col.add_child(row)
 	for i in 2:
 		if i == 1:
 			var vs := Label.new()
@@ -2208,12 +2227,10 @@ func _build_hud() -> void:
 		intro_cards.append(lbl)
 	var hint := Label.new()
 	hint.text = "Клик или Space — пропустить"
-	hint.position = Vector2(0, 860)
-	hint.size = Vector2(1080, 50)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint.add_theme_font_size_override("font_size", 28)
 	hint.add_theme_color_override("font_color", UITheme.GOLD_LIGHT)
-	intro_overlay.add_child(hint)
+	intro_col.add_child(hint)
 
 func _token_color(p: PlayerState) -> Color:
 	return UITheme.P1_COLOR if p.base_name.begins_with("Синий") else UITheme.P2_COLOR
@@ -2237,11 +2254,9 @@ func _build_victory_overlay() -> void:
 	victory_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 	victory_overlay.visible = false
 	hud_layer.add_child(victory_overlay)
-	var panel := PanelContainer.new()
-	panel.position = Vector2(90, 560)
-	panel.size = Vector2(900, 640)
+	var panel := UITheme.center_panel(victory_overlay, Vector2(900, 1200), false)
+	panel.custom_minimum_size = Vector2(0, 640)
 	panel.add_theme_stylebox_override("panel", UITheme.window_style())
-	victory_overlay.add_child(panel)
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 22)
 	vb.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -2674,6 +2689,7 @@ func _show_cell_popover(info: Dictionary, screen_pos: Vector2) -> void:
 			_close_cell_popover())
 	hud_layer.add_child(back)
 	_cell_popover = back
+	back.theme = UITheme.base_theme()
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", UITheme.card_style())
 	panel.custom_minimum_size = Vector2(620, 0)
@@ -2698,9 +2714,10 @@ func _show_cell_popover(info: Dictionary, screen_pos: Vector2) -> void:
 	if not is_instance_valid(panel):
 		return
 	var sz: Vector2 = panel.size
+	var safe: Vector4 = UITheme.safe_insets(self)
 	panel.position = Vector2(
 		clampf(screen_pos.x - sz.x / 2.0, 20.0, 1060.0 - sz.x),
-		clampf(screen_pos.y - sz.y - 40.0 if screen_pos.y > 900.0 else screen_pos.y + 40.0, 230.0, get_viewport_rect().size.y - 200.0 - sz.y))
+		clampf(screen_pos.y - sz.y - 40.0 if screen_pos.y > 900.0 else screen_pos.y + 40.0, safe.y + 230.0, get_viewport_rect().size.y - safe.w - 200.0 - sz.y))
 
 func _close_cell_popover() -> void:
 	if _cell_popover != null and is_instance_valid(_cell_popover):
@@ -2844,6 +2861,7 @@ func _aim_at_choice(highlights: Array, who: int) -> void:
 func _show_board_hint(title: String, desc: String, highlights: Array) -> void:
 	_board_hint_top = false
 	_board_hint = PanelContainer.new()
+	_board_hint.theme = UITheme.base_theme()
 	_board_hint.add_theme_stylebox_override("panel", UITheme.window_style())
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 8)
@@ -2873,7 +2891,8 @@ func _place_board_hint() -> void:
 		return
 	var height: float = _board_hint.get_combined_minimum_size().y
 	_board_hint.size = Vector2(1020, height)
-	_board_hint.position = Vector2(30, 380.0 if _board_hint_top else get_viewport_rect().size.y - 210.0 - height)
+	var safe: Vector4 = UITheme.safe_insets(self)
+	_board_hint.position = Vector2(30, safe.y + 380.0 if _board_hint_top else get_viewport_rect().size.y - safe.w - 210.0 - height)
 
 func _try_board_pick(local_pos: Vector2) -> void:
 	var world: Vector2 = board_viewport.get_canvas_transform().affine_inverse() * local_pos
@@ -2989,11 +3008,8 @@ func _show_player_info(player_idx: int) -> void:
 			_close_player_info())
 	hud_layer.add_child(back)
 	_info_popup = back
-	var panel := PanelContainer.new()
+	var panel := UITheme.center_panel(back, Vector2(960, 1400), true, Vector4(30, 80, 30, 80))
 	panel.add_theme_stylebox_override("panel", UITheme.card_style())
-	panel.position = Vector2(60, 250)
-	panel.size = Vector2(960, minf(1400.0, get_viewport_rect().size.y - 420.0))
-	back.add_child(panel)
 	var outer := VBoxContainer.new()
 	outer.add_theme_constant_override("separation", 12)
 	panel.add_child(outer)
@@ -3094,6 +3110,9 @@ func _on_status_input(event: InputEvent) -> void:
 
 func _toggle_event_feed() -> void:
 	_events_open = not _events_open
+	if _events_open and _view_menu_open:
+		_view_menu_open = false
+		_refresh_view_ui()
 	_refresh_event_feed()
 	if _event_tween != null and _event_tween.is_valid():
 		_event_tween.kill()

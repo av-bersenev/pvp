@@ -1,5 +1,5 @@
 extends Control
-# Главное меню (1080×1920): режимы игры, энциклопедия, памятка, настройки.
+# Главное меню (портрет, любая высота): режимы игры, энциклопедия, памятка, настройки.
 # Интерфейс собирается кодом на базе UITheme; сама партия запускается через GameSession.
 
 const BG_PATH: String = "res://assets/PvP_Mountain_Refined.png"
@@ -7,6 +7,8 @@ const BG_PATH: String = "res://assets/PvP_Mountain_Refined.png"
 var _session: Node
 var _save: Dictionary = {}
 var _overlay_layer: CanvasLayer
+var _content: UITheme.SafeMargin
+var _continue_button: Button
 
 func _ready() -> void:
 	_session = get_node_or_null("/root/GameSession")
@@ -32,42 +34,41 @@ func _build_background() -> void:
 	add_child(shade)
 
 func _build_content() -> void:
+	_content = UITheme.SafeMargin.new(Vector4(90, 40, 90, 24))
+	add_child(_content)
+	var col := VBoxContainer.new()
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_theme_constant_override("separation", 20)
+	_content.add_child(col)
+
 	var title := Label.new()
 	title.text = "PVP"
-	title.position = Vector2(0, 110)
-	title.size = Vector2(1080, 220)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	title.add_theme_font_override("font", UITheme.bold_font())
 	title.add_theme_font_size_override("font_size", 190)
 	title.add_theme_color_override("font_color", UITheme.GOLD_LIGHT)
-	title.add_theme_color_override("font_outline_color", UITheme.SLATE_DARK)
+	title.add_theme_color_override("font_outline_color", UITheme.OUTLINE)
 	title.add_theme_constant_override("outline_size", 24)
-	add_child(title)
-	var sub := UITheme.make_label("Гонка героев по горе и подземелью", 32, UITheme.PARCHMENT, false)
-	sub.position = Vector2(0, 330)
-	sub.size = Vector2(1080, 50)
+	col.add_child(title)
+	var sub := UITheme.make_label("Гонка героев по горе и подземелью", 32, UITheme.CREAM, false)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	add_child(sub)
+	col.add_child(sub)
+	col.add_child(_spacer())
 
-	var y: float = 410.0
 	if not _save.is_empty():
 		var info := PanelContainer.new()
-		info.position = Vector2(90, y)
-		info.size = Vector2(900, 150)
 		info.add_theme_stylebox_override("panel", UITheme.card_style())
 		var lbl := UITheme.make_label(SaveManager.summary(_save), 26, UITheme.INK)
 		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		info.add_child(lbl)
-		add_child(info)
-		y += 180.0
+		col.add_child(info)
 
 	var box := VBoxContainer.new()
-	box.position = Vector2(90, y)
-	box.size = Vector2(900, 900)
 	box.add_theme_constant_override("separation", 20)
-	add_child(box)
+	col.add_child(box)
+	_continue_button = null
 	if not _save.is_empty():
-		_add_button(box, "Продолжить партию", "gold", _on_continue)
+		_continue_button = _add_button(box, "Продолжить партию", "gold", _on_continue)
 	_add_button(box, "2 игрока (Hot-Seat)", "gold", _on_hotseat)
 	_add_button(box, "Против ИИ", "gold", _on_ai)
 	_add_button(box, "Онлайн 1 на 1 · Скоро", "stone", Callable(), true)
@@ -75,11 +76,16 @@ func _build_content() -> void:
 	_add_button(box, "Как играть", "stone", _on_rules)
 	_add_button(box, "Настройки", "stone", _on_settings)
 
+	col.add_child(_spacer())
 	var ver := UITheme.make_label("Версия %s" % _version(), 24, UITheme.PARCHMENT_DARK, false)
-	ver.position = Vector2(0, 1850)
-	ver.size = Vector2(1080, 40)
 	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	add_child(ver)
+	col.add_child(ver)
+
+func _spacer() -> Control:
+	var c := Control.new()
+	c.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return c
 
 func _version() -> String:
 	if _session != null:
@@ -129,14 +135,11 @@ func _open_overlay(ov: Control) -> void:
 
 # Настройки могут удалить сохранение — перерисовываем меню, чтобы убрать «Продолжить»
 func _refresh_if_save_changed() -> void:
-	var has_btn: bool = false
-	for c in get_children():
-		if c is VBoxContainer:
-			for b in c.get_children():
-				if b is Button and b.text == "Продолжить партию":
-					has_btn = true
-	if has_btn != (not _save.is_empty()):
-		get_tree().reload_current_scene()
+	if (_continue_button != null) == (not _save.is_empty()):
+		return
+	remove_child(_content)
+	_content.queue_free()
+	_build_content()
 
 func _on_encyclopedia() -> void:
 	_open_overlay(Encyclopedia.new())

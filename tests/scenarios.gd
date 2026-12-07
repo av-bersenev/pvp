@@ -105,6 +105,7 @@ func _run() -> void:
 	_t_event_feed()
 	await _t_post_move()
 	await _t_turn_timer()
+	await _t_responsive_ui()
 
 	print(">>> СЦЕНАРИИ: пройдено %d, провалено %d" % [passed, failed])
 	quit(1 if failed > 0 else 0)
@@ -906,11 +907,9 @@ func _t_stage2_ai() -> void:
 	root.add_child(menu)
 	await process_frame
 	var ai_btn: Button = null
-	for c in menu.get_children():
-		if c is VBoxContainer:
-			for b in c.get_children():
-				if b is Button and b.text.begins_with("Против ИИ"):
-					ai_btn = b
+	for b in menu.find_children("*", "Button", true, false):
+		if b.text.begins_with("Против ИИ"):
+			ai_btn = b
 	_check(ai_btn != null and not ai_btn.disabled and "Скоро" not in ai_btn.text, "кнопка «Против ИИ» активна и без плашки «Скоро»")
 	menu.queue_free()
 
@@ -1395,3 +1394,104 @@ func _t_turn_timer() -> void:
 	session.turn_time_limit = 45
 	_human(false)
 	_setup(0, 0)
+
+# ---------------------------------------------------------------- этап 3.1: вёрстка и безопасные зоны
+
+const SAFE_TEST := Vector4(0, 120, 0, 70) # iPhone: Dynamic Island и Home Indicator
+
+func _frames(n: int = 4) -> void:
+	for i in n:
+		await process_frame
+
+# Прямоугольник целиком внутри безопасной зоны экрана
+func _inside_safe(r: Rect2, screen: Vector2) -> bool:
+	return r.position.x >= SAFE_TEST.x - 0.5 and r.position.y >= SAFE_TEST.y - 0.5 \
+		and r.end.x <= screen.x - SAFE_TEST.z + 0.5 and r.end.y <= screen.y - SAFE_TEST.w + 0.5
+
+func _window_of(overlay: Control) -> Control:
+	return overlay.find_children("*", "PanelContainer", true, false)[0]
+
+func _centered(r: Rect2, screen: Vector2) -> bool:
+	return absf(r.get_center().y - (SAFE_TEST.y + screen.y - SAFE_TEST.w) / 2.0) <= 4.0
+
+func _t_responsive_ui() -> void:
+	print("== Вёрстка и безопасные зоны")
+	var old_size: Vector2i = root.content_scale_size
+	var old_window: Vector2i = root.size
+	UITheme.safe_area_override = SAFE_TEST
+	SaveManager.force_enabled = true
+	SaveManager.path = "user://test_autosave.json"
+	_setup(10, 80)
+	for h in [1920, 2340, 2400]:
+		root.size = Vector2i(1080, h)
+		root.content_scale_size = Vector2i(1080, h)
+		call_group("safe_area", "refresh")
+		await _frames()
+		var screen: Vector2 = root.get_visible_rect().size
+		_check(screen.is_equal_approx(Vector2(1080, h)), "экран 1080×%d (получено %s)" % [h, str(screen)])
+
+		SaveManager.write(board._serialize_state())
+		var menu = load("res://scenes/main_menu.tscn").instantiate()
+		root.add_child(menu)
+		var settings := SettingsPanel.new()
+		var enc := Encyclopedia.new()
+		var guide := RulesGuide.new()
+		for ov in [settings, enc, guide]:
+			root.add_child(ov)
+		board.modal_overlay.visible = true
+		board.victory_overlay.visible = true
+		await _frames()
+
+		var overlays := {"модалка": board.modal_overlay, "победа": board.victory_overlay,
+			"настройки": settings, "энциклопедия": enc, "памятка": guide}
+		for title in overlays:
+			var ov: Control = overlays[title]
+			var r: Rect2 = _window_of(ov).get_global_rect()
+			_check(_inside_safe(r, screen) and ov.get_global_rect().size.is_equal_approx(screen),
+				"%d, %s: окно в безопасной зоне, затемнение на весь экран (%s)" % [h, title, str(r)])
+		for title in ["модалка", "настройки", "победа"]:
+			_check(_centered(_window_of(overlays[title]).get_global_rect(), screen), "%d, %s по центру по вертикали" % [h, title])
+
+		var menu_ok := func() -> bool:
+			var items: Array = menu._content.find_children("*", "Button", true, false) + menu._content.find_children("*", "Label", true, false)
+			return not items.is_empty() and items.all(func(c): return _inside_safe(c.get_global_rect(), screen))
+		_check(menu._continue_button != null and menu_ok.call(), "%d: меню с сохранением в безопасной зоне" % h)
+		SaveManager.delete()
+		menu._save = SaveManager.read()
+		menu._refresh_if_save_changed()
+		await _frames()
+		_check(menu._continue_button == null and menu_ok.call(), "%d: без сохранения «Продолжить» убрана, меню в зоне" % h)
+
+		for n in [menu, settings, enc, guide]:
+			n.queue_free()
+		board.modal_overlay.visible = false
+		board.victory_overlay.visible = false
+
+		board._toggle_event_feed()
+		board._on_map_pressed()
+		await _frames()
+		var view: Rect2 = board.view_menu.get_global_rect()
+		_check(board.view_menu.visible and not board._events_open and not view.intersects(board.status_label.get_global_rect()) \
+			and not view.intersects(board.roll_button.get_global_rect()) and _inside_safe(view, screen),
+			"%d: меню обзора не закрывает строку событий и нижние кнопки (%s)" % [h, str(view)])
+		board._on_map_pressed()
+		board.is_modal_open = true
+		board.modal_picks_cells = true
+		board._refresh_view_ui()
+		_check(board.view_menu.visible and board.view_menu.position.y >= SAFE_TEST.y and board.peek_back_button.position.y >= board.view_menu.get_global_rect().end.y,
+			"%d: в выборе клетки кнопки обзора ниже выреза" % h)
+		board.is_modal_open = false
+		board.modal_picks_cells = false
+		board._refresh_view_ui()
+
+		board._show_player_info(1)
+		await _frames()
+		_check(board._info_popup != null and _inside_safe(_window_of(board._info_popup).get_global_rect(), screen), "%d: сведения об игроке в безопасной зоне" % h)
+		board._close_player_info()
+
+	UITheme.safe_area_override = Vector4(-1, -1, -1, -1)
+	SaveManager.force_enabled = false
+	SaveManager.path = "user://autosave.json"
+	root.content_scale_size = old_size
+	root.size = old_window
+	call_group("safe_area", "refresh")

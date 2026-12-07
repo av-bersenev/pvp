@@ -54,6 +54,7 @@ func _ready() -> void:
 	_hero_badge = _make_badge(%Avatar.get_parent())
 	_bag_badge = _make_badge(%BagButton)
 	_build_turn_timer()
+	add_to_group("safe_area")
 	get_viewport().size_changed.connect(_apply_safe_area)
 	_apply_safe_area()
 	_apply_parchment()
@@ -168,20 +169,8 @@ func _apply_parchment() -> void:
 
 # Отступы под вырезы и «домашнюю полоску». На десктопе безопасная зона — это рабочий стол, её не учитываем.
 func _apply_safe_area() -> void:
-	var left := 0.0
-	var top := 0.0
-	var right := 0.0
-	var bottom := 0.0
-	if OS.has_feature("mobile"):
-		var window := Vector2(DisplayServer.window_get_size())
-		var safe := Rect2(DisplayServer.get_display_safe_area())
-		if window.x > 0 and window.y > 0:
-			var k := get_viewport().get_visible_rect().size / window
-			left = maxf(safe.position.x, 0.0) * k.x
-			top = maxf(safe.position.y, 0.0) * k.y
-			right = maxf(window.x - safe.end.x, 0.0) * k.x
-			bottom = maxf(window.y - safe.end.y, 0.0) * k.y
-	_safe_area.add_theme_constant_override("margin_left", int(left))
-	_safe_area.add_theme_constant_override("margin_top", int(top) + 12)
-	_safe_area.add_theme_constant_override("margin_right", int(right))
-	_safe_area.add_theme_constant_override("margin_bottom", int(bottom) + SIDE_BOTTOM)
+	UITheme.apply_safe_margins(_safe_area, self, Vector4(0, 12, 0, SIDE_BOTTOM))
+
+# Для общей группы "safe_area"
+func refresh() -> void:
+	_apply_safe_area()

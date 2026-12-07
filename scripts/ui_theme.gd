@@ -1,20 +1,126 @@
 class_name UITheme
 extends RefCounted
-# Единая фэнтези-тема интерфейса: тёмный сланец, пергамент, золото.
+# Единая тема интерфейса в стиле HUD матча (tools/build_hud_theme.gd): тёмно-синий, золото, пергамент, serif.
+# Здесь же общие безопасные зоны (вырез, Home Indicator) и центрирование окон.
 # Все стили собираются кодом из StyleBoxFlat, чтобы не плодить .tres-файлы.
 
-const SLATE := Color("#1B1E28")
-const SLATE_LIGHT := Color("#2A2F3F")
-const SLATE_DARK := Color("#12141B")
+const NAVY := Color("#0B2547")
+const NAVY_LIGHT := Color("#133563")
+const NAVY_DARK := Color("#071933")
+const OUTLINE := Color("#060F1C")
+const CREAM := Color("#F7E5BC")
+# Исторические имена: SLATE* — это фоны окон, теперь тёмно-синие
+const SLATE := NAVY
+const SLATE_LIGHT := NAVY_LIGHT
+const SLATE_DARK := NAVY_DARK
 const PARCHMENT := Color("#F3E4C6")
-const PARCHMENT_DARK := Color("#E2CDA3")
-const INK := Color("#2A1C0E")
-const GOLD := Color("#D8A63A")
-const GOLD_LIGHT := Color("#F0C766")
-const GOLD_DARK := Color("#8F6A1E")
-const SHADE := Color(0.106, 0.118, 0.157, 0.82) # полупрозрачный фон за модалками
+const PARCHMENT_DARK := Color("#EED9AE")
+const INK := Color("#1C1206")
+const GOLD := Color("#E6B34A")
+const GOLD_LIGHT := Color("#F9D87E")
+const GOLD_DARK := Color("#8A5812")
+const SHADE := Color(0.024, 0.059, 0.11, 0.82) # полупрозрачный фон за модалками
 const P1_COLOR := Color("#5C86FF")
 const P2_COLOR := Color("#FF5C5C")
+
+# Имитация безопасной зоны для тестов: (слева, сверху, справа, снизу); отрицательный x — выключено
+static var safe_area_override: Vector4 = Vector4(-1, -1, -1, -1)
+static var _font: SystemFont
+static var _bold: SystemFont
+static var _theme: Theme
+
+static func font() -> Font:
+	if _font == null:
+		_font = SystemFont.new()
+		_font.font_names = PackedStringArray(["Georgia", "Noto Serif", "Times New Roman", "serif"])
+	return _font
+
+static func bold_font() -> Font:
+	if _bold == null:
+		_bold = font().duplicate()
+		_bold.font_weight = 700
+	return _bold
+
+# Тема с общим шрифтом: наследуется всем содержимым окна
+static func base_theme() -> Theme:
+	if _theme == null:
+		_theme = Theme.new()
+		_theme.default_font = font()
+	return _theme
+
+# Отступы безопасной зоны (слева, сверху, справа, снизу) в логических координатах viewport.
+# На десктопе безопасная зона — это рабочий стол, её не учитываем.
+static func safe_insets(node: Node) -> Vector4:
+	if safe_area_override.x >= 0.0:
+		return safe_area_override
+	if not OS.has_feature("mobile"):
+		return Vector4.ZERO
+	var window := Vector2(DisplayServer.window_get_size())
+	if window.x <= 0 or window.y <= 0:
+		return Vector4.ZERO
+	var safe := Rect2(DisplayServer.get_display_safe_area())
+	var k: Vector2 = node.get_viewport().get_visible_rect().size / window
+	return Vector4(maxf(safe.position.x, 0.0) * k.x, maxf(safe.position.y, 0.0) * k.y,
+		maxf(window.x - safe.end.x, 0.0) * k.x, maxf(window.y - safe.end.y, 0.0) * k.y)
+
+static func apply_safe_margins(margin: MarginContainer, node: Node, pad: Vector4 = Vector4.ZERO) -> void:
+	var m: Vector4 = safe_insets(node) + pad
+	margin.add_theme_constant_override("margin_left", int(m.x))
+	margin.add_theme_constant_override("margin_top", int(m.y))
+	margin.add_theme_constant_override("margin_right", int(m.z))
+	margin.add_theme_constant_override("margin_bottom", int(m.w))
+
+# Полноэкранный контейнер с отступами безопасной зоны, следит за размером viewport
+class SafeMargin extends MarginContainer:
+	var pad: Vector4
+
+	func _init(padding: Vector4 = Vector4.ZERO) -> void:
+		pad = padding
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		theme = UITheme.base_theme()
+		set_anchors_preset(Control.PRESET_FULL_RECT)
+		add_to_group("safe_area")
+
+	func _enter_tree() -> void:
+		get_viewport().size_changed.connect(refresh)
+		refresh()
+
+	func _exit_tree() -> void:
+		get_viewport().size_changed.disconnect(refresh)
+
+	func refresh() -> void:
+		UITheme.apply_safe_margins(self, self, pad)
+
+# Центрирует единственное окно: не шире и не выше доступного места.
+# fill = true — окно занимает всю разрешённую высоту (под ScrollContainer), иначе по содержимому.
+class CenterBox extends Container:
+	var max_size: Vector2
+	var fill: bool
+
+	func _init(limit: Vector2, fill_height: bool) -> void:
+		max_size = limit
+		fill = fill_height
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _notification(what: int) -> void:
+		if what != NOTIFICATION_SORT_CHILDREN:
+			return
+		for c in get_children():
+			var w: float = minf(max_size.x, size.x)
+			var h: float = minf(max_size.y, size.y)
+			if not fill:
+				h = minf(c.get_combined_minimum_size().y, h)
+			fit_child_in_rect(c, Rect2(((size - Vector2(w, h)) / 2.0).floor(), Vector2(w, h)))
+
+# Окно по центру безопасной зоны. Возвращает панель (PanelContainer) без содержимого и стиля.
+static func center_panel(overlay: Control, max_size: Vector2, fill: bool, pad: Vector4 = Vector4(30, 30, 30, 30)) -> PanelContainer:
+	var margin := SafeMargin.new(pad)
+	overlay.add_child(margin)
+	var center := CenterBox.new(max_size, fill)
+	margin.add_child(center)
+	var panel := PanelContainer.new()
+	center.add_child(panel)
+	return panel
 
 # Метки типа применения артефакта: ключ -> [текст, цвет]
 const TAGS: Dictionary = {
@@ -37,10 +143,10 @@ static func box(bg: Color, border: Color = Color.TRANSPARENT, border_w: int = 0,
 	s.anti_aliasing = true
 	return s
 
-# Панель окна: тёмный сланец с золотой рамкой
+# Панель окна: тёмно-синий фон, золотая рамка, тёмный контур
 static func window_style() -> StyleBoxFlat:
-	var s := box(SLATE, GOLD, 3, 12, Vector4(28, 28, 28, 28))
-	s.shadow_color = Color(0, 0, 0, 0.5)
+	var s := box(NAVY, GOLD, 3, 20, Vector4(28, 28, 28, 28))
+	s.shadow_color = Color(OUTLINE, 0.8)
 	s.shadow_size = 18
 	return s
 
@@ -62,7 +168,7 @@ static func style_button(b: Button, kind: String = "stone", font_size: int = 28)
 	var hover: StyleBoxFlat
 	var pressed: StyleBoxFlat
 	var disabled: StyleBoxFlat
-	var fc: Color = PARCHMENT
+	var fc: Color = CREAM
 	var fc_hover: Color = Color.WHITE
 	var fc_dis: Color = Color(0.62, 0.6, 0.55)
 	var m := Vector4(20, 14, 20, 14)
@@ -74,10 +180,10 @@ static func style_button(b: Button, kind: String = "stone", font_size: int = 28)
 		fc = INK
 		fc_hover = INK
 	else:
-		normal = box(SLATE, GOLD_DARK, 2, 12, m)
-		hover = box(SLATE_LIGHT, GOLD, 2, 12, m)
-		pressed = box(SLATE_DARK, GOLD_LIGHT, 3, 12, m)
-		disabled = box(Color("#171922"), Color("#33364A"), 2, 12, m)
+		normal = box(NAVY, GOLD, 3, 12, m)
+		hover = box(NAVY_LIGHT, GOLD_LIGHT, 3, 12, m)
+		pressed = box(NAVY_DARK, GOLD_LIGHT, 3, 12, m)
+		disabled = box(NAVY_DARK, Color("#3A4A66"), 2, 12, m)
 	if kind == "view":
 		# выбранная кнопка обзора подсвечена золотом (toggle_mode)
 		var sel := box(GOLD_DARK, GOLD, 3, 12, m)
@@ -85,6 +191,10 @@ static func style_button(b: Button, kind: String = "stone", font_size: int = 28)
 		b.add_theme_color_override("font_pressed_color", Color.WHITE)
 		b.add_theme_color_override("font_hover_pressed_color", Color.WHITE)
 		pressed = sel
+	for sb in [normal, hover, pressed, disabled]:
+		sb.shadow_color = OUTLINE
+		sb.shadow_size = 3
+	b.add_theme_font_override("font", bold_font())
 	b.add_theme_stylebox_override("normal", normal)
 	b.add_theme_stylebox_override("hover", hover)
 	b.add_theme_stylebox_override("pressed", pressed)
@@ -101,6 +211,7 @@ static func style_button(b: Button, kind: String = "stone", font_size: int = 28)
 static func make_label(text: String, size: int, color: Color, wrap: bool = true) -> Label:
 	var l := Label.new()
 	l.text = text
+	l.add_theme_font_override("font", font())
 	l.add_theme_font_size_override("font_size", size)
 	l.add_theme_color_override("font_color", color)
 	if wrap:
@@ -180,13 +291,10 @@ static func make_overlay() -> ColorRect:
 	ov.mouse_filter = Control.MOUSE_FILTER_STOP
 	return ov
 
-# Окно по центру экрана: сланец с золотой рамкой. Возвращает контейнер для содержимого.
-static func make_window(overlay: Control, pos: Vector2, size: Vector2) -> VBoxContainer:
-	var panel := PanelContainer.new()
-	panel.position = pos
-	panel.size = size
+# Окно по центру безопасной зоны. Возвращает контейнер для содержимого.
+static func make_window(overlay: Control, max_size: Vector2, fill: bool = false) -> VBoxContainer:
+	var panel := center_panel(overlay, max_size, fill)
 	panel.add_theme_stylebox_override("panel", window_style())
-	overlay.add_child(panel)
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 16)
 	panel.add_child(vb)
@@ -197,6 +305,7 @@ static func make_title(text: String) -> Label:
 	t.text = text
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	t.add_theme_font_override("font", bold_font())
 	t.add_theme_font_size_override("font_size", 36)
 	t.add_theme_color_override("font_color", GOLD_LIGHT)
 	t.add_theme_stylebox_override("normal", title_style())
@@ -215,7 +324,7 @@ static func confirm(parent: Node, title: String, text: String, yes_text: String 
 	var ov := make_overlay()
 	ov.add_user_signal("answered", [{"name": "value", "type": TYPE_BOOL}])
 	parent.add_child(ov)
-	var vb := make_window(ov, Vector2(90, 640), Vector2(900, 560))
+	var vb := make_window(ov, Vector2(900, 1200))
 	vb.alignment = BoxContainer.ALIGNMENT_CENTER
 	vb.add_child(make_title(title))
 	var msg := make_label(text, 28, PARCHMENT)

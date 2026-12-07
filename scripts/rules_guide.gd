@@ -32,11 +32,11 @@ var _done: Button
 
 func _init() -> void:
 	color = UITheme.SHADE
-	size = Vector2(1080, 1920)
+	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 
 func _ready() -> void:
-	var vb: VBoxContainer = UITheme.make_window(self, Vector2(40, 190), Vector2(1000, 1500))
+	var vb: VBoxContainer = UITheme.make_window(self, Vector2(1000, 1500), true)
 	vb.add_child(UITheme.make_title("Как играть"))
 	_counter = UITheme.make_label("", 30, UITheme.GOLD_LIGHT, false)
 	_counter.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
