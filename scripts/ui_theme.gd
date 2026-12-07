@@ -173,7 +173,7 @@ static func make_overlay() -> ColorRect:
 	var ov := ColorRect.new()
 	ov.color = SHADE
 	ov.position = Vector2.ZERO
-	ov.size = Vector2(1080, 1920)
+	ov.set_anchors_preset(Control.PRESET_FULL_RECT)
 	ov.mouse_filter = Control.MOUSE_FILTER_STOP
 	return ov
 

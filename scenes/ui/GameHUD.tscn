@@ -1,0 +1,585 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/GameHUD.gd" id="hud"]
+[ext_resource type="Theme" path="res://assets/ui/hud_theme.tres" id="theme"]
+[ext_resource type="Script" path="res://scripts/ui/hud_button.gd" id="button"]
+[ext_resource type="Script" path="res://scripts/ui/hud_icon.gd" id="icon"]
+[ext_resource type="Script" path="res://scripts/ui/hud_decor.gd" id="decor"]
+[ext_resource type="Texture2D" path="res://assets/PvP_Mountain_Refined.png" id="mmap"]
+[ext_resource type="Texture2D" path="res://assets/PvP_Dungeon_Map_4074x2576.png" id="dmap"]
+
+[sub_resource type="Gradient" id="grad"]
+offsets = PackedFloat32Array(0, 1)
+colors = PackedColorArray(0.035, 0.122, 0.235, 1, 0.02, 0.075, 0.149, 1)
+
+[sub_resource type="GradientTexture2D" id="bg"]
+gradient = SubResource("grad")
+width = 270
+height = 585
+fill = 1
+fill_from = Vector2(0.5, 0.5)
+fill_to = Vector2(1, 0.85)
+
+[sub_resource type="FastNoiseLite" id="noise"]
+frequency = 0.09
+
+[sub_resource type="NoiseTexture2D" id="grain"]
+width = 256
+height = 256
+seamless = true
+noise = SubResource("noise")
+
+[sub_resource type="Shader" id="circle_shader"]
+code = "shader_type canvas_item;
+void fragment() {
+	COLOR.a *= 1.0 - smoothstep(0.49, 0.5, distance(UV, vec2(0.5)));
+}
+"
+
+[sub_resource type="ShaderMaterial" id="circle"]
+shader = SubResource("circle_shader")
+
+[sub_resource type="StyleBoxFlat" id="ring"]
+draw_center = false
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.976, 0.847, 0.494, 1)
+corner_radius_top_left = 60
+corner_radius_top_right = 60
+corner_radius_bottom_right = 60
+corner_radius_bottom_left = 60
+corner_detail = 16
+
+[node name="GameHUD" type="CanvasLayer"]
+script = ExtResource("hud")
+
+[node name="Root" type="Control" parent="."]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+theme = ExtResource("theme")
+
+[node name="Background" type="TextureRect" parent="Root"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = SubResource("bg")
+expand_mode = 1
+
+[node name="Grain" type="TextureRect" parent="Root"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+modulate = Color(1, 1, 1, 0.07)
+texture = SubResource("grain")
+expand_mode = 1
+stretch_mode = 1
+
+[node name="SafeArea" type="MarginContainer" parent="Root"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="Layout" type="VBoxContainer" parent="Root/SafeArea"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 18
+
+[node name="TopBar" type="MarginContainer" parent="Root/SafeArea/Layout"]
+custom_minimum_size = Vector2(0, 120)
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/margin_left = 24
+theme_override_constants/margin_right = 24
+
+[node name="Ornament" type="Control" parent="Root/SafeArea/Layout/TopBar"]
+layout_mode = 2
+mouse_filter = 2
+script = ExtResource("decor")
+kind = 2
+targets = Array[NodePath]([NodePath("../Row/MenuButton"), NodePath("../Row/SettingsButton")])
+
+[node name="Row" type="HBoxContainer" parent="Root/SafeArea/Layout/TopBar"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 20
+
+[node name="MenuButton" type="Button" parent="Root/SafeArea/Layout/TopBar/Row"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(88, 88)
+layout_mode = 2
+size_flags_vertical = 4
+focus_mode = 0
+theme_type_variation = &"HudRoundButton"
+script = ExtResource("button")
+
+[node name="Icon" type="TextureRect" parent="Root/SafeArea/Layout/TopBar/Row/MenuButton"]
+layout_mode = 1
+anchor_left = 0
+anchor_top = 0
+anchor_right = 1
+anchor_bottom = 1
+offset_left = 19
+offset_top = 19
+offset_right = -19
+offset_bottom = -19
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 5
+script = ExtResource("icon")
+kind = 0
+
+[node name="LineLeft" type="Control" parent="Root/SafeArea/Layout/TopBar/Row"]
+custom_minimum_size = Vector2(0, 24)
+layout_mode = 2
+size_flags_vertical = 4
+size_flags_horizontal = 3
+mouse_filter = 2
+script = ExtResource("decor")
+kind = 0
+
+[node name="Title" type="Label" parent="Root/SafeArea/Layout/TopBar/Row"]
+layout_mode = 2
+size_flags_vertical = 4
+theme_type_variation = &"HudTitle"
+text = "ПвП"
+
+[node name="LineRight" type="Control" parent="Root/SafeArea/Layout/TopBar/Row"]
+custom_minimum_size = Vector2(0, 24)
+layout_mode = 2
+size_flags_vertical = 4
+size_flags_horizontal = 3
+mouse_filter = 2
+script = ExtResource("decor")
+kind = 1
+
+[node name="SettingsButton" type="Button" parent="Root/SafeArea/Layout/TopBar/Row"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(88, 88)
+layout_mode = 2
+size_flags_vertical = 4
+focus_mode = 0
+theme_type_variation = &"HudRoundButton"
+script = ExtResource("button")
+
+[node name="Icon" type="TextureRect" parent="Root/SafeArea/Layout/TopBar/Row/SettingsButton"]
+layout_mode = 1
+anchor_left = 0
+anchor_top = 0
+anchor_right = 1
+anchor_bottom = 1
+offset_left = 19
+offset_top = 19
+offset_right = -19
+offset_bottom = -19
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 5
+script = ExtResource("icon")
+kind = 1
+
+[node name="TurnBannerMargin" type="MarginContainer" parent="Root/SafeArea/Layout"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/margin_left = 24
+theme_override_constants/margin_right = 24
+
+[node name="TurnBanner" type="Panel" parent="Root/SafeArea/Layout/TurnBannerMargin"]
+custom_minimum_size = Vector2(0, 96)
+layout_mode = 2
+mouse_filter = 2
+theme_type_variation = &"HudBanner"
+
+[node name="InnerFrame" type="Control" parent="Root/SafeArea/Layout/TurnBannerMargin/TurnBanner"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("decor")
+kind = 3
+
+[node name="TurnLabel" type="Label" parent="Root/SafeArea/Layout/TurnBannerMargin/TurnBanner"]
+unique_name_in_owner = true
+layout_mode = 1
+anchor_left = 0
+anchor_top = 0
+anchor_right = 1
+anchor_bottom = 1
+offset_left = 160
+offset_top = 0
+offset_right = -260
+offset_bottom = 0
+text = "Твой ход"
+vertical_alignment = 1
+clip_text = true
+text_overrun_behavior = 3
+
+[node name="Divider" type="ColorRect" parent="Root/SafeArea/Layout/TurnBannerMargin/TurnBanner"]
+layout_mode = 1
+anchor_left = 1
+anchor_top = 0
+anchor_right = 1
+anchor_bottom = 1
+offset_left = -240
+offset_top = 22
+offset_right = -238
+offset_bottom = -22
+mouse_filter = 2
+color = Color(0.902, 0.702, 0.29, 1)
+
+[node name="TurnNumber" type="Label" parent="Root/SafeArea/Layout/TurnBannerMargin/TurnBanner"]
+unique_name_in_owner = true
+layout_mode = 1
+anchor_left = 1
+anchor_top = 0
+anchor_right = 1
+anchor_bottom = 1
+offset_left = -226
+offset_top = 0
+offset_right = -28
+offset_bottom = 0
+text = "Ход 1"
+horizontal_alignment = 2
+vertical_alignment = 1
+
+[node name="Medallion" type="Panel" parent="Root/SafeArea/Layout/TurnBannerMargin/TurnBanner"]
+layout_mode = 1
+anchor_left = 0
+anchor_top = 0.5
+anchor_right = 0
+anchor_bottom = 0.5
+offset_left = 22
+offset_top = -58
+offset_right = 138
+offset_bottom = 58
+mouse_filter = 2
+theme_type_variation = &"HudMedallion"
+
+[node name="AvatarPlaceholder" type="TextureRect" parent="Root/SafeArea/Layout/TurnBannerMargin/TurnBanner/Medallion"]
+unique_name_in_owner = true
+layout_mode = 1
+anchor_left = 0
+anchor_top = 0
+anchor_right = 1
+anchor_bottom = 1
+offset_left = 18
+offset_top = 18
+offset_right = -18
+offset_bottom = -14
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 5
+script = ExtResource("icon")
+kind = 7
+
+[node name="Avatar" type="TextureRect" parent="Root/SafeArea/Layout/TurnBannerMargin/TurnBanner/Medallion"]
+unique_name_in_owner = true
+material = SubResource("circle")
+layout_mode = 1
+anchor_left = 0
+anchor_top = 0
+anchor_right = 1
+anchor_bottom = 1
+offset_left = 9
+offset_top = 9
+offset_right = -9
+offset_bottom = -9
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 6
+
+[node name="Ring" type="Panel" parent="Root/SafeArea/Layout/TurnBannerMargin/TurnBanner/Medallion"]
+layout_mode = 1
+anchor_left = 0
+anchor_top = 0
+anchor_right = 1
+anchor_bottom = 1
+offset_left = 7
+offset_top = 7
+offset_right = -7
+offset_bottom = -7
+mouse_filter = 2
+theme_override_styles/panel = SubResource("ring")
+
+[node name="BoardMargin" type="MarginContainer" parent="Root/SafeArea/Layout"]
+layout_mode = 2
+size_flags_vertical = 3
+mouse_filter = 2
+theme_override_constants/margin_left = 20
+theme_override_constants/margin_right = 20
+
+[node name="BoardViewport" type="Control" parent="Root/SafeArea/Layout/BoardMargin"]
+layout_mode = 2
+mouse_filter = 2
+
+[node name="MapContainer" type="SubViewportContainer" parent="Root/SafeArea/Layout/BoardMargin/BoardViewport"]
+unique_name_in_owner = true
+layout_mode = 1
+anchor_left = 0
+anchor_top = 0
+anchor_right = 1
+anchor_bottom = 1
+offset_left = 10
+offset_top = 10
+offset_right = -10
+offset_bottom = -10
+stretch = true
+
+[node name="BoardSubViewport" type="SubViewport" parent="Root/SafeArea/Layout/BoardMargin/BoardViewport/MapContainer"]
+unique_name_in_owner = true
+handle_input_locally = false
+size = Vector2i(1020, 1700)
+render_target_update_mode = 4
+
+[node name="BoardPreview" type="VBoxContainer" parent="Root/SafeArea/Layout/BoardMargin/BoardViewport/MapContainer/BoardSubViewport"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+theme_override_constants/separation = 0
+
+[node name="Mountain" type="TextureRect" parent="Root/SafeArea/Layout/BoardMargin/BoardViewport/MapContainer/BoardSubViewport/BoardPreview"]
+layout_mode = 2
+size_flags_vertical = 3
+size_flags_stretch_ratio = 921.0
+texture = ExtResource("mmap")
+expand_mode = 1
+stretch_mode = 0
+
+[node name="Dungeon" type="TextureRect" parent="Root/SafeArea/Layout/BoardMargin/BoardViewport/MapContainer/BoardSubViewport/BoardPreview"]
+layout_mode = 2
+size_flags_vertical = 3
+size_flags_stretch_ratio = 683.0
+texture = ExtResource("dmap")
+expand_mode = 1
+stretch_mode = 0
+
+[node name="ParchmentFallback" type="Control" parent="Root/SafeArea/Layout/BoardMargin/BoardViewport"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("decor")
+kind = 5
+
+[node name="Parchment" type="NinePatchRect" parent="Root/SafeArea/Layout/BoardMargin/BoardViewport"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+draw_center = false
+patch_margin_left = 48
+patch_margin_top = 48
+patch_margin_right = 48
+patch_margin_bottom = 48
+
+[node name="ZoomButtons" type="VBoxContainer" parent="Root/SafeArea/Layout/BoardMargin/BoardViewport"]
+layout_mode = 1
+anchor_left = 1
+anchor_top = 0
+anchor_right = 1
+anchor_bottom = 0
+offset_left = -102
+offset_top = 30
+offset_right = -30
+offset_bottom = 188
+mouse_filter = 2
+theme_override_constants/separation = 14
+
+[node name="ZoomInButton" type="Button" parent="Root/SafeArea/Layout/BoardMargin/BoardViewport/ZoomButtons"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(72, 72)
+layout_mode = 2
+focus_mode = 0
+theme_type_variation = &"HudRoundButton"
+script = ExtResource("button")
+
+[node name="Icon" type="TextureRect" parent="Root/SafeArea/Layout/BoardMargin/BoardViewport/ZoomButtons/ZoomInButton"]
+layout_mode = 1
+anchor_left = 0
+anchor_top = 0
+anchor_right = 1
+anchor_bottom = 1
+offset_left = 16
+offset_top = 16
+offset_right = -16
+offset_bottom = -16
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 5
+script = ExtResource("icon")
+kind = 5
+
+[node name="ZoomOutButton" type="Button" parent="Root/SafeArea/Layout/BoardMargin/BoardViewport/ZoomButtons"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(72, 72)
+layout_mode = 2
+focus_mode = 0
+theme_type_variation = &"HudRoundButton"
+script = ExtResource("button")
+
+[node name="Icon" type="TextureRect" parent="Root/SafeArea/Layout/BoardMargin/BoardViewport/ZoomButtons/ZoomOutButton"]
+layout_mode = 1
+anchor_left = 0
+anchor_top = 0
+anchor_right = 1
+anchor_bottom = 1
+offset_left = 16
+offset_top = 16
+offset_right = -16
+offset_bottom = -16
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 5
+script = ExtResource("icon")
+kind = 6
+
+[node name="BottomMargin" type="MarginContainer" parent="Root/SafeArea/Layout"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/margin_left = 20
+theme_override_constants/margin_right = 20
+
+[node name="BottomActionBar" type="MarginContainer" parent="Root/SafeArea/Layout/BottomMargin"]
+custom_minimum_size = Vector2(0, 156)
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/margin_left = 28
+theme_override_constants/margin_right = 28
+
+[node name="Frame" type="Control" parent="Root/SafeArea/Layout/BottomMargin/BottomActionBar"]
+layout_mode = 2
+mouse_filter = 2
+script = ExtResource("decor")
+kind = 4
+targets = Array[NodePath]([NodePath("../Row/MapButton"), NodePath("../Row/RollButton"), NodePath("../Row/BagButton")])
+
+[node name="Row" type="HBoxContainer" parent="Root/SafeArea/Layout/BottomMargin/BottomActionBar"]
+layout_mode = 2
+mouse_filter = 2
+
+[node name="MapButton" type="Button" parent="Root/SafeArea/Layout/BottomMargin/BottomActionBar/Row"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(112, 112)
+layout_mode = 2
+size_flags_vertical = 4
+focus_mode = 0
+theme_type_variation = &"HudRoundButton"
+script = ExtResource("button")
+
+[node name="Icon" type="TextureRect" parent="Root/SafeArea/Layout/BottomMargin/BottomActionBar/Row/MapButton"]
+layout_mode = 1
+anchor_left = 0
+anchor_top = 0
+anchor_right = 1
+anchor_bottom = 1
+offset_left = 16
+offset_top = 16
+offset_right = -16
+offset_bottom = -16
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 5
+script = ExtResource("icon")
+kind = 3
+
+[node name="SpacerLeft" type="Control" parent="Root/SafeArea/Layout/BottomMargin/BottomActionBar/Row"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+
+[node name="RollButton" type="Button" parent="Root/SafeArea/Layout/BottomMargin/BottomActionBar/Row"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(460, 116)
+layout_mode = 2
+size_flags_vertical = 4
+focus_mode = 0
+theme_type_variation = &"HudRollButton"
+script = ExtResource("button")
+pill = true
+
+[node name="RollContent" type="HBoxContainer" parent="Root/SafeArea/Layout/BottomMargin/BottomActionBar/Row/RollButton"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_constants/separation = 20
+alignment = 1
+
+[node name="DieIcon" type="TextureRect" parent="Root/SafeArea/Layout/BottomMargin/BottomActionBar/Row/RollButton/RollContent"]
+custom_minimum_size = Vector2(64, 64)
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 5
+script = ExtResource("icon")
+kind = 2
+
+[node name="Text" type="Label" parent="Root/SafeArea/Layout/BottomMargin/BottomActionBar/Row/RollButton/RollContent"]
+layout_mode = 2
+size_flags_vertical = 4
+theme_type_variation = &"HudRollText"
+text = "БРОСИТЬ"
+
+[node name="SpacerRight" type="Control" parent="Root/SafeArea/Layout/BottomMargin/BottomActionBar/Row"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+
+[node name="BagButton" type="Button" parent="Root/SafeArea/Layout/BottomMargin/BottomActionBar/Row"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(112, 112)
+layout_mode = 2
+size_flags_vertical = 4
+focus_mode = 0
+theme_type_variation = &"HudRoundButton"
+script = ExtResource("button")
+
+[node name="Icon" type="TextureRect" parent="Root/SafeArea/Layout/BottomMargin/BottomActionBar/Row/BagButton"]
+layout_mode = 1
+anchor_left = 0
+anchor_top = 0
+anchor_right = 1
+anchor_bottom = 1
+offset_left = 16
+offset_top = 16
+offset_right = -16
+offset_bottom = -16
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 5
+script = ExtResource("icon")
+kind = 4

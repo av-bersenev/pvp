@@ -93,6 +93,7 @@ func _run() -> void:
 	await _t_stage4_reactions()
 	_t_all_artifacts_covered()
 	await _t_stage1_navigation()
+	await _t_stage2_ai()
 
 	print(">>> СЦЕНАРИИ: пройдено %d, провалено %d" % [passed, failed])
 	quit(1 if failed > 0 else 0)
@@ -714,6 +715,8 @@ func _t_stage1_navigation() -> void:
 	_give(0, "spellbook")
 	_give(1, "hero_shield")
 	board._spawn_trap(55, 1, "skeleton")
+	board.game_mode = "ai"
+	p1.is_ai = true
 	var pool_before: int = board.available_artifacts.size()
 	var data: Dictionary = board._serialize_state()
 	SaveManager.write(data)
@@ -729,6 +732,10 @@ func _t_stage1_navigation() -> void:
 	_check(q0.artifact_charges.get("spellbook", 0) == 2 and q0.artifacts == ["spellbook"], "заряды Книги заклинаний восстановлены")
 	_check(board.available_artifacts.size() == pool_before and board.traps.size() == 1 and board.traps[0]["cell"] == 55 and board.traps[0]["kind"] == "skeleton" and board.traps[0]["owner"] == 1, "пул и ловушка восстановлены")
 	_check(q0.sprite.global_position == q0.route[40] + q0.offset, "фишка стоит на клетке сохранения")
+	_check(board.game_mode == "ai" and q1.is_ai and not q0.is_ai, "режим «Против ИИ» и флаг ИИ игрока восстановлены")
+	_check("Против ИИ" in SaveManager.summary(back) and "ИИ" in SaveManager.summary(back).get_slice("\n", 2), "сводка продолжения помечает бота")
+	board.game_mode = "hotseat"
+	q1.is_ai = false
 	board._clear_traps()
 	var bad := FileAccess.open(SaveManager.path, FileAccess.WRITE)
 	bad.store_string("{ это не json")
@@ -740,3 +747,120 @@ func _t_stage1_navigation() -> void:
 	SaveManager.path = "user://autosave.json"
 	p0 = board.players[0]
 	p1 = board.players[1]
+
+# ---------------------------------------------------------------- этап 2: ИИ
+
+func _cells(from_cell: int, to_cell: int, blocked: Array = []) -> Array:
+	var out: Array = []
+	for c in range(from_cell, to_cell + 1):
+		out.append({"label": str(c), "value": c, "disabled": c in blocked})
+	return out
+
+func _t_stage2_ai() -> void:
+	print("== ИИ: драфт")
+	board.is_modal_open = false # окно драфта, открытое при создании сцены, в тестах не закрывается
+	p1.hero_id = "false_richard" # у Лжеричарда нет синергий с артефактами
+	var hero_vals: Array = []
+	for h in GameData.HEROES.keys():
+		hero_vals.append({"label": h, "value": h})
+	_check(BotAI.pick(board, 1, "Выбор героя: Синий", "", hero_vals, false) == "fatih", "драфт: из всех героев ИИ берёт Фатиха")
+	hero_vals = hero_vals.filter(func(o): return o["value"] != "fatih")
+	_check(BotAI.pick(board, 1, "Выбор героя: Синий", "", hero_vals, false) == "skairon", "драфт: Фатих занят — ИИ берёт Скайрона")
+	_setup(0, 0)
+	var art_vals: Array = []
+	for a in GameData.ARTIFACTS.keys():
+		art_vals.append({"label": a, "value": a})
+	_check(BotAI.pick(board, 1, "Стартовый артефакт: Синий", "", art_vals, false) == "sorcery_curse", "драфт: приоритетный артефакт — Колдовские чары")
+	var some: Array = [{"label": "a", "value": "diamond_arrow"}, {"label": "b", "value": "hero_shield"}, {"label": "c", "value": "pathfinder_boots"}]
+	_check(BotAI.pick(board, 1, "Клетка 23 — Новый артефакт", "", some, false) == "pathfinder_boots", "награда: Сапоги следопыта важнее Щита и Стрелы")
+	var syn: Array = [{"label": "v", "value": "void_lasso"}, {"label": "s", "value": "hero_shield"}]
+	_check(BotAI.pick(board, 1, "Стартовый артефакт", "", syn, false) == "void_lasso", "без синергии Аркан пустоты важнее Щита героя")
+	p1.hero_id = "fatih"
+	_check(BotAI.pick(board, 1, "Стартовый артефакт", "", syn, false) == "hero_shield", "синергия: Фатих предпочитает Щит героя")
+	p1.hero_id = "charlie"
+
+	print("== ИИ: клетки для ловушек")
+	_setup(40, 10)
+	var cell: Variant = BotAI.pick(board, 1, "Ловушка Джокера (1/2)", "", _cells(32, 89), true)
+	_check(cell > 40 and cell <= 46, "ловушка встаёт на 1–6 клеток впереди соперника (выбрана %s)" % str(cell))
+	var cell2: Variant = BotAI.pick(board, 1, "Ловушка Джокера (2/2)", "", _cells(32, 89, [cell]), true)
+	_check(cell2 != cell and cell2 > 40 and cell2 <= 46, "вторая ловушка тоже впереди соперника и на другой клетке (%s)" % str(cell2))
+	var behind: Variant = BotAI.pick(board, 1, "Бросить кости (1/2)", "", _cells(32, 89, range(41, 47)), true)
+	_check(behind > 46, "если зона 1–6 занята, берётся ближайшая клетка впереди (%s)" % str(behind))
+	_setup(20, 10)
+	_check(BotAI.pick(board, 1, "Бросить кости (1/2)", "", _cells(32, 89), true) == 32, "соперник ещё на ветке: скелет на ближайшей клетке общего трека")
+	_setup(60, 10)
+	p0.dice_modifier = 1
+	var boosted: Variant = BotAI.pick(board, 1, "Ловушка Джокера (1/2)", "", _cells(32, 89), true)
+	_check(boosted > 60 and boosted <= 66, "ловушка учитывает бонус кубика соперника (%s)" % str(boosted))
+	p0.dice_modifier = 0
+
+	print("== ИИ: параметры артефактов и окна")
+	_setup(56, 40)
+	var five: Array = []
+	for n in range(1, 6):
+		five.append({"label": str(n), "value": n})
+	_check(BotAI.pick(board, 1, GameData.ARTIFACTS["diamond_arrow"]["name"], "", five, false) == 5, "Алмазная стрела: отодвигает на максимум")
+	_check(BotAI.pick(board, 1, GameData.ARTIFACTS["sword_of_honor"]["name"], "", five, false) == 3, "Меч чести: с клетки 40 обходит логово паука (44–47) и берёт 3")
+	var keep_opts: Array = [{"label": "d", "value": "double_dragon"}, {"label": "k", "value": "__keep__"}]
+	_check(BotAI.pick(board, 1, "Бросок: Синий", "Выпало 5. Применить артефакт?", keep_opts, false) == "double_dragon", "после броска: Амулет удваивает")
+	var book_opts: Array = [{"label": "b", "value": "spellbook"}, {"label": "k", "value": "__keep__"}]
+	_check(BotAI.pick(board, 1, "Бросок: Синий", "Выпало 2. Применить артефакт?", book_opts, false) == "spellbook", "после броска: на 2 Книга перебрасывает")
+	_check(BotAI.pick(board, 1, "Бросок: Синий", "Выпало 5. Применить артефакт?", book_opts, false) == "__keep__", "после броска: на 5 результат остаётся")
+	var react: Array = [{"label": "r", "value": "black_king_rod"}, {"label": "v", "value": "void_lasso"}, {"label": "p", "value": "__pass__"}]
+	_check(BotAI.pick(board, 1, "Реакция: Синий", "", react, false) == "void_lasso", "реакция: ИИ отвечает, а не пропускает")
+	var fatih_opts: Array = [{"label": "y", "value": true}, {"label": "n", "value": false}]
+	_check(BotAI.pick(board, 1, "Невидимые страницы (Синий)", "Красный выбросил 6. Перебросить?", fatih_opts, false) == true, "Фатих перебрасывает высокий бросок")
+	_check(BotAI.pick(board, 1, "Невидимые страницы (Синий)", "Красный выбросил 2. Перебросить?", fatih_opts, false) == false, "Фатих оставляет низкий бросок")
+	p1.hero_id = "charlie"
+	p1.hero_uses = 1
+	_setup(50, 40)
+	_check(not BotAI.should_use_hero(board, 1), "Чарли не включает пса, пока соперник впереди")
+	_setup(40, 50)
+	board.current_turn = 1
+	_check(BotAI.should_use_hero(board, 1), "Чарли включает пса, когда соперник позади на общем треке")
+	board.current_turn = 0
+
+	print("== ИИ: ход бота в режиме MODE_AI")
+	_setup(30, 10)
+	board.game_mode = "ai"
+	p1.is_ai = true
+	board.is_auto_test = false
+	_give(1, "diamond_arrow")
+	board.current_turn = 1
+	board.test_rolls.append(3)
+	await board._ai_take_turn()
+	_check(board.current_turn == 0 and not board.is_busy and not board.is_modal_open, "ход бота завершён без окон для человека, ход перешёл человеку")
+	_check(p1.step == 13, "бот бросил кубик и прошёл 3 клетки")
+	_check(p0.step == 26 and p1.artifacts.is_empty(), "бот сыграл Алмазную стрелу и отодвинул человека на 4, обойдя клетку-награду 25")
+	_setup(10, 10)
+	board.current_turn = 0
+	_give(1, "black_king_rod")
+	_give(0, "pathfinder_boots")
+	await board._use_artifact(0, "pathfinder_boots")
+	_check(p0.dice_modifier == 0 and p1.artifacts.is_empty() and not board.is_modal_open, "реакция бота: Жезл отменил артефакт человека без окна")
+	board._rebuild_chips(1, p1)
+	var tagged: bool = false
+	for chip in board.player_chip_boxes[1].get_children():
+		for lbl in chip.get_children():
+			if lbl is Label and lbl.text == "ИИ":
+				tagged = true
+	_check(tagged, "карточка бота помечена тегом «ИИ»")
+	_check(board.pause_button == board.hud.get_node("%MenuButton"), "пауза открывается кнопкой меню из HUD")
+	p1.is_ai = false
+	board.game_mode = "hotseat"
+	board.is_auto_test = true
+	_setup(0, 0)
+
+	print("== Главное меню: «Против ИИ»")
+	var menu = load("res://scenes/main_menu.tscn").instantiate()
+	root.add_child(menu)
+	await process_frame
+	var ai_btn: Button = null
+	for c in menu.get_children():
+		if c is VBoxContainer:
+			for b in c.get_children():
+				if b is Button and b.text.begins_with("Против ИИ"):
+					ai_btn = b
+	_check(ai_btn != null and not ai_btn.disabled and "Скоро" not in ai_btn.text, "кнопка «Против ИИ» активна и без плашки «Скоро»")
+	menu.queue_free()

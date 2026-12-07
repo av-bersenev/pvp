@@ -5,7 +5,7 @@ extends Node
 
 const MODE_HOTSEAT: String = "hotseat"
 const MODE_CONTINUE: String = "continue"
-const MODE_AI: String = "ai" # зарезервировано для этапа 2
+const MODE_AI: String = "ai" # «Против ИИ»: игрок 1 — человек, игрок 2 — бот (scripts/bot_ai.gd)
 const MODE_ONLINE: String = "online" # зарезервировано для этапа 8
 
 const SETTINGS_PATH: String = "user://settings.json"

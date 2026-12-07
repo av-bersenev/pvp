@@ -70,6 +70,8 @@ static func validate(d: Dictionary) -> bool:
 	for aid in d["available_artifacts"]:
 		if not GameData.ARTIFACTS.has(str(aid)):
 			return false
+	if str(d.get("mode", "hotseat")) not in ["hotseat", "ai"]:
+		return false
 	var cur: int = int(d["current_player_idx"])
 	return cur == 0 or cur == 1
 
@@ -77,5 +79,7 @@ static func validate(d: Dictionary) -> bool:
 static func summary(d: Dictionary) -> String:
 	var parts: Array[String] = []
 	for p in d["players"]:
-		parts.append("%s (%s) — кл. %d" % [GameData.HEROES[p["hero_id"]]["short_name"], str(p.get("base_name", "")).get_slice(" ", 0), int(p["step"])])
-	return "Ход %d\n%s\n%s" % [int(d["turn_count"]) + 1, parts[0], parts[1]]
+		var tag: String = " · ИИ" if bool(p.get("is_ai", false)) else ""
+		parts.append("%s (%s%s) — кл. %d" % [GameData.HEROES[p["hero_id"]]["short_name"], str(p.get("base_name", "")).get_slice(" ", 0), tag, int(p["step"])])
+	var mode_txt: String = "Против ИИ · " if str(d.get("mode", "hotseat")) == "ai" else ""
+	return "%sХод %d\n%s\n%s" % [mode_txt, int(d["turn_count"]) + 1, parts[0], parts[1]]

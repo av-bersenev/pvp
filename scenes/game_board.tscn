@@ -455,10 +455,3 @@ theme_override_font_sizes/font_size = 28
 text = "Нажмите кнопку для хода"
 horizontal_alignment = 1
 
-[node name="RollButton" type="Button" parent="UI" unique_id=1160386785]
-offset_left = 40.0
-offset_top = 1650.0
-offset_right = 1040.0
-offset_bottom = 1770.0
-theme_override_font_sizes/font_size = 44
-text = "Бросить кубик"

@@ -1,7 +1,7 @@
 extends SceneTree
 # Headless-прогон автотеста: играет N партий подряд без окна и без участия человека.
 # Запуск (из корня репозитория):
-#   $GODOT --headless --path . --script res://tests/autorun.gd -- --games=25   (для баланса: --games=500)
+#   $GODOT --headless --path . --script res://tests/autorun.gd -- --games=25   (для баланса: --games=500; с --ai — режим «Против ИИ»)
 # Ошибки скриптов (SCRIPT ERROR) печатаются движком в вывод — ищите их grep'ом.
 #
 # Кроме «партия дошла до конца» после каждой партии проверяются инварианты правил,
@@ -18,6 +18,10 @@ var records: Array = [] # по партии: {turns, winner, heroes, log}
 
 func _initialize() -> void:
 	_run.call_deferred()
+
+# Флаг --ai: партии идут в режиме «Против ИИ» (игрок 2 помечен ботом)
+func _ai_mode() -> bool:
+	return "--ai" in OS.get_cmdline_user_args()
 
 func _parse_games() -> int:
 	for arg in OS.get_cmdline_user_args():
@@ -216,6 +220,9 @@ func _run() -> void:
 	# Первая партия стартует с ручного драфта — выбираем «Случайный драфт»
 	board._modal_selected.emit("__random_all__")
 	board.bot_smart = true # осмысленные боты: силы, артефакты и реакции применяются всегда
+	if _ai_mode():
+		board.game_mode = "ai"
+		board.players[1].is_ai = true
 
 	var finished: int = 0
 	for g in games:

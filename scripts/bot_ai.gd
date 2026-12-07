@@ -1,0 +1,237 @@
+class_name BotAI
+extends RefCounted
+# Искусственный интеллект: решения бота в режиме «Против ИИ» и «умных» ботов автотеста (tests/autorun.gd).
+# Класс без состояния: board — сцена партии (game_board.gd), who — индекс игрока-бота.
+# Игровые правила не меняет: бот только выбирает среди вариантов, которые игра ему предлагает.
+
+# Приоритет героев на драфте (по результатам симуляции баланса: чем выше, тем сильнее)
+const HERO_PRIORITY: Dictionary = {
+	"fatih": 6.0, "skairon": 5.0, "chuck": 4.0, "charlie": 3.0, "false_richard": 2.5, "jane": 1.0,
+}
+
+# Приоритет артефактов: чем раньше в списке, тем полезнее (Колдовские чары, Сапоги, Аркан, Щит, Корона — сверху)
+const ARTIFACT_PRIORITY: Array = [
+	"sorcery_curse", "pathfinder_boots", "void_lasso", "hero_shield", "crown_of_power",
+	"black_king_rod", "silence_sphere", "poison_arrow", "lords_mark", "portal_scroll",
+	"sword_of_honor", "diamond_arrow", "double_dragon", "spellbook", "dream_scepter",
+	"chief_talisman", "joker_trap", "fortune_mantle",
+]
+
+# Бонус артефакта для конкретного героя: id героя -> {id артефакта: бонус}
+const SYNERGY: Dictionary = {
+	"skairon": {"joker_trap": 6.0}, # две ловушки Скайрона и две Джокера перекрывают больше клеток
+	"fatih": {"hero_shield": 3.0}, # Щит защищает бросок-переброс Фатиха и его самого
+	"charlie": {"pathfinder_boots": 2.0},
+	"chuck": {"lords_mark": 2.0},
+}
+
+# Реакции по убыванию желательности: Аркан наказывает атакующего, Корона — отнимает ходы, Щит дешевле Жезла
+const REACTION_PRIORITY: Array = ["void_lasso", "crown_of_power", "hero_shield", "black_king_rod", "silence_sphere"]
+
+# Ответ бота на модальное окно. options — варианты ({label, value, disabled, ...}).
+# Возвращает значение варианта или null, если у бота нет мнения (тогда выбор случайный).
+static func pick(board: Node, who: int, title: String, desc: String, options: Array, grid: bool) -> Variant:
+	# недоступные варианты и отмена бота не интересуют
+	var valid: Array = options.filter(func(o): return not o.get("disabled", false) and not (o["value"] == null or (o["value"] is String and o["value"] == "__cancel__")))
+	if valid.is_empty():
+		return null
+	if who < 0 or who >= board.players.size():
+		who = board.current_turn
+	if grid:
+		return pick_trap_cell(board, who, valid)
+	var values: Array = []
+	for o in valid:
+		values.append(o["value"])
+	if title.begins_with("Реакция"):
+		return _pick_reaction(values)
+	if title.begins_with("Невидимые страницы"):
+		return _pick_reroll(desc, values)
+	if title.begins_with("Бросок"):
+		return _pick_after_roll(desc, values)
+	var aid: String = artifact_id_by_name(title)
+	if not aid.is_empty():
+		return _pick_param(board, who, aid, values)
+	if _all_in(values, GameData.HEROES):
+		return pick_hero(values)
+	if _all_in(values, GameData.ARTIFACTS):
+		return pick_artifact(board, who, values)
+	return null
+
+static func _all_in(values: Array, dict: Dictionary) -> bool:
+	for v in values:
+		if not (v is String) or not dict.has(v):
+			return false
+	return not values.is_empty()
+
+static func artifact_id_by_name(aname: String) -> String:
+	for aid in GameData.ARTIFACTS.keys():
+		if GameData.ARTIFACTS[aid]["name"] == aname:
+			return aid
+	return ""
+
+# Число из текста окна: «Выпало 4.», «Игрок выбросил 5 (…)»
+static func _number_after(text: String, prefix: String) -> int:
+	var re := RegEx.new()
+	re.compile(prefix + "\\s*(\\d+)")
+	var m: RegExMatch = re.search(text)
+	return int(m.get_string(1)) if m != null else -1
+
+# --- ДРАФТ ---
+static func pick_hero(values: Array) -> Variant:
+	var best: Variant = null
+	var best_s: float = -INF
+	for hid in values:
+		var s: float = float(HERO_PRIORITY.get(hid, 0.0))
+		if s > best_s:
+			best_s = s
+			best = hid
+	return best
+
+static func pick_artifact(board: Node, who: int, values: Array) -> Variant:
+	var hero_id: String = board.players[who].hero_id
+	var best: Variant = null
+	var best_s: float = -INF
+	for aid in values:
+		var idx: int = ARTIFACT_PRIORITY.find(aid)
+		var s: float = float(ARTIFACT_PRIORITY.size() - (idx if idx >= 0 else ARTIFACT_PRIORITY.size()))
+		s += float(SYNERGY.get(hero_id, {}).get(aid, 0.0))
+		if s > best_s:
+			best_s = s
+			best = aid
+	return best
+
+# --- РЕАКЦИИ И ОКНА ВО ВРЕМЯ ХОДА ---
+static func _pick_reaction(values: Array) -> Variant:
+	for aid in REACTION_PRIORITY:
+		if aid in values:
+			return aid
+	for v in values:
+		if not (v is String and v in ["__pass__", "__keep__"]):
+			return v
+	return null
+
+# Фатих: перебросить, если у соперника выпало 4 и больше
+static func _pick_reroll(desc: String, values: Array) -> Variant:
+	var result: int = _number_after(desc, "выбросил")
+	if result < 0:
+		return null
+	return result >= 4 if (true in values and false in values) else null
+
+# Окно после броска: Амулет всегда удваивает, Книгу заклинаний тратим на 1–2
+static func _pick_after_roll(desc: String, values: Array) -> Variant:
+	var raw: int = _number_after(desc, "Выпало")
+	if "double_dragon" in values:
+		return "double_dragon"
+	if "spellbook" in values and raw >= 0 and raw <= 2:
+		return "spellbook"
+	if "__keep__" in values:
+		return "__keep__"
+	return null
+
+# Параметры артефактов: сколько клеток, в какую сторону, какое число назначить
+static func _pick_param(board: Node, who: int, aid: String, values: Array) -> Variant:
+	var me = board.players[who]
+	var opp = board.players[1 - who]
+	var best: Variant = null
+	var best_s: float = -INF
+	for v in values:
+		if typeof(v) != TYPE_INT:
+			continue
+		var s: float
+		match aid:
+			"diamond_arrow": # назад: чем дальше, тем лучше, особенно если он встанет на опасную клетку
+				s = float(v) - landing_score(board, 1 - who, maxi(opp.step - v, 0))
+			"sword_of_honor", "portal_scroll":
+				s = float(v) + landing_score(board, who, me.step + v)
+			"lords_mark":
+				s = -float(v) - landing_score(board, 1 - who, opp.step + v)
+			"fortune_mantle":
+				var eff: int = maxi(v + me.dice_modifier, 0)
+				s = float(eff) + landing_score(board, who, me.step + eff)
+			_:
+				return null
+		if s > best_s:
+			best_s = s
+			best = v
+	return best
+
+# Насколько клетка dest выгодна игроку idx (отрицательно — опасна): логова, чужие ловушки, пропуски, телепорты
+static func landing_score(board: Node, idx: int, dest: int) -> float:
+	var p = board.players[idx]
+	dest = clampi(dest, 0, p.route.size() - 1)
+	if dest >= p.route.size() - 1:
+		return 100.0
+	var s: float = 0.0
+	if not GameData.monster_at(dest).is_empty():
+		var armored: bool = "hero_shield" in p.artifacts or "void_lasso" in p.artifacts or p.shield_active
+		s -= 2.0 if armored else 6.0
+	for t in board.traps:
+		if t["cell"] == dest and t["owner"] != idx:
+			s -= 5.0
+	var fx: Dictionary = cell_effects(p.side, dest)
+	if fx.has("skip"):
+		s -= 2.0 * float(fx["skip"])
+	if fx.has("teleport"):
+		s += clampf(float(int(fx["teleport"]) - dest) * 0.5, -6.0, 6.0)
+	if fx.has("push_enemy"):
+		s += 3.0
+	if fx.has("artifact"):
+		s += 3.0
+	return s
+
+static func cell_effects(side: String, idx: int) -> Dictionary:
+	if idx >= GameData.SHARED_START:
+		return GameData.SHARED_CELLS.get(idx, {})
+	return (GameData.LEFT_CELLS if side == "left" else GameData.RIGHT_CELLS).get(idx, {})
+
+# --- ТАКТИЧЕСКИЙ ВЫБОР КЛЕТОК ---
+# Ловушки (Скелеты Скайрона, Ловушка Джокера): свободные клетки на 1–6 шагов впереди соперника,
+# ближе к середине его вероятного хода (с учётом модификатора кубика) и перед входом в логово чудища.
+static func pick_trap_cell(board: Node, who: int, valid: Array) -> Variant:
+	var opp = board.players[1 - who]
+	var os: int = opp.step
+	var center: float = float(os) + 3.5 + float(opp.dice_modifier)
+	var best: Variant = null
+	var best_s: float = -INF
+	for o in valid:
+		var c: Variant = o["value"]
+		if typeof(c) != TYPE_INT:
+			continue
+		var s: float
+		if c > os and c <= os + 6:
+			s = 20.0 - absf(float(c) - center)
+		elif c > os:
+			s = 10.0 - float(c - os) * 0.5 # дальше зоны 1–6: чем ближе к сопернику, тем лучше
+		else:
+			s = -float(os - c) # позади соперника ловушка бесполезна
+		for mid in GameData.MONSTERS.keys():
+			var lair_min: int = int(GameData.MONSTERS[mid]["min"])
+			if c >= lair_min - 4 and c < lair_min:
+				s += 1.5
+		if s > best_s:
+			best_s = s
+			best = c
+	return best
+
+# --- ДЕЙСТВИЯ В СВОЙ ХОД ---
+# Применять ли силу героя сейчас. Чарли держит пса, пока соперник не окажется позади него на общем треке.
+static func should_use_hero(board: Node, idx: int) -> bool:
+	if not board._hero_power_block_reason(idx).is_empty():
+		return false
+	var p = board.players[idx]
+	if p.hero_id == "charlie":
+		return p.step >= GameData.SHARED_START and board.players[1 - idx].step < p.step
+	return true
+
+# Артефакты «в свой ход» в порядке полезности. Карты с реакцией (Щит, Корона) бот держит на чужой ход.
+static func artifacts_to_play(board: Node, idx: int) -> Array:
+	var p = board.players[idx]
+	var out: Array = []
+	for aid in p.artifacts:
+		if not board._artifact_block_reason(idx, aid).is_empty():
+			continue
+		if "react" in GameData.ARTIFACTS[aid]["use"]:
+			continue
+		out.append(aid)
+	out.sort_custom(func(a, b): return ARTIFACT_PRIORITY.find(a) < ARTIFACT_PRIORITY.find(b))
+	return out

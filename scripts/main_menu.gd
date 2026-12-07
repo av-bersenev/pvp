@@ -69,7 +69,7 @@ func _build_content() -> void:
 	if not _save.is_empty():
 		_add_button(box, "Продолжить партию", "gold", _on_continue)
 	_add_button(box, "2 игрока (Hot-Seat)", "gold", _on_hotseat)
-	_add_button(box, "Против ИИ · Скоро", "stone", Callable(), true)
+	_add_button(box, "Против ИИ", "gold", _on_ai)
 	_add_button(box, "Онлайн 1 на 1 · Скоро", "stone", Callable(), true)
 	_add_button(box, "Герои и артефакты", "stone", _on_encyclopedia)
 	_add_button(box, "Как играть", "stone", _on_rules)
@@ -104,13 +104,20 @@ func _on_continue() -> void:
 	_start("continue")
 
 func _on_hotseat() -> void:
+	_start_new("hotseat")
+
+func _on_ai() -> void:
+	_start_new("ai")
+
+# Новая партия в выбранном режиме; существующее сохранение удаляется после подтверждения
+func _start_new(mode: String) -> void:
 	if not _save.is_empty():
 		var ok: bool = await UITheme.confirm(_overlay_layer, "Начать новую партию?",
 			"Сохранённая партия будет перезаписана и потеряна.", "Начать новую", "Отмена")
 		if not ok:
 			return
 		SaveManager.delete()
-	_start("hotseat")
+	_start(mode)
 
 # Открыть оверлей (энциклопедия, памятка, настройки) и убрать его по сигналу closed
 func _open_overlay(ov: Control) -> void:
