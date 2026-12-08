@@ -5,12 +5,12 @@ extends CanvasLayer
 
 signal menu_pressed
 signal settings_pressed
-signal map_pressed
+signal left_hero_pressed # герой левой ветки
 signal roll_pressed
-signal bag_pressed
+signal right_hero_pressed # герой правой ветки
 signal zoom_in_pressed
 signal zoom_out_pressed
-signal hero_pressed # тап по аватару
+signal hero_pressed # тап по медальону в плашке хода
 
 const SIDE_BOTTOM := 24
 
@@ -30,8 +30,9 @@ var _hero_button: Button
 var _timer_label: Label
 var _timer_bar: ColorRect
 var _glow_tween: Tween
-var _hero_badge: Label
-var _bag_badge: Label
+var _slots: Dictionary = {} # is_left -> {portrait, fill, initial, ring, badge}
+var _avatar_fill: Panel
+var _avatar_initial: Label
 @onready var _parchment: NinePatchRect = %Parchment
 @onready var _parchment_fallback: Control = %ParchmentFallback
 @onready var _board_viewport: SubViewport = %BoardSubViewport
@@ -39,9 +40,9 @@ var _bag_badge: Label
 func _ready() -> void:
 	%MenuButton.pressed.connect(menu_pressed.emit)
 	%SettingsButton.pressed.connect(settings_pressed.emit)
-	%MapButton.pressed.connect(map_pressed.emit)
+	%LeftHeroButton.pressed.connect(left_hero_pressed.emit)
 	_roll_button.pressed.connect(roll_pressed.emit)
-	%BagButton.pressed.connect(bag_pressed.emit)
+	%RightHeroButton.pressed.connect(right_hero_pressed.emit)
 	%ZoomInButton.pressed.connect(zoom_in_pressed.emit)
 	%ZoomOutButton.pressed.connect(zoom_out_pressed.emit)
 	_hero_button = Button.new()
@@ -51,8 +52,12 @@ func _ready() -> void:
 	_hero_button.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_hero_button.pressed.connect(hero_pressed.emit)
 	%Avatar.get_parent().add_child(_hero_button)
-	_hero_badge = _make_badge(%Avatar.get_parent())
-	_bag_badge = _make_badge(%BagButton)
+	var medallion: Control = %Avatar.get_parent()
+	_avatar_fill = _make_circle(medallion, 9.0)
+	_avatar_initial = _make_initial(_avatar_fill, 54)
+	medallion.move_child(_avatar_fill, %Avatar.get_index())
+	_avatar_fill.visible = false
+	_slots = {true: _build_hero_slot(%LeftHeroButton), false: _build_hero_slot(%RightHeroButton)}
 	_build_turn_timer()
 	add_to_group("safe_area")
 	get_viewport().size_changed.connect(_apply_safe_area)
@@ -63,9 +68,78 @@ func set_turn_status(text: String, turn_number: int) -> void:
 	_turn_label.text = text
 	_turn_number.text = "Ход %d" % turn_number
 
-func set_avatar(texture: Texture2D) -> void:
+## Медальон хода: портрет героя, а пока его нет — круг цвета фишки с инициалом
+func set_avatar(texture: Texture2D, initial: String = "", accent_color: Color = Color.WHITE) -> void:
 	_avatar.texture = texture
-	%AvatarPlaceholder.visible = texture == null
+	_avatar_fill.visible = texture == null and not initial.is_empty()
+	_avatar_fill.add_theme_stylebox_override("panel", _circle_style(accent_color.darkened(0.35)))
+	_avatar_initial.text = initial
+	%AvatarPlaceholder.visible = texture == null and initial.is_empty()
+
+## Нижняя кнопка героя: портрет или заглушка, число артефактов (0 — без бейджа), рамка ходящего
+func set_hero_slot(is_left: bool, texture: Texture2D, initial: String, accent_color: Color, artifact_count: int, is_active: bool) -> void:
+	var slot: Dictionary = _slots[is_left]
+	slot["portrait"].texture = texture
+	slot["fill"].visible = texture == null
+	slot["fill"].add_theme_stylebox_override("panel", _circle_style(accent_color.darkened(0.35)))
+	slot["initial"].text = initial
+	var ring := _circle_style(Color.TRANSPARENT)
+	ring.draw_center = false
+	ring.border_color = Color("#F9D87E") if is_active else accent_color.darkened(0.2)
+	ring.set_border_width_all(7 if is_active else 3)
+	if is_active:
+		ring.shadow_color = Color(1.0, 0.82, 0.3, 0.55)
+		ring.shadow_size = 10
+	slot["ring"].add_theme_stylebox_override("panel", ring)
+	slot["badge"].text = str(artifact_count)
+	slot["badge"].visible = artifact_count > 0
+
+func _build_hero_slot(button: Button) -> Dictionary:
+	var fill := _make_circle(button, 9.0)
+	var initial := _make_initial(fill, 52)
+	var portrait := TextureRect.new()
+	portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	portrait.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	portrait.material = UITheme.art_material(0.5)
+	_fill_parent(button, portrait, 9.0)
+	var ring := _make_circle(button, 6.0)
+	# бейдж — в правом верхнем углу, за пределами лица
+	var badge := _make_badge(button)
+	badge.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	badge.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	badge.offset_left = -36
+	badge.offset_right = 8
+	badge.offset_top = -8
+	badge.visible = false
+	return {"portrait": portrait, "fill": fill, "initial": initial, "ring": ring, "badge": badge}
+
+func _make_circle(parent: Control, inset: float) -> Panel:
+	var panel := Panel.new()
+	_fill_parent(parent, panel, inset)
+	return panel
+
+func _fill_parent(parent: Control, child: Control, inset: float) -> void:
+	child.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(child)
+	child.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	child.offset_left = inset
+	child.offset_top = inset
+	child.offset_right = -inset
+	child.offset_bottom = -inset
+
+func _make_initial(parent: Control, font_size: int) -> Label:
+	var label := Label.new()
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.add_theme_font_override("font", UITheme.bold_font())
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", Color("#F7E5BC"))
+	_fill_parent(parent, label, 0.0)
+	return label
+
+func _circle_style(color: Color) -> StyleBoxFlat:
+	return UITheme.box(color, Color.TRANSPARENT, 0, 60, Vector4.ZERO)
 
 func set_roll_enabled(enabled: bool) -> void:
 	_roll_button.disabled = not enabled
@@ -126,13 +200,6 @@ func _build_turn_timer() -> void:
 
 func get_hero_button() -> Button:
 	return _hero_button
-
-## Счётчики на мешке (артефакты) и аватаре (заряды силы героя)
-func set_bag_count(count: int) -> void:
-	_bag_badge.text = str(count)
-
-func set_hero_uses(count: int) -> void:
-	_hero_badge.text = str(count)
 
 ## Область поверх поля: сюда игра кладёт свои плашки
 func get_board_overlay() -> Control:

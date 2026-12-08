@@ -25,6 +25,8 @@ const RECENT_KEEP: int = 20 # записей ленты в памяти
 const RECENT_SHOWN: int = 5
 const RECENT_SAVED: int = 10
 const TOKEN_TAP_RADIUS: float = 40.0
+const TOKEN_SPREAD: float = 15.0 # разведение фишек в стороны, когда они на одной клетке
+const TOKEN_PAIR_SCALE: float = 0.85 # на одной клетке фишки чуть меньше, чтобы не лезть на соседние
 
 class PlayerState:
 	var base_name: String
@@ -63,6 +65,7 @@ class PlayerState:
 
 @onready var player1_sprite: Sprite2D = $Players/Player1
 @onready var player2_sprite: Sprite2D = $Players/Player2
+@onready var _token_scale: Vector2 = player1_sprite.scale # размер одиночной фишки задан в сцене
 
 @onready var ui_layer: CanvasLayer = $UI
 @onready var status_label: Label = $UI/StatusLabel
@@ -74,16 +77,15 @@ const ZOOM_STEP: float = 1.25
 var hud: GameHUD
 var board_viewport: SubViewport
 var roll_button: Button
-var artifacts_button: Button # мешок
-var heroes_button: Button # аватар
 const VIEW_HEIGHT: float = 84.0
 const VIEW_GAP: float = 16.0
 const TAP_SLOP: float = 22.0 # тап пальцем отличается от перетаскивания этим сдвигом, px
-var view_menu: HBoxContainer # «Гора / Подземелье / Весь стол», открывается кнопкой карты
-var _view_menu_open: bool = false
+var view_menu: HBoxContainer # «Гора / Подземелье / Весь стол», видно только при выборе клетки
+var _slot_sig: String = "" # состояние кнопок героев в HUD, чтобы не перерисовывать каждый кадр
 var modal_overlay: ColorRect
 var modal_title: Label
 var modal_desc: Label
+var modal_art: TextureRect # картинка в шапке окна (атакующее чудище), обычно скрыта
 var modal_list_container: VBoxContainer
 var modal_grid_container: GridContainer
 var modal_card_grid: GridContainer # 2 колонки карточек (артефакты, герои)
@@ -113,6 +115,7 @@ var player_card_panels: Array[PanelContainer] = []
 var peek_back_button: Button
 var intro_overlay: ColorRect
 var intro_cards: Array[Label] = []
+var intro_portraits: Array[TextureRect] = []
 var camera: Camera2D
 var view_mode: String = ZONE_ALL
 var _cam_tween: Tween
@@ -188,14 +191,13 @@ func _ready() -> void:
 	_move_board_into_hud()
 	_camera_to(Vector2(WORLD_W / 2.0, (MOUNTAIN_H + DUNGEON_H) / 2.0), _fit_zoom(), 0.0)
 	
-	heroes_button.pressed.connect(func(): _view_menu_open = false; _refresh_view_ui())
 	roll_button.pressed.connect(_on_roll_button_pressed)
 	auto_test_button.pressed.connect(_on_auto_test_button_pressed)
-	artifacts_button.pressed.connect(_on_artifacts_button_pressed)
-	heroes_button.pressed.connect(_on_heroes_button_pressed)
+	hud.left_hero_pressed.connect(_on_side_hero_pressed.bind("left"))
+	hud.right_hero_pressed.connect(_on_side_hero_pressed.bind("right"))
+	hud.hero_pressed.connect(func(): _on_player_panel_pressed(current_turn))
 	pause_button.pressed.connect(_on_pause_pressed)
 	hud.settings_pressed.connect(_on_settings_pressed)
-	hud.map_pressed.connect(_on_map_pressed)
 	hud.zoom_in_pressed.connect(_zoom_by.bind(ZOOM_STEP))
 	hud.zoom_out_pressed.connect(_zoom_by.bind(1.0 / ZOOM_STEP))
 	
@@ -233,16 +235,14 @@ func _build_game_hud() -> void:
 	hud.layer = 0 # модальные окна ($UI) и hud_layer лежат выше
 	add_child(hud)
 	roll_button = hud.get_node("%RollButton")
-	artifacts_button = hud.get_node("%BagButton")
-	heroes_button = hud.get_hero_button()
 	pause_button = hud.get_node("%MenuButton")
-	hud.set_board_insets(124.0, 96.0)
+	hud.set_board_insets(124.0, 100.0)
 	var overlay: Control = hud.get_board_overlay()
 	
 	status_label.reparent(overlay, false)
 	status_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	status_label.offset_left = 22
-	status_label.offset_right = -22
+	status_label.offset_left = 36
+	status_label.offset_right = -36
 	status_label.offset_top = -94
 	status_label.offset_bottom = -20
 	status_label.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -257,8 +257,8 @@ func _build_game_hud() -> void:
 	
 	auto_test_button.reparent(overlay, false)
 	auto_test_button.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	auto_test_button.offset_left = -190
-	auto_test_button.offset_right = -22
+	auto_test_button.offset_left = -204
+	auto_test_button.offset_right = -36
 	auto_test_button.offset_top = -134
 	auto_test_button.offset_bottom = -100
 	auto_test_button.focus_mode = Control.FOCUS_NONE
@@ -298,12 +298,6 @@ func _zoom_by(factor: float) -> void:
 	_camera_to(_clamped_center(camera.position, _zone_rect(ZONE_ALL), z), z, 0.2)
 	view_mode = ZONE_FREE
 	_update_view_buttons()
-
-func _on_map_pressed() -> void:
-	_view_menu_open = not _view_menu_open
-	if _view_menu_open and _events_open:
-		_toggle_event_feed() # меню обзора и раскрытая лента не показываются вместе
-	_refresh_view_ui()
 
 func _on_settings_pressed() -> void:
 	if is_busy or is_modal_open or is_auto_test:
@@ -363,6 +357,11 @@ func _build_dynamic_ui() -> void:
 	timer_track.add_child(_modal_timer_bar)
 	_modal_timer_bar.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	
+	modal_art = UITheme.make_art(null, 160.0, false, UITheme.PARCHMENT)
+	modal_art.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	modal_art.visible = false
+	vbox.add_child(modal_art)
+	
 	modal_desc = Label.new()
 	modal_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	modal_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -409,18 +408,15 @@ func _build_dynamic_ui() -> void:
 	draft_menu_button.pressed.connect(_on_draft_menu_pressed)
 	vbox.add_child(draft_menu_button)
 
-# Данные карточки артефакта: название, метки типа применения, описание, причина недоступности
-func _artifact_card(a: Dictionary, title: String, note: String = "") -> Dictionary:
-	return {"title": title, "tags": UITheme.artifact_tags(a["use"]), "desc": a["desc"], "note": note}
+# Данные карточки артефакта: иллюстрация, название, метки типа применения, описание, причина недоступности
+func _artifact_card(aid: String, title: String, note: String = "") -> Dictionary:
+	var a: Dictionary = GameData.ARTIFACTS[aid]
+	return {"title": title, "tags": UITheme.artifact_tags(a["use"]), "desc": a["desc"], "note": note, "icon": ArtAssets.artifact_icon(aid)}
 
-func _hero_card(h: Dictionary, owner: String = "", extra: String = "", note: String = "") -> Dictionary:
-	var sub: String = "«%s»" % h["ability"]
-	if not owner.is_empty():
-		sub = "%s\n%s" % [owner, sub]
-	var desc: String = h["desc"]
-	if not extra.is_empty():
-		desc += "\n" + extra
-	return {"title": h["name"] if owner.is_empty() else h["short_name"], "subtitle": sub, "desc": desc, "note": note}
+func _hero_card(hid: String) -> Dictionary:
+	var h: Dictionary = GameData.HEROES[hid]
+	return {"title": h["name"], "subtitle": "«%s»" % h["ability"], "desc": h["desc"],
+		"icon": ArtAssets.hero_portrait(hid), "icon_round": true, "icon_size": 144.0}
 
 # Ответ бота на окно выбора: сценарные ответы теста (test_choices), решение BotAI или случайный вариант.
 # who — индекс игрока, которому адресовано окно (-1 — не определён).
@@ -474,7 +470,7 @@ func _ai_announce_choice(title: String, options: Array, value: Variant) -> void:
 	status_label.text = text
 	await _ai_pause()
 
-func _ask_modal(title: String, desc: String, options: Array, use_grid: bool = false, who: int = -1) -> Variant:
+func _ask_modal(title: String, desc: String, options: Array, use_grid: bool = false, who: int = -1, header_art: Texture2D = null) -> Variant:
 	last_modal_options = options
 	if is_auto_test:
 		await get_tree().create_timer(0.15).timeout
@@ -499,6 +495,8 @@ func _ask_modal(title: String, desc: String, options: Array, use_grid: bool = fa
 	modal_title.text = title
 	modal_desc.text = desc
 	modal_desc.visible = not desc.is_empty()
+	modal_art.texture = header_art
+	modal_art.visible = header_art != null
 	
 	for box in [modal_list_container, modal_grid_container, modal_card_grid, modal_footer]:
 		for child in box.get_children():
@@ -518,7 +516,13 @@ func _ask_modal(title: String, desc: String, options: Array, use_grid: bool = fa
 			var card: PanelContainer = UITheme.make_card(opt["card"], disabled)
 			var cbtn: Button = card.get_child(card.get_child_count() - 1)
 			cbtn.pressed.connect(_on_modal_btn_pressed.bind(opt["value"]))
-			modal_card_grid.add_child(card)
+			if opt.get("wide", false): # карточка во всю ширину над сеткой и подпись под ней
+				modal_list_container.add_child(card)
+				var caption := UITheme.make_label(opt.get("caption", ""), 28, UITheme.GOLD_LIGHT)
+				caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+				modal_list_container.add_child(caption)
+			else:
+				modal_card_grid.add_child(card)
 			continue
 		var btn := Button.new()
 		btn.text = opt["label"]
@@ -586,8 +590,6 @@ func _on_modal_btn_pressed(val: Variant) -> void:
 
 func _set_main_buttons_disabled(disabled: bool) -> void:
 	roll_button.disabled = disabled
-	artifacts_button.disabled = disabled
-	heroes_button.disabled = disabled
 	auto_test_button.disabled = disabled and not is_auto_test
 	if disabled: # идёт ход, окно или ход ИИ: подсказки на поле и свечение кнопки гасим
 		highlight_layer.clear()
@@ -625,8 +627,8 @@ func start_new_game(auto_draft: bool = false) -> void:
 	candidates.shuffle()
 	
 	players = [
-		PlayerState.new(candidates[0]["name"] + " Л", "left", candidates[0]["sprite"], left_route, Vector2(-14, 0)),
-		PlayerState.new(candidates[1]["name"] + " П", "right", candidates[1]["sprite"], right_route, Vector2(14, 0))
+		PlayerState.new(candidates[0]["name"] + " Л", "left", candidates[0]["sprite"], left_route, Vector2(-TOKEN_SPREAD, 0)),
+		PlayerState.new(candidates[1]["name"] + " П", "right", candidates[1]["sprite"], right_route, Vector2(TOKEN_SPREAD, 0))
 	]
 	
 	for p in players:
@@ -667,7 +669,7 @@ func _run_draft(force_random: bool = false) -> void:
 			opts.append({
 				"label": "%s — «%s»\n%s" % [h["name"], h["ability"], h["desc"]],
 				"value": hid,
-				"card": _hero_card(h)
+				"card": _hero_card(hid)
 			})
 		
 		var chosen = await _ask_modal("Выбор героя: %s" % players[i].base_name, "Выберите персонажа для партии", opts, false, i)
@@ -714,8 +716,6 @@ func _prepare_turn_ui() -> void:
 		hud.set_roll_text("ЗАНОВО")
 		hud.set_turn_status("Партия окончена", turn_count)
 		roll_button.disabled = is_auto_test
-		artifacts_button.disabled = true
-		heroes_button.disabled = true
 		auto_test_button.disabled = false
 		highlight_layer.clear()
 		_set_end_turn_highlight(false)
@@ -730,8 +730,7 @@ func _prepare_turn_ui() -> void:
 	_autosave()
 	_sync_turn_timer()
 	
-	hud.set_bag_count(p.artifacts.size())
-	hud.set_hero_uses(p.hero_uses)
+	_refresh_hero_slots()
 	var turn_title: String = "Ходит %s" % p.display_name()
 	if game_mode == "ai":
 		turn_title = "Ход ИИ" if p.is_ai else "Твой ход"
@@ -917,35 +916,92 @@ func _stop_auto_test() -> void:
 	if not is_busy and not is_modal_open:
 		_prepare_turn_ui()
 
-func _on_artifacts_button_pressed() -> void:
-	if is_busy or is_modal_open or game_over or is_auto_test or players[current_turn].is_ai:
-		return
+# --- КНОПКИ ГЕРОЕВ И ОКНО ГЕРОЯ ---
+# Индекс игрока, идущего по ветке side ("left" / "right")
+func _player_on_side(side: String) -> int:
+	for i in players.size():
+		if players[i].side == side:
+			return i
+	return -1
 
-	var p: PlayerState = players[current_turn]
-	var opts: Array = []
+func _on_side_hero_pressed(side: String) -> void:
+	_on_player_panel_pressed(_player_on_side(side))
+
+# Свой ход человека — окно с действиями; соперник, ИИ, анимация или автопропуск — только просмотр
+func _on_player_panel_pressed(player_idx: int) -> void:
+	if player_idx < 0 or players.size() < 2 or players[player_idx].hero_id.is_empty():
+		return
+	if _intro_active or is_modal_open or victory_overlay.visible:
+		return
+	var can_act: bool = player_idx == current_turn and not players[player_idx].is_ai \
+		and not (is_busy or game_over or is_auto_test or _auto_skip_running)
+	if can_act:
+		_open_hero_panel(player_idx)
+	else:
+		_show_player_info(player_idx)
+
+# Единое окно ходящего героя: способность сверху, под ней артефакты на руках
+func _open_hero_panel(player_idx: int) -> void:
+	var p: PlayerState = players[player_idx]
+	var h: Dictionary = GameData.HEROES[p.hero_id]
+	var power_note: String = _hero_power_block_reason(player_idx)
+	var power: Dictionary = {
+		"title": h["ability"], "subtitle": "Способность героя · осталось применений: %d" % p.hero_uses,
+		"desc": h["desc"], "note": power_note.strip_edges(),
+		"icon": ArtAssets.hero_portrait(p.hero_id), "icon_round": true, "icon_size": 144.0,
+	}
+	if power_note.is_empty():
+		power["hint"] = "Нажмите, чтобы применить"
+	var opts: Array = [{
+		"label": "%s%s\n%s" % [h["ability"], power_note, h["desc"]],
+		"value": "__hero__", "disabled": not power_note.is_empty(), "card": power, "wide": true,
+		"caption": "Артефактов на руках нет" if p.artifacts.is_empty() else "Артефакты на руках: %d" % p.artifacts.size(),
+	}]
 	for aid in p.artifacts:
-		var a: Dictionary = GameData.ARTIFACTS[aid]
-		var note: String = _artifact_block_reason(current_turn, aid)
-		opts.append({
-			"label": "%s%s\n%s" % [_artifact_title(current_turn, aid), note, a["desc"]],
-			"value": aid,
-			"disabled": not note.is_empty(),
-			"card": _artifact_card(a, _artifact_title(current_turn, aid), note.strip_edges())
-		})
+		var title: String = _artifact_title(player_idx, aid)
+		var note: String = _artifact_block_reason(player_idx, aid)
+		var card: Dictionary = _artifact_card(aid, title, note.strip_edges())
 		if note.is_empty():
-			opts.back()["card"]["hint"] = _artifact_hint(current_turn, aid)
+			card["hint"] = _artifact_hint(player_idx, aid)
+		opts.append({"label": "%s%s\n%s" % [title, note, GameData.ARTIFACTS[aid]["desc"]],
+			"value": aid, "disabled": not note.is_empty(), "card": card})
 	opts.append({"label": "Закрыть", "value": "__cancel__"})
 
-	var desc := "Выберите артефакт для применения" if not p.artifacts.is_empty() else "У вас пока нет артефактов"
-	var chosen = await _ask_modal("Артефакты: %s" % p.display_name(), desc, opts, false, current_turn)
+	# use_grid = false: это не выбор клетки, кнопки обзора поля здесь не нужны
+	var chosen = await _ask_modal(p.display_name(), "Способность и артефакты героя", opts, false, player_idx)
 	if _is_cancel(chosen):
 		_prepare_turn_ui()
 		return
 
 	is_busy = true
-	await _use_artifact(current_turn, chosen)
+	if chosen == "__hero__":
+		await _activate_hero_power(player_idx)
+	else:
+		await _use_artifact(player_idx, chosen)
 	is_busy = false
 	_prepare_turn_ui()
+
+# Нижние кнопки героев и верхний медальон хода
+func _refresh_hero_slots() -> void:
+	if players.size() < 2:
+		return
+	var sig: String = "%d|%s" % [current_turn, game_over]
+	for p in players:
+		sig += "|%s,%s,%s,%d" % [p.side, p.base_name, p.hero_id, p.artifacts.size()]
+	if sig == _slot_sig:
+		return
+	_slot_sig = sig
+	for i in players.size():
+		var p: PlayerState = players[i]
+		var texture: Texture2D = null
+		var initial: String = ""
+		if not p.hero_id.is_empty():
+			texture = ArtAssets.hero_portrait(p.hero_id)
+			initial = String(GameData.HEROES[p.hero_id]["short_name"]).left(1)
+		var active: bool = i == current_turn and not game_over
+		hud.set_hero_slot(p.side == "left", texture, initial, _token_color(p), p.artifacts.size(), active)
+		if i == current_turn:
+			hud.set_avatar(texture, initial, _token_color(p))
 
 func _grant_artifact_choice(player_idx: int, title: String) -> void:
 	# Пул не пополняется: взятый или сыгранный артефакт изъят до конца партии
@@ -957,7 +1013,7 @@ func _grant_artifact_choice(player_idx: int, title: String) -> void:
 	var opts: Array = []
 	for aid in available_artifacts:
 		var a: Dictionary = GameData.ARTIFACTS[aid]
-		opts.append({"label": "%s\n%s" % [a["name"], a["desc"]], "value": aid, "card": _artifact_card(a, a["name"])})
+		opts.append({"label": "%s\n%s" % [a["name"], a["desc"]], "value": aid, "card": _artifact_card(aid, a["name"])})
 	
 	var chosen = await _ask_modal(title, "Выберите один артефакт из доступных:", opts, false, player_idx)
 	if chosen != null and chosen in available_artifacts:
@@ -1116,36 +1172,8 @@ func _use_artifact(player_idx: int, aid: String, reactive: bool = false) -> bool
 	return true
 
 # --- СИЛЫ ГЕРОЕВ (МОЖНО В СВОЙ И В ЧУЖОЙ ХОД) ---
-func _on_heroes_button_pressed() -> void:
-	if is_busy or is_modal_open or game_over or is_auto_test or players[current_turn].is_ai:
-		return
-	
-	var opts: Array = []
-	for i in players.size():
-		var p: PlayerState = players[i]
-		var h: Dictionary = GameData.HEROES[p.hero_id]
-		var note: String = _hero_power_block_reason(i)
-
-		opts.append({
-			"label": "%s — «%s» (ост: %d)%s\n%s" % [p.display_name(), h["ability"], p.hero_uses, note, h["desc"]],
-			"value": i,
-			"disabled": not note.is_empty(),
-			"card": _hero_card(h, p.display_name(), "Осталось применений: %d" % p.hero_uses, note.strip_edges())
-		})
-	opts.append({"label": "Закрыть", "value": "__cancel__"})
-	
-	var chosen = await _ask_modal("Силы героев", "Активную силу героя можно применить только в свой ход — до броска или после движения", opts, false, current_turn)
-	if _is_cancel(chosen):
-		_prepare_turn_ui()
-		return
-	
-	is_busy = true
-	await _activate_hero_power(int(chosen))
-	is_busy = false
-	_prepare_turn_ui()
-
 # Почему сила героя сейчас недоступна ("" — можно применять).
-# Общая проверка для кнопки «Силы героев» и для автотеста.
+# Общая проверка для окна героя и для автотеста.
 func _hero_power_block_reason(player_idx: int) -> String:
 	var p: PlayerState = players[player_idx]
 	if p.hero_uses <= 0:
@@ -1921,7 +1949,7 @@ func _monster_window(victim_idx: int, monster_id: String) -> String:
 	opts.append({"label": "Пропустить", "value": "__pass__"})
 
 	var ans = await _ask_modal("Реакция: %s" % victim.display_name(),
-		"Чудище «%s» нападает (пропуск ходов: %d). Ответить?" % [m["name"], m["skip"]], opts, false, victim_idx)
+		"Чудище «%s» нападает (пропуск ходов: %d). Ответить?" % [m["name"], m["skip"]], opts, false, victim_idx, ArtAssets.monster_icon(monster_id))
 	if ans == "hero_shield":
 		_consume_artifact(victim_idx, "hero_shield")
 		return "negated"
@@ -1940,7 +1968,7 @@ func _turn_start_window(roller_idx: int) -> void:
 		for aid in responder.artifacts:
 			var a: Dictionary = GameData.ARTIFACTS[aid]
 			if a.get("react_on", "") == "opp_turn" and _artifact_block_reason(responder_idx, aid, true).is_empty():
-				opts.append({"label": "%s\n%s" % [a["name"], a["desc"]], "value": aid, "card": _artifact_card(a, a["name"])})
+				opts.append({"label": "%s\n%s" % [a["name"], a["desc"]], "value": aid, "card": _artifact_card(aid, a["name"])})
 		if opts.is_empty():
 			return
 		opts.append({"label": "Пропустить", "value": "__pass__"})
@@ -2037,23 +2065,18 @@ func _update_view_buttons() -> void:
 	for zone in view_buttons.keys():
 		view_buttons[zone].button_pressed = (zone == view_mode)
 
-# Меню обзора открывается кнопкой карты; в окне выбора клетки видно всегда (наверху), в текстовых окнах скрыто
+# Кнопки обзора видны только в окне выбора клетки; в обычной игре — «+»/«−», перетаскивание и Tab
 func _refresh_view_ui() -> void:
-	if is_modal_open:
-		_view_menu_open = false
-	var picking: bool = is_modal_open and modal_picks_cells
-	view_menu.visible = picking or _view_menu_open
+	view_menu.visible = is_modal_open and modal_picks_cells
 	_place_view_ui()
 
-# Кнопки обзора: в выборе клетки — под вырезом экрана, иначе — над строкой событий
+# Кнопки обзора стоят наверху, под вырезом экрана
 func _place_view_ui() -> void:
 	if view_menu == null or peek_back_button == null:
 		return
 	var screen: Vector2 = get_viewport_rect().size
 	var safe: Vector4 = UITheme.safe_insets(self)
-	var picking: bool = is_modal_open and modal_picks_cells
-	var y: float = safe.y + VIEW_GAP if picking else status_label.get_global_rect().position.y - VIEW_HEIGHT - VIEW_GAP
-	view_menu.position = Vector2(safe.x + 20.0, y)
+	view_menu.position = Vector2(safe.x + 20.0, safe.y + VIEW_GAP)
 	view_menu.size = Vector2(screen.x - safe.x - safe.z - 40.0, VIEW_HEIGHT)
 	peek_back_button.position = Vector2((screen.x - 600.0) / 2.0, safe.y + VIEW_HEIGHT + VIEW_GAP * 4.0)
 
@@ -2062,9 +2085,6 @@ func _on_view_button_pressed(zone: String) -> void:
 		return
 	_view_zone(zone)
 	_peek_modal()
-	if not is_modal_open:
-		_view_menu_open = false
-		_refresh_view_ui()
 
 func _cycle_view() -> void:
 	if is_modal_open and not modal_picks_cells:
@@ -2129,9 +2149,9 @@ func _build_hud() -> void:
 	
 	var cards_row := HBoxContainer.new()
 	cards_row.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	cards_row.offset_left = 20
-	cards_row.offset_top = 20
-	cards_row.offset_right = -112 # справа кнопки масштаба
+	cards_row.offset_left = 36
+	cards_row.offset_top = 22
+	cards_row.offset_right = -118 # справа кнопки масштаба
 	cards_row.add_theme_constant_override("separation", 10)
 	cards_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.get_board_overlay().add_child(cards_row)
@@ -2184,7 +2204,6 @@ func _build_hud() -> void:
 	peek_back_button.visible = false
 	peek_back_button.pressed.connect(_on_peek_back_pressed)
 	hud_layer.add_child(peek_back_button)
-	status_label.item_rect_changed.connect(_place_view_ui)
 	get_viewport().size_changed.connect(func(): _place_view_ui.call_deferred())
 	_refresh_view_ui()
 	
@@ -2217,12 +2236,20 @@ func _build_hud() -> void:
 		var panel := PanelContainer.new()
 		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		panel.add_theme_stylebox_override("panel", UITheme.card_style())
+		var column := VBoxContainer.new()
+		column.add_theme_constant_override("separation", 16)
+		panel.add_child(column)
+		var portrait: TextureRect = UITheme.make_art(null, 260.0, true)
+		portrait.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		column.add_child(portrait)
+		intro_portraits.append(portrait)
 		var lbl := Label.new()
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		lbl.add_theme_font_size_override("font_size", 27)
 		lbl.add_theme_color_override("font_color", UITheme.INK)
 		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		panel.add_child(lbl)
+		column.add_child(lbl)
 		row.add_child(panel)
 		intro_cards.append(lbl)
 	var hint := Label.new()
@@ -2302,6 +2329,8 @@ func _process(delta: float) -> void:
 		pause_button.disabled = is_busy or is_modal_open or is_auto_test or game_over or (players.size() == 2 and players[current_turn].is_ai)
 	if players.size() < 2 or player_cards.size() < 2:
 		return
+	_refresh_hero_slots()
+	_layout_tokens(delta)
 	for i in 2:
 		var p: PlayerState = players[i]
 		var txt: String = p.display_name()
@@ -2318,6 +2347,17 @@ func _process(delta: float) -> void:
 			_card_active[i] = st_key
 			player_card_panels[i].add_theme_stylebox_override("panel", _player_card_style(i, active))
 		player_card_panels[i].modulate = Color.WHITE if active else Color(1, 1, 1, 0.7)
+
+# Позиция фишки всегда «клетка + offset игрока». Пока на клетке она одна, картинка сдвигается
+# обратно в центр; когда фишки на одной клетке — стоят рядом и чуть уменьшаются.
+func _layout_tokens(delta: float) -> void:
+	var shared: bool = players[0].route[players[0].step].distance_to(players[1].route[players[1].step]) < 1.0
+	var weight: float = 1.0 if _fast_mode() else minf(delta * 12.0, 1.0)
+	for p in players:
+		var size: Vector2 = _token_scale * (TOKEN_PAIR_SCALE if shared else 1.0)
+		p.sprite.scale = p.sprite.scale.lerp(size, weight)
+		var shift: Vector2 = Vector2.ZERO if shared else -p.offset
+		p.sprite.offset = p.sprite.offset.lerp(shift / p.sprite.scale, weight)
 
 # Плашки статуса: зона и клетка, заряды силы, модификатор кубика, пропуски хода, щит
 func _rebuild_chips(i: int, p: PlayerState) -> void:
@@ -2352,6 +2392,7 @@ func _play_intro() -> void:
 		var art: String = "—"
 		if not p.artifacts.is_empty():
 			art = GameData.ARTIFACTS[p.artifacts[0]]["name"]
+		intro_portraits[i].texture = ArtAssets.hero_portrait(p.hero_id)
 		intro_cards[i].text = "%s\n\n%s\n«%s»\n%s\n\nСтартовый артефакт:\n%s" % [p.base_name, h["name"], h["ability"], h["desc"], art]
 		intro_cards[i].add_theme_color_override("font_color", _token_color(p))
 	intro_overlay.visible = true
@@ -2427,7 +2468,7 @@ func _restore_state(d: Dictionary) -> void:
 		var base: String = str(pd.get("base_name", "Синий Л"))
 		var sprite: Sprite2D = _sprite_for_color(base)
 		var left: bool = str(pd["side"]) == "left"
-		var p := PlayerState.new(base, str(pd["side"]), sprite, left_route if left else right_route, Vector2(-14, 0) if left else Vector2(14, 0))
+		var p := PlayerState.new(base, str(pd["side"]), sprite, left_route if left else right_route, Vector2(-TOKEN_SPREAD, 0) if left else Vector2(TOKEN_SPREAD, 0))
 		p.hero_id = str(pd["hero_id"])
 		p.hero_uses = int(pd.get("hero_charges", 0))
 		for aid in pd["artifacts"]:
@@ -3000,52 +3041,60 @@ func _show_player_info(player_idx: int) -> void:
 	_close_player_info()
 	_close_cell_popover()
 	var info: Dictionary = _player_info(player_idx)
-	var back := Control.new()
-	back.set_anchors_preset(Control.PRESET_FULL_RECT)
-	back.mouse_filter = Control.MOUSE_FILTER_STOP
+	var back := UITheme.make_overlay()
 	back.gui_input.connect(func(ev: InputEvent):
 		if ev is InputEventMouseButton and ev.pressed:
 			_close_player_info())
 	hud_layer.add_child(back)
 	_info_popup = back
-	var panel := UITheme.center_panel(back, Vector2(960, 1400), true, Vector4(30, 80, 30, 80))
-	panel.add_theme_stylebox_override("panel", UITheme.card_style())
-	var outer := VBoxContainer.new()
-	outer.add_theme_constant_override("separation", 12)
-	panel.add_child(outer)
+	var outer: VBoxContainer = UITheme.make_window(back, Vector2(960, 1400), true)
+	outer.add_child(UITheme.make_title(info["name"]))
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	outer.add_child(scroll)
 	var vb := VBoxContainer.new()
 	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vb.add_theme_constant_override("separation", 10)
+	vb.add_theme_constant_override("separation", 14)
 	scroll.add_child(vb)
 
-	vb.add_child(UITheme.make_label(info["name"], 38, UITheme.INK))
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 20)
+	vb.add_child(head)
+	var portrait: Texture2D = ArtAssets.hero_portrait(players[player_idx].hero_id)
+	if portrait != null:
+		head.add_child(UITheme.make_art(portrait, 220.0, true))
 	var tags := HFlowContainer.new()
-	tags.add_theme_constant_override("h_separation", 8)
-	tags.add_child(UITheme.make_chip("Фишка", info["color"]))
-	tags.add_child(UITheme.make_chip("Ветка: %s" % info["side"], UITheme.GOLD_DARK))
-	tags.add_child(UITheme.make_chip("%s · кл. %d / 90" % [info["zone"], info["step"]], Color("#3C6EA5")))
+	tags.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tags.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	tags.add_theme_constant_override("h_separation", 10)
+	tags.add_theme_constant_override("v_separation", 10)
+	tags.add_child(UITheme.make_chip("Фишка", info["color"], 24))
+	tags.add_child(UITheme.make_chip("Ветка: %s" % info["side"], UITheme.GOLD_DARK, 24))
+	tags.add_child(UITheme.make_chip("%s · кл. %d / 90" % [info["zone"], info["step"]], Color("#3C6EA5"), 24))
 	if info["is_ai"]:
-		tags.add_child(UITheme.make_chip("ИИ", UITheme.TAGS["passive"][1]))
-	vb.add_child(tags)
+		tags.add_child(UITheme.make_chip("ИИ", UITheme.TAGS["passive"][1], 24))
 	if info["distance"] >= 0:
-		vb.add_child(UITheme.make_label("Дистанция между героями на общем треке: %d" % info["distance"], 25, UITheme.INK))
-	vb.add_child(UITheme.make_label(info["hero_name"], 30, UITheme.INK))
-	vb.add_child(UITheme.make_label("«%s» — осталось применений: %d" % [info["ability"], info["hero_uses"]], 25, UITheme.GOLD_DARK))
-	vb.add_child(UITheme.make_label(info["hero_desc"], 25, UITheme.INK))
+		tags.add_child(UITheme.make_chip("Дистанция на общем треке: %d" % info["distance"], UITheme.NAVY_LIGHT, 24))
+	head.add_child(tags)
+	vb.add_child(UITheme.make_card({"title": info["hero_name"],
+		"subtitle": "«%s» — осталось применений: %d" % [info["ability"], info["hero_uses"]], "desc": info["hero_desc"]}, false, false))
 	if not info["statuses"].is_empty() or not info["traps"].is_empty():
-		vb.add_child(UITheme.make_label("Активные эффекты", 30, UITheme.INK))
+		vb.add_child(UITheme.make_label("Активные эффекты", 30, UITheme.GOLD_LIGHT))
 		for line in info["statuses"] + info["traps"]:
-			vb.add_child(UITheme.make_label("• " + line, 25, UITheme.INK))
-	vb.add_child(UITheme.make_label("Артефакты на руках: %d" % info["artifacts"].size(), 30, UITheme.INK))
+			vb.add_child(UITheme.make_label("• " + line, 25, UITheme.PARCHMENT))
+	vb.add_child(UITheme.make_label("Артефакты на руках: %d" % info["artifacts"].size(), 30, UITheme.GOLD_LIGHT))
 	if info["artifacts"].is_empty():
-		vb.add_child(UITheme.make_label("Нет артефактов", 25, UITheme.INK))
+		vb.add_child(UITheme.make_label("Нет артефактов", 25, UITheme.PARCHMENT))
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", 16)
+	grid.add_theme_constant_override("v_separation", 16)
+	vb.add_child(grid)
 	for a in info["artifacts"]:
-		vb.add_child(UITheme.make_card({"title": a["title"], "tags": a["tags"], "desc": a["desc"]}, false, false))
-	for child in vb.get_children():
+		grid.add_child(UITheme.make_card({"title": a["title"], "tags": a["tags"], "desc": a["desc"], "icon": ArtAssets.artifact_icon(a["id"])}, false, false))
+	for child in vb.find_children("*", "Control", true, false):
 		child.mouse_filter = Control.MOUSE_FILTER_PASS # прокрутка пальцем по тексту и карточкам
 	var close := UITheme.make_button("Закрыть", "stone", 30)
 	close.pressed.connect(_close_player_info)
@@ -3110,9 +3159,6 @@ func _on_status_input(event: InputEvent) -> void:
 
 func _toggle_event_feed() -> void:
 	_events_open = not _events_open
-	if _events_open and _view_menu_open:
-		_view_menu_open = false
-		_refresh_view_ui()
 	_refresh_event_feed()
 	if _event_tween != null and _event_tween.is_valid():
 		_event_tween.kill()

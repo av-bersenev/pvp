@@ -4,6 +4,90 @@
 
 ---
 
+## 2026-12-08 — Три чудища в логовах, энциклопедии и окне атаки
+
+- **ID задачи:** `2026-12-08-04`
+- **Статус git:** не закоммичено (вместе с `2026-12-08-02` и `-03`)
+- **Notion:** не трогали
+- **Изменённые файлы:**
+  - `assets/art/monsters/` — три PNG 512×512 RGBA без изменений (≈ 0,74 МБ)
+  - `scripts/art_assets.gd` — `monster_icon()`
+  - `scenes/game_board.tscn` — слой `DungeonMonsters`
+  - `scripts/game_board.gd` — картинка в шапке окна атаки (`header_art` у `_ask_modal`)
+  - `scripts/ui_theme.gd`, `scripts/encyclopedia.gd` — картинки с подложкой в карточках
+  - `tests/scenarios.gd`, `docs/UI.md`, `CLAUDE.md`
+- **Проверки:**
+  - `--import` — без ошибок
+  - `tests/scenarios.gd` — `362 / 362`, `SCRIPT ERROR: 0`
+  - `tests/autorun.gd --games=25` — `25 / 25`, нарушений `0`, `SCRIPT ERROR: 0`
+  - `tests/autorun.gd --games=10 --ai` — `10 / 10`, нарушений `0`, `SCRIPT ERROR: 0`
+- **Скриншоты (19.5:9), в `assets/incoming/`:** `preview_monsters_dungeon.png`, `preview_monsters_encyclopedia.png`, `preview_monsters_attack.png`
+- **Решения сверх ТЗ:**
+  - Нижний срез Короля Бездны опущен к ближней кромке ямы, чтобы он «вылезал» из неё.
+- **На проверку вручную:**
+  - Окно атаки без прокрутки занимает всю высоту, под кнопками пусто (так было и до картинки).
+
+---
+
+## 2026-12-08 — Портреты героев, фишки и тёмно-синее окно соперника
+
+- **ID задачи:** `2026-12-08-03`
+- **Статус git:** не закоммичено (вместе с `2026-12-08-02`)
+- **Notion:** не трогали
+- **Изменённые файлы:**
+  - `assets/art/heroes/`, `assets/art/tokens/` — портреты и фишки
+  - `scenes/game_board.tscn` — новые фишки вместо `icon.svg`, масштаб `0.15`
+  - `scenes/ui/GameHUD.tscn` — mipmaps-фильтр медальона
+  - `scripts/game_board.gd` — раскладка фишек, портреты на VS-экране, окно просмотра соперника
+  - `scripts/ui_theme.gd`, `scripts/encyclopedia.gd` — крупнее портреты героев
+  - `tests/scenarios.gd`, `docs/UI.md`, `CLAUDE.md`
+- **Вес:** `heroes/` ≈ 3,1 МБ (выше ориентира 2–2,5 МБ из ТЗ), `tokens/` ≈ 0,2 МБ
+- **Проверки:**
+  - `--import` — без ошибок
+  - `tests/scenarios.gd` — `357 / 357`, `SCRIPT ERROR: 0`
+  - `tests/autorun.gd --games=25` — `25 / 25`, нарушений `0`, `SCRIPT ERROR: 0`
+  - `tests/autorun.gd --games=10 --ai` — `10 / 10`, нарушений `0`, `SCRIPT ERROR: 0`
+- **Скриншоты (19.5:9), в `assets/incoming/`:** `preview_wave1_hud.png`, `preview_wave1_draft.png`, `preview_wave1_player_info.png`, `preview_wave1_encyclopedia_heroes.png`; дополнительно `preview_wave1_hud_pair.png`, `preview_wave1_hud_apart.png`, `preview_wave1_vs.png`
+- **Решения сверх ТЗ:**
+  - Одиночная фишка стоит по центру клетки; разводятся (и чуть уменьшаются) только две на одной клетке.
+- **На проверку вручную:**
+  - Две фишки на тесном участке (например, клетка `45`) слегка заезжают на соседние кружки.
+  - Размер фишек на телефоне при обзоре «Весь стол».
+
+---
+
+## 2026-12-08 — Кнопки героев и окно героя, графика Волны 2 и 17 артефактов
+
+- **ID задачи:** `2026-12-08-02`
+- **Статус git:** не закоммичено
+- **Notion:** не трогали
+- **Изменённые файлы:**
+  - `assets/art/ui/`, `assets/art/artifacts/` — новая графика и `.import`
+  - `scripts/art_assets.gd` — новый загрузчик арта с кэшем
+  - `project.godot` — иконка приложения
+  - `scenes/ui/GameHUD.tscn`, `scripts/ui/GameHUD.gd` — кнопки героев, иконки, рамка
+  - `scripts/game_board.gd` — окно героя, привязка к веткам, убрано ручное меню обзора
+  - `scripts/ui_theme.gd`, `scripts/encyclopedia.gd` — картинки в карточках
+  - `tests/scenarios.gd` — арт, окно героя, вёрстка
+  - `docs/UI.md`, `CLAUDE.md`
+- **Вес ассетов:** `ui/` ≈ 1,8 МБ (из них `app_icon.png` 1,4 МБ без изменений, рамка 166 КБ); `artifacts/` ≈ 3,9 МБ (384×384 RGB — выше ориентира 2–3 МБ из ТЗ)
+- **Проверки:**
+  - `--import` — без ошибок
+  - `tests/scenarios.gd` — `350 / 350`, код `0`, `SCRIPT ERROR: 0`
+  - `tests/autorun.gd --games=25` — `25 / 25`, нарушений `0`, `SCRIPT ERROR: 0`
+  - `tests/autorun.gd --games=10 --ai` — `10 / 10`, нарушений `0`, `SCRIPT ERROR: 0`
+- **Скриншоты (19.5:9):** `assets/incoming/preview_hud_new.png`, `preview_hero_panel.png`, `preview_player_info.png`, `preview_encyclopedia.png`
+- **Отступления и решения:**
+  - Окно героя вызывает `_ask_modal` с `use_grid = false`, а не `true`: в коде `true` означает выбор клетки и показал бы поверх окна кнопки обзора. Две колонки, таймер и хуки работают.
+  - Карточка способности — во всю ширину над сеткой артефактов.
+  - Окна реакций с текстовыми кнопками (щит, жезл, аркан, перебросы) оставлены как были; картинки — там, где уже были карточки.
+  - Бейдж зарядов с верхнего медальона убран (заряды видны в карточках игроков и окне героя).
+- **На проверку вручную:**
+  - Рамка поля на экране тонкая и спокойная — достаточно ли заметна.
+  - Касания кнопок героев на телефоне.
+
+---
+
 ## 2026-12-07 — Стиль HUD для всех окон, Safe Area и адаптивная вёрстка
 
 - **ID задачи:** `2026-12-07-02`

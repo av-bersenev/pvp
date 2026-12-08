@@ -5,7 +5,11 @@
 [ext_resource type="Texture2D" uid="uid://c33tniu6qmljq" path="res://assets/PvP_Dungeon_Map_4074x2576.png" id="5_dmap"]
 [ext_resource type="Texture2D" uid="uid://caq8m00l3xoi4" path="res://assets/PvP_Mountain_Cells_Upright.png" id="6_mcells"]
 [ext_resource type="Texture2D" uid="uid://dnxnsqgoeq6kf" path="res://assets/PvP_Mountain_Refined.png" id="7_mmap"]
-[ext_resource type="Texture2D" uid="uid://cxemxcxdlp63j" path="res://icon.svg" id="3_cmh4g"]
+[ext_resource type="Texture2D" path="res://assets/art/tokens/token_red.png" id="token_red"]
+[ext_resource type="Texture2D" path="res://assets/art/tokens/token_blue.png" id="token_blue"]
+[ext_resource type="Texture2D" path="res://assets/art/monsters/monster_spider.png" id="m_spider"]
+[ext_resource type="Texture2D" path="res://assets/art/monsters/monster_ashborn.png" id="m_ash"]
+[ext_resource type="Texture2D" path="res://assets/art/monsters/monster_abyss_king.png" id="m_king"]
 
 [node name="Node2D" type="Node2D" unique_id=754439379]
 script = ExtResource("1_0jtfi")
@@ -23,6 +27,26 @@ position = Vector2(0, 920.94)
 scale = Vector2(0.265096, 0.265096)
 texture = ExtResource("5_dmap")
 metadata/_edit_lock_ = true
+
+[node name="DungeonMonsters" type="Node2D" parent="."]
+
+[node name="Spider" type="Sprite2D" parent="DungeonMonsters"]
+texture_filter = 4
+position = Vector2(762, 1000)
+scale = Vector2(0.42, 0.42)
+texture = ExtResource("m_spider")
+
+[node name="AshBorn" type="Sprite2D" parent="DungeonMonsters"]
+texture_filter = 4
+position = Vector2(312, 1196)
+scale = Vector2(0.33, 0.33)
+texture = ExtResource("m_ash")
+
+[node name="AbyssKing" type="Sprite2D" parent="DungeonMonsters"]
+texture_filter = 4
+position = Vector2(533, 1474)
+scale = Vector2(0.75, 0.75)
+texture = ExtResource("m_king")
 
 [node name="MountainCellsLayer" type="Sprite2D" parent="."]
 centered = false
@@ -425,16 +449,16 @@ position = Vector2(938.3, 1479.9)
 position = Vector2(539, 854)
 
 [node name="Player1" type="Sprite2D" parent="Players" unique_id=341625728]
-self_modulate = Color(1, 0, 0, 1)
 position = Vector2(-35, 11.999998)
-scale = Vector2(0.25, 0.25)
-texture = ExtResource("3_cmh4g")
+texture_filter = 4
+scale = Vector2(0.15, 0.15)
+texture = ExtResource("token_red")
 
 [node name="Player2" type="Sprite2D" parent="Players" unique_id=1891738487]
-modulate = Color(0, 0, 1, 1)
 position = Vector2(33.999996, 11.999998)
-scale = Vector2(0.25, 0.25)
-texture = ExtResource("3_cmh4g")
+texture_filter = 4
+scale = Vector2(0.15, 0.15)
+texture = ExtResource("token_blue")
 
 [node name="UI" type="CanvasLayer" parent="." unique_id=1338196594]
 

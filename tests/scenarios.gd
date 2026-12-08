@@ -105,6 +105,8 @@ func _run() -> void:
 	_t_event_feed()
 	await _t_post_move()
 	await _t_turn_timer()
+	_t_art_assets()
+	await _t_hero_panel()
 	await _t_responsive_ui()
 
 	print(">>> СЦЕНАРИИ: пройдено %d, провалено %d" % [passed, failed])
@@ -1206,18 +1208,18 @@ func _timed_out_events() -> int:
 	return board.recent_events.filter(func(e): return e["text"].begins_with("Время реакции вышло:")).size()
 
 func _t_timer_own_windows() -> void:
-	# «Силы героев» и выбор клетки скелета до броска
+	# окно героя и выбор клетки скелета до броска
 	board._assign_hero(p0, "skairon")
 	for on_map in [false, true]:
 		_setup(10, 80)
 		board._prepare_turn_ui()
-		board._on_heroes_button_pressed()
+		board._on_player_panel_pressed(0)
 		if on_map:
-			board._modal_selected.emit(0)
+			board._modal_selected.emit("__hero__")
 		var before: float = board._turn_time_left
 		_tick(2.0)
 		_check(board.is_modal_open and (board._board_hint != null) == on_map and before - board._turn_time_left > 1.9,
-			"таймер идёт: %s" % ("выбор цели на карте" if on_map else "окно «Силы героев»"))
+			"таймер идёт: %s" % ("выбор цели на карте" if on_map else "окно героя"))
 		_rolls([1])
 		_tick(60.0)
 		await _wait_idle(1)
@@ -1230,7 +1232,7 @@ func _t_timer_own_windows() -> void:
 	_give(0, "sword_of_honor")
 	_rolls([1])
 	await board._execute_turn()
-	board._on_artifacts_button_pressed()
+	board._on_player_panel_pressed(0)
 	board._modal_selected.emit("sword_of_honor")
 	_check(board._board_hint != null, "выбор цели после движения открыт")
 	_tick(60.0)
@@ -1304,7 +1306,7 @@ func _t_timer_reactions(session: Node) -> void:
 func _t_timer_indicator(session: Node) -> void:
 	_setup(10, 80)
 	board._prepare_turn_ui()
-	board._on_heroes_button_pressed()
+	board._on_player_panel_pressed(0)
 	_check(board._modal_timer_box.visible and board._modal_timer_label.text.begins_with("Осталось на ход:"), "в своём окне виден остаток хода")
 	board._modal_selected.emit("__cancel__")
 
@@ -1323,7 +1325,7 @@ func _t_timer_indicator(session: Node) -> void:
 	board._modal_selected.emit("resume")
 
 	session.turn_time_limit = 0
-	board._on_heroes_button_pressed()
+	board._on_player_panel_pressed(0)
 	_check(board.is_modal_open and not board._modal_timer_box.visible, "при выключенном лимите индикатора нет")
 	board._modal_selected.emit("__cancel__")
 	session.turn_time_limit = 30
@@ -1364,10 +1366,10 @@ func _t_turn_timer() -> void:
 	board._modal_who = -1
 	Engine.time_scale = TEST_TIME_SCALE
 
-	# таймаут с открытым мешком: окно закрывается, автобросок без артефактов и POST_MOVE
+	# таймаут с открытым окном героя: окно закрывается, автобросок без артефактов и POST_MOVE
 	_give(0, "sword_of_honor")
 	_give(0, "double_dragon")
-	board._on_artifacts_button_pressed()
+	board._on_player_panel_pressed(0)
 	_rolls([3])
 	board._turn_time_left = 0.001
 	board._process(1.0)
@@ -1392,6 +1394,115 @@ func _t_turn_timer() -> void:
 
 	board.force_timer_in_tests = false
 	session.turn_time_limit = 45
+	_human(false)
+	_setup(0, 0)
+
+# ---------------------------------------------------------------- этап 5.3: арт и окно героя
+
+func _t_art_assets() -> void:
+	print("== Иллюстрации")
+	var missing: Array = []
+	for aid in GameData.ARTIFACTS.keys():
+		if ArtAssets.artifact_icon(aid) == null:
+			missing.append(aid)
+	_check(GameData.ARTIFACTS.size() - missing.size() == 17 and missing == ["void_lasso"], "17 иконок артефактов, без картинки только void_lasso (%s)" % str(missing))
+	_check(ArtAssets.artifact_icon("spellbook") == ArtAssets.artifact_icon("spellbook"), "иконки кэшируются")
+	_check(GameData.HEROES.keys().all(func(hid): return ArtAssets.hero_portrait(hid) != null), "загружены портреты всех 6 героев")
+	var tokens: Array = [[board.player1_sprite, "token_red.png"], [board.player2_sprite, "token_blue.png"]]
+	_check(tokens.all(func(t): return t[0].texture.resource_path.ends_with(t[1]) and t[0].modulate == Color.WHITE and t[0].self_modulate == Color.WHITE),
+		"фишки: красная и синяя текстуры без подкраски")
+	_check(board._sprite_for_color("Красный Л") == board.player1_sprite and board._sprite_for_color("Синий П") == board.player2_sprite, "цвет игрока совпадает с фишкой")
+	_setup(10, 80)
+	board._layout_tokens(1.0)
+	var centred: bool = (p0.sprite.global_position + p0.sprite.offset * p0.sprite.scale).distance_to(p0.route[10]) < 0.5
+	_setup(40, 40)
+	board._layout_tokens(1.0)
+	var a: Vector2 = p0.sprite.global_position + p0.sprite.offset * p0.sprite.scale
+	var b: Vector2 = p1.sprite.global_position + p1.sprite.offset * p1.sprite.scale
+	_check(centred and absf(a.x - b.x) >= 224.0 * p0.sprite.scale.x, "фишка одна — по центру клетки, вдвоём — рядом без нахлёста")
+	_setup(0, 0)
+	_check(GameData.MONSTERS.keys().all(func(mid): return ArtAssets.monster_icon(mid) != null), "загружены картинки всех чудищ")
+	var lairs: Node = board.board_viewport.get_node_or_null("DungeonMonsters")
+	_check(lairs != null and ["Spider", "AshBorn", "AbyssKing"].all(func(n): return lairs.get_node_or_null(n) is Sprite2D and lairs.get_node(n).texture != null)
+		and lairs.get_child_count() == 3, "на поле три чудища с текстурами")
+	_check(lairs != null and lairs.get_index() > board.board_viewport.get_node("DungeonMap").get_index()
+		and lairs.get_index() < board.board_viewport.get_node("DungeonCellsLayer").get_index(), "чудища между фоном Подземелья и кружками клеток")
+	_human(true)
+	_setup(10, 80)
+	_give(0, "hero_shield")
+	board._monster_window(0, "spider")
+	_check(board.is_modal_open and board.modal_art.visible and board.modal_art.texture == ArtAssets.monster_icon("spider"), "в окне атаки картинка чудища")
+	board._modal_selected.emit("__pass__")
+	board._on_player_panel_pressed(0)
+	_check(board.is_modal_open and not board.modal_art.visible, "в следующем окне картинки нет")
+	board._modal_selected.emit("__cancel__")
+	_human(false)
+	_setup(0, 0)
+	_check(ArtAssets.hero_portrait("no_such_hero") == null, "нет портрета — null")
+	var plain: PanelContainer = UITheme.make_card({"title": "а", "icon": ArtAssets.artifact_icon("void_lasso")}, false, false)
+	var rich: PanelContainer = UITheme.make_card({"title": "а", "icon": ArtAssets.artifact_icon("spellbook")}, false, false)
+	_check(plain.find_child("Art", true, false) == null and rich.find_child("Art", true, false) != null, "карточка с картинкой и без пустой рамки")
+	plain.free()
+	rich.free()
+
+func _panel_values() -> Array:
+	return board.last_modal_options.map(func(o): return o["value"])
+
+func _t_hero_panel() -> void:
+	print("== Окно героя и кнопки героев")
+	_human(true)
+	board._assign_hero(p0, "skairon")
+
+	# сила героя из окна
+	_setup(40, 50)
+	_give(0, "pathfinder_boots")
+	_give(1, "spellbook")
+	board._prepare_turn_ui()
+	board.hud.left_hero_pressed.emit()
+	_check(board.is_modal_open and _panel_values() == ["__hero__", "pathfinder_boots", "__cancel__"] and not board.view_menu.visible,
+		"своя кнопка: способность, артефакты и «Закрыть» в одном окне")
+	_check(board.last_modal_options[1]["card"]["icon"] != null, "в карточке артефакта есть иллюстрация")
+	_choices([45, 55])
+	board._modal_selected.emit("__hero__")
+	await _wait_idle(0)
+	_check(p0.hero_uses == 0 and board.traps.size() == 2, "способность применена из окна героя")
+
+	# артефакт из того же окна
+	board.hud.hero_pressed.emit()
+	_check(board.is_modal_open and board.last_modal_options[0]["disabled"], "медальон открывает то же окно; израсходованная сила недоступна")
+	board._modal_selected.emit("pathfinder_boots")
+	await _wait_idle(0)
+	_check(not ("pathfinder_boots" in p0.artifacts) and p0.dice_modifier != 0, "артефакт разыгран из окна героя")
+
+	# соперник: только просмотр
+	board.hud.right_hero_pressed.emit()
+	_check(not board.is_modal_open and board._info_popup != null and "spellbook" in p1.artifacts and p1.hero_uses == 1,
+		"кнопка соперника открывает просмотр без действий")
+	board._close_player_info()
+	p0.is_ai = true
+	board.hud.left_hero_pressed.emit()
+	_check(not board.is_modal_open and board._info_popup != null, "в ход ИИ — только просмотр")
+	board._close_player_info()
+	p0.is_ai = false
+
+	# привязка к ветке, а не к номеру игрока
+	p0.side = "right"
+	p1.side = "left"
+	_check(board._player_on_side("left") == 1 and board._player_on_side("right") == 0, "кнопки привязаны к ветке")
+	board._refresh_hero_slots()
+	_check(board.hud._slots[true]["badge"].text == "1" and board.hud._slots[true]["badge"].visible and not board.hud._slots[false]["badge"].visible,
+		"бейдж артефактов следует за веткой, при нуле скрыт")
+	board.hud.right_hero_pressed.emit()
+	_check(board.is_modal_open and board._modal_who == 0, "правая кнопка — игрок правой ветки")
+	board._modal_selected.emit("__cancel__")
+	board.hud.left_hero_pressed.emit()
+	_check(not board.is_modal_open and board._info_popup != null, "левая кнопка — игрок левой ветки")
+	board._close_player_info()
+	p0.side = "left"
+	p1.side = "right"
+
+	board._clear_traps()
+	board._assign_hero(p0, "false_richard")
 	_human(false)
 	_setup(0, 0)
 
@@ -1467,14 +1578,29 @@ func _t_responsive_ui() -> void:
 		board.modal_overlay.visible = false
 		board.victory_overlay.visible = false
 
-		board._toggle_event_feed()
-		board._on_map_pressed()
+		_check(not board.view_menu.visible, "%d: в обычной игре кнопок обзора нет" % h)
+		var left: Rect2 = board.hud.get_node("%LeftHeroButton").get_global_rect()
+		var right: Rect2 = board.hud.get_node("%RightHeroButton").get_global_rect()
+		var roll: Rect2 = board.roll_button.get_global_rect()
+		_check(_inside_safe(left, screen) and _inside_safe(right, screen) and left.end.x <= roll.position.x and roll.end.x <= right.position.x,
+			"%d: кнопки героев по бокам от «Бросить», в безопасной зоне" % h)
+		var map: Rect2 = board.hud.get_map_container().get_global_rect()
+		_check(map.size.x > 900 and map.size.y > 800 and _inside_safe(map, screen), "%d: поле внутри рамки (%s)" % [h, str(map)])
+
+		_human(true)
+		_give(0, "sword_of_honor")
+		_give(0, "spellbook")
+		_give(0, "void_lasso")
+		board._on_player_panel_pressed(0)
 		await _frames()
-		var view: Rect2 = board.view_menu.get_global_rect()
-		_check(board.view_menu.visible and not board._events_open and not view.intersects(board.status_label.get_global_rect()) \
-			and not view.intersects(board.roll_button.get_global_rect()) and _inside_safe(view, screen),
-			"%d: меню обзора не закрывает строку событий и нижние кнопки (%s)" % [h, str(view)])
-		board._on_map_pressed()
+		var win: Rect2 = _window_of(board.modal_overlay).get_global_rect()
+		var cards: Array = board.modal_card_grid.get_children()
+		_check(board.is_modal_open and _inside_safe(win, screen) and not board.view_menu.visible
+			and cards.all(func(c): return c.get_global_rect().end.x <= win.end.x and c.size.x > 380), "%d: окно героя в безопасной зоне, две колонки" % h)
+		board._modal_selected.emit("__cancel__")
+		p0.artifacts.clear()
+		p0.artifact_charges.clear()
+		_human(false)
 		board.is_modal_open = true
 		board.modal_picks_cells = true
 		board._refresh_view_ui()
@@ -1487,6 +1613,7 @@ func _t_responsive_ui() -> void:
 		board._show_player_info(1)
 		await _frames()
 		_check(board._info_popup != null and _inside_safe(_window_of(board._info_popup).get_global_rect(), screen), "%d: сведения об игроке в безопасной зоне" % h)
+		_check(board._info_popup.find_child("Art", true, false) != null, "%d: в сведениях есть портрет" % h)
 		board._close_player_info()
 
 	UITheme.safe_area_override = Vector4(-1, -1, -1, -1)

@@ -28,6 +28,9 @@ static var safe_area_override: Vector4 = Vector4(-1, -1, -1, -1)
 static var _font: SystemFont
 static var _bold: SystemFont
 static var _theme: Theme
+static var _art_materials: Dictionary = {} # радиус скругления -> ShaderMaterial
+
+const CARD_ICON_SIZE := 112.0
 
 static func font() -> Font:
 	if _font == null:
@@ -235,7 +238,8 @@ static func artifact_tags(use: Array) -> Array:
 	return tags
 
 # Карточка выбора: пергамент + прозрачная кнопка поверх (hover/pressed/disabled).
-# card = {title, subtitle, tags: Array[String], desc, note}
+# card = {title, subtitle, tags: Array[String], desc, hint, note, icon: Texture2D, icon_round: bool, icon_size: float, icon_bg: Color}
+# icon может отсутствовать или быть null — тогда карточка без картинки
 # interactive = false — информационная карточка без кнопки (энциклопедия, памятка)
 static func make_card(card: Dictionary, disabled: bool, interactive: bool = true) -> PanelContainer:
 	var root := PanelContainer.new()
@@ -246,10 +250,24 @@ static func make_card(card: Dictionary, disabled: bool, interactive: bool = true
 	v.add_theme_constant_override("separation", 8)
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(v)
-	v.add_child(make_label(card.get("title", ""), 30, INK))
+	# С иллюстрацией шапка идёт в ряд: картинка слева, название и метки справа; описание — на всю ширину
+	var head: VBoxContainer = v
+	var icon: Texture2D = card.get("icon")
+	if icon != null:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.add_child(row)
+		row.add_child(make_art(icon, card.get("icon_size", CARD_ICON_SIZE), card.get("icon_round", false), card.get("icon_bg", Color.TRANSPARENT)))
+		head = VBoxContainer.new()
+		head.add_theme_constant_override("separation", 6)
+		head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(head)
+	head.add_child(make_label(card.get("title", ""), 30, INK))
 	var sub: String = card.get("subtitle", "")
 	if not sub.is_empty():
-		v.add_child(make_label(sub, 22, GOLD_DARK))
+		head.add_child(make_label(sub, 22, GOLD_DARK))
 	var tags: Array = card.get("tags", [])
 	if not tags.is_empty():
 		var flow := HFlowContainer.new()
@@ -259,7 +277,7 @@ static func make_card(card: Dictionary, disabled: bool, interactive: bool = true
 		for t in tags:
 			var info: Array = TAGS[t]
 			flow.add_child(make_chip(info[0], info[1]))
-		v.add_child(flow)
+		head.add_child(flow)
 	var desc: String = card.get("desc", "")
 	if not desc.is_empty():
 		v.add_child(make_label(desc, 23, INK))
@@ -281,6 +299,52 @@ static func make_card(card: Dictionary, disabled: bool, interactive: bool = true
 	btn.add_theme_stylebox_override("disabled", box(Color(0.1, 0.1, 0.15, 0.35), Color.TRANSPARENT, 0, 12))
 	root.add_child(btn)
 	return root
+
+# Квадратная (или круглая) иллюстрация со скруглением и тонкой золотой рамкой
+# bg — подложка под картинкой с прозрачным фоном
+static func make_art(texture: Texture2D, side: float, round_shape: bool = false, bg: Color = Color.TRANSPARENT) -> TextureRect:
+	var art := TextureRect.new()
+	art.name = "Art"
+	art.texture = texture
+	art.custom_minimum_size = Vector2(side, side)
+	art.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	art.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	art.material = art_material(0.5 if round_shape else 0.1)
+	var frame := Panel.new()
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var style := box(Color.TRANSPARENT, GOLD_DARK, 3, int(side * (0.5 if round_shape else 0.1)))
+	style.draw_center = false
+	frame.add_theme_stylebox_override("panel", style)
+	art.add_child(frame)
+	frame.set_anchors_preset(Control.PRESET_FULL_RECT)
+	if bg.a > 0.0:
+		var back := Panel.new()
+		back.show_behind_parent = true
+		back.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		back.add_theme_stylebox_override("panel", box(bg, Color.TRANSPARENT, 0, int(side * (0.5 if round_shape else 0.1))))
+		art.add_child(back)
+		back.set_anchors_preset(Control.PRESET_FULL_RECT)
+	return art
+
+# Обрезка картинки по скруглённому квадрату; radius — доля стороны (0.5 — круг)
+static func art_material(radius: float) -> ShaderMaterial:
+	if not _art_materials.has(radius):
+		var shader := Shader.new()
+		shader.code = """shader_type canvas_item;
+uniform float radius = 0.1;
+void fragment() {
+	vec2 d = max(abs(UV - vec2(0.5)) - vec2(0.5 - radius), vec2(0.0));
+	COLOR.a *= 1.0 - smoothstep(radius - 0.008, radius, length(d));
+}
+"""
+		var material := ShaderMaterial.new()
+		material.shader = shader
+		material.set_shader_parameter("radius", radius)
+		_art_materials[radius] = material
+	return _art_materials[radius]
 
 # Затемнённый полноэкранный фон окна (перехватывает нажатия)
 static func make_overlay() -> ColorRect:

@@ -95,6 +95,9 @@ func _hero_cards() -> Array:
 		var h: Dictionary = GameData.HEROES[hid]
 		cards.append({
 			"title": h["name"],
+			"icon": ArtAssets.hero_portrait(hid),
+			"icon_round": true,
+			"icon_size": 144.0,
 			"subtitle": "«%s» · заряды: %d" % [h["ability"], h["uses"]],
 			"desc": "%s\n\n%s" % [h["desc"], HERO_CONDITIONS.get(hid, "")],
 		})
@@ -109,7 +112,7 @@ func _build_artifacts() -> void:
 			var title: String = a["name"]
 			if a.has("charges"):
 				title += " (заряды: %d)" % a["charges"]
-			cards.append({"title": title, "tags": UITheme.artifact_tags(a["use"]), "desc": a["desc"]})
+			cards.append({"title": title, "tags": UITheme.artifact_tags(a["use"]), "desc": a["desc"], "icon": ArtAssets.artifact_icon(aid)})
 		_content.add_child(_grid(cards))
 
 func _build_field() -> void:
@@ -119,6 +122,9 @@ func _build_field() -> void:
 		var m: Dictionary = GameData.MONSTERS[mid]
 		cards.append({
 			"title": m["name"],
+			"icon": ArtAssets.monster_icon(mid),
+			"icon_size": 144.0,
+			"icon_bg": UITheme.PARCHMENT_DARK,
 			"subtitle": "Клетки %d–%d" % [m["min"], m["max"]],
 			"desc": "Нападает при каждой остановке в логове: пропуск ходов — %d. Отразить можно Щитом героя, а Аркан пустоты отправляет атаку на соперника." % m["skip"],
 		})
