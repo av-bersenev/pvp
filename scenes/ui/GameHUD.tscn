@@ -5,8 +5,7 @@
 [ext_resource type="Script" path="res://scripts/ui/hud_button.gd" id="button"]
 [ext_resource type="Script" path="res://scripts/ui/hud_icon.gd" id="icon"]
 [ext_resource type="Script" path="res://scripts/ui/hud_decor.gd" id="decor"]
-[ext_resource type="Texture2D" path="res://assets/PvP_Mountain_Refined.png" id="mmap"]
-[ext_resource type="Texture2D" path="res://assets/PvP_Dungeon_Map_4074x2576.png" id="dmap"]
+[ext_resource type="Texture2D" uid="uid://egjayjdurha4" path="res://assets/PvP_Map.png" id="mmap"]
 [ext_resource type="Texture2D" path="res://assets/art/ui/icon_menu.png" id="icon_menu"]
 [ext_resource type="Texture2D" path="res://assets/art/ui/icon_settings.png" id="icon_settings"]
 [ext_resource type="Texture2D" path="res://assets/art/ui/icon_zoom_in.png" id="icon_zoom_in"]
@@ -369,19 +368,10 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 theme_override_constants/separation = 0
 
-[node name="Mountain" type="TextureRect" parent="Root/SafeArea/Layout/BoardMargin/BoardViewport/MapContainer/BoardSubViewport/BoardPreview"]
+[node name="Map" type="TextureRect" parent="Root/SafeArea/Layout/BoardMargin/BoardViewport/MapContainer/BoardSubViewport/BoardPreview"]
 layout_mode = 2
 size_flags_vertical = 3
-size_flags_stretch_ratio = 921.0
 texture = ExtResource("mmap")
-expand_mode = 1
-stretch_mode = 0
-
-[node name="Dungeon" type="TextureRect" parent="Root/SafeArea/Layout/BoardMargin/BoardViewport/MapContainer/BoardSubViewport/BoardPreview"]
-layout_mode = 2
-size_flags_vertical = 3
-size_flags_stretch_ratio = 683.0
-texture = ExtResource("dmap")
 expand_mode = 1
 stretch_mode = 0
 

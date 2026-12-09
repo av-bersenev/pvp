@@ -4,6 +4,54 @@
 
 ---
 
+## 2026-12-09 — Единая карта PvP_Map.png + PvP_Cells.png
+
+- **ID задачи:** `2026-12-09-02`
+- **Статус git:** не закоммичено (вместе с `2026-12-09-01`)
+- **Notion:** не трогали
+- **Изменённые файлы:**
+  - `tools/place_cells.gd` — новый инструмент: ищет 121 кружок на `PvP_Cells.png`, расставляет 91 маркер (`--check` только сверяет)
+  - `scenes/game_board.tscn` — `WorldMap` + `WorldCellsLayer` вместо четырёх слоёв, новые координаты маркеров, Король бездны сдвинут в яму (525, 1486)
+  - `scenes/ui/GameHUD.tscn` — `BoardPreview` с одной картинкой; `scripts/main_menu.gd` — фон `PvP_Map.png`
+  - `scripts/game_board.gd` — `WORLD_W`, `TOTAL_H`, `MOUNTAIN_H`, `DUNGEON_H`, `START_OVERHANG`, зоны камеры
+  - `tests/scenarios.gd` — `_t_world_map`, обновлены имена узлов
+  - `docs/BOARD.md`, `docs/UI.md`, `CLAUDE.md`
+  - `assets/PvP_Map.png(.import)`, `assets/PvP_Cells.png(.import)` — новые файлы, ещё не в git
+- **Проверки:**
+  - `--import` — без ошибок
+  - `place_cells.gd -- --check` — 121 кружок, привязаны без дублей, расхождений `0`, код `0`
+  - `tests/scenarios.gd` — `393 / 393`, `SCRIPT ERROR: 0`
+  - `tests/autorun.gd --games=25` — `25 / 25`, нарушений `0`, `SCRIPT ERROR: 0`
+  - `tests/autorun.gd --games=10 --ai` — `10 / 10`, нарушений `0`, `SCRIPT ERROR: 0`
+- **Скриншоты** (1080×2340, в `assets/incoming/`): `preview_new_map_all.png`, `preview_new_map_dungeon.png`, `preview_new_map_menu.png`
+- **Решения сверх ТЗ:** зона «Гора» в `_zone_rect` на `START_OVERHANG = 24` выше стыка, чтобы «СТАРТ» был виден целиком; Паук и Пепельный остались на прежних позициях (уже попадают в проёмы), сдвинут только Король бездны; старый `tools/place_cells.py` не удалён, но устарел (работает со старыми слоями).
+- **Для ручной проверки:** посадка трёх чудищ на логова; правые клетки `19–22` (столбик справа вверху) — привязаны к своим кружкам; старые файлы карт на месте.
+
+---
+
+## 2026-12-09 — Метка сборки, Отравленная стрела + тост пропуска, Двойной дракон и Книга в инвентарь, порядок клетки 30
+
+- **ID задачи:** `2026-12-09-01`
+- **Статус git:** не закоммичено
+- **Notion:** не трогали
+- **Изменённые файлы:**
+  - `scripts/build_info.gd`, `tools/stamp_build.sh` — штамп сборки; `scripts/game_session.gd` (`build_stamp()`), `scripts/main_menu.gd` — строка `build ...`
+  - `scripts/game_data.gd` — `double_dragon` и `spellbook` теперь `use: ["turn"]`
+  - `scripts/game_board.gd` — убран `_post_roll_artifacts`; флаги `double_next_roll` / `advantage_next_roll` (бросок, чипы, подсветка, сейв, Сфера, подсказки); многозарядное списание; `_show_skip_toast`; порядок эффектов в `_cell_info` клетки 30
+  - `scripts/bot_ai.gd`, `scripts/ui_theme.gd`, `scripts/rules_guide.gd` — убраны окно после броска и метка `after_roll`
+  - `tests/scenarios.gd` — обновлены тесты Амулета и Книги, новые `_t_poison_arrow`, `_t_cell_30`, `_t_build_stamp`
+  - `docs/RULES.md`, `ARTIFACTS.md`, `BOARD.md`, `UI.md`, `CLAUDE.md`
+- **Проверки:**
+  - `--import` — без ошибок
+  - `tests/scenarios.gd` — `388 / 388`, `SCRIPT ERROR: 0`
+  - `tests/autorun.gd --games=25` — `25 / 25`, нарушений `0`, `SCRIPT ERROR: 0`
+  - `tests/autorun.gd --games=10 --ai` — `10 / 10`, нарушений `0`, `SCRIPT ERROR: 0`
+  - `tools/stamp_build.sh` — выдал `build 2026.12.09-e90bc4`, `build_info.gd` корректен
+- **Решения сверх ТЗ:** хеш в штампе 6 знаков; тост пропуска — `AUTO_SKIP_PAUSE` увеличен до 1.05 с; сквозной тест клетки 30 отвечает на окно выбора сигналом `_modal_selected` (в режиме человека окно ждёт ввода).
+- **Для ручной проверки:** вид тоста пропуска на устройстве (в headless он не показывается); строка `build` в меню на 16:9 / 19.5:9 / 20:9 (`_t_responsive_ui` проходит); в `git status` есть чужие правки `docs/ART_AND_AUDIO.md` и `docs/ANIMATION_MAP.md` — не мои.
+
+---
+
 ## 2026-12-08 — Три чудища в логовах, энциклопедии и окне атаки
 
 - **ID задачи:** `2026-12-08-04`

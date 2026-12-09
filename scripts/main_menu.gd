@@ -2,7 +2,7 @@ extends Control
 # Главное меню (портрет, любая высота): режимы игры, энциклопедия, памятка, настройки.
 # Интерфейс собирается кодом на базе UITheme; сама партия запускается через GameSession.
 
-const BG_PATH: String = "res://assets/PvP_Mountain_Refined.png"
+const BG_PATH: String = "res://assets/PvP_Map.png"
 
 var _session: Node
 var _save: Dictionary = {}
@@ -80,6 +80,9 @@ func _build_content() -> void:
 	var ver := UITheme.make_label("Версия %s" % _version(), 24, UITheme.PARCHMENT_DARK, false)
 	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(ver)
+	var build := UITheme.make_label("build %s" % _build_stamp(), 18, Color(UITheme.PARCHMENT_DARK, 0.72), false)
+	build.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(build)
 
 func _spacer() -> Control:
 	var c := Control.new()
@@ -91,6 +94,11 @@ func _version() -> String:
 	if _session != null:
 		return _session.build_version()
 	return str(ProjectSettings.get_setting("application/config/version", "0.1.0"))
+
+func _build_stamp() -> String:
+	if _session != null and _session.has_method("build_stamp"):
+		return _session.build_stamp()
+	return BuildInfo.STAMP
 
 func _add_button(box: VBoxContainer, text: String, kind: String, cb: Callable, disabled: bool = false) -> Button:
 	var b := UITheme.make_button(text, kind, 36, 110.0)

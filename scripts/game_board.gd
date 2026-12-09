@@ -5,9 +5,11 @@ const AUTO_TEST_HERO_CHANCE: float = 0.2 # шанс применить силу 
 const MAX_CHAIN_DEPTH: int = 12
 
 # --- Камера и зоны поля ---
-const MOUNTAIN_H: float = 1158.0 * 1080.0 / 1358.0 # высота блока «Гора» в мире
-const DUNGEON_H: float = 2576.0 * 1080.0 / 4074.0 # высота блока «Подземелье»
 const WORLD_W: float = 1080.0
+const TOTAL_H: float = 2979.0 * WORLD_W / 2048.0 # 1570.96 — высота единой карты PvP_Map.png в мире
+const MOUNTAIN_H: float = 1692.0 * WORLD_W / 2048.0 # 892.27 — Y стыка Горы и Подземелья
+const DUNGEON_H: float = TOTAL_H - MOUNTAIN_H # 678.69
+const START_OVERHANG: float = 24.0 # «СТАРТ» слегка нависает над стыком: зона «Гора» захватывает его целиком
 const ZONE_ZOOM: float = 1.6 # крупность камеры на зоне
 const START_ZOOM: float = 2.6 # крупный план старта
 const INTRO_SECONDS: float = 1.5
@@ -20,7 +22,7 @@ signal _modal_selected(value: Variant)
 signal _intro_done
 
 enum TurnPhase { PRE_ROLL, POST_MOVE } # до броска / после движения (до «ЗАВЕРШИТЬ ХОД»)
-const AUTO_SKIP_PAUSE: float = 0.9
+const AUTO_SKIP_PAUSE: float = 1.05
 const RECENT_KEEP: int = 20 # записей ленты в памяти
 const RECENT_SHOWN: int = 5
 const RECENT_SAVED: int = 10
@@ -44,6 +46,8 @@ class PlayerState:
 	var shadow_active: bool = false
 	var shield_active: bool = false # «Щит героя» включён заранее и отразит ближайшую атаку
 	var fixed_roll: int = 0 # число «Мантии фортуны» вместо ближайшего броска хода
+	var double_next_roll: bool = false # «Двойной дракон»: ближайший основной бросок удваивается
+	var advantage_next_roll: bool = false # «Книга заклинаний»: ближайший основной бросок — лучший из двух кубиков
 	var artifact_charges: Dictionary = {} # заряды артефактов с ограничением (Книга заклинаний)
 	var is_ai: bool = false # игрок управляется ИИ (режим «Против ИИ»)
 
@@ -189,7 +193,7 @@ func _ready() -> void:
 	overlay_layer.layer = 10
 	add_child(overlay_layer)
 	_move_board_into_hud()
-	_camera_to(Vector2(WORLD_W / 2.0, (MOUNTAIN_H + DUNGEON_H) / 2.0), _fit_zoom(), 0.0)
+	_camera_to(Vector2(WORLD_W / 2.0, TOTAL_H / 2.0), _fit_zoom(), 0.0)
 	
 	roll_button.pressed.connect(_on_roll_button_pressed)
 	auto_test_button.pressed.connect(_on_auto_test_button_pressed)
@@ -311,7 +315,7 @@ func _build_dynamic_ui() -> void:
 	highlight_layer = BoardHighlights.new()
 	highlight_layer.name = "HighlightLayer"
 	add_child(highlight_layer)
-	move_child(highlight_layer, $DungeonCellsLayer.get_index() + 1) # над кружками клеток, под значками и фишками
+	move_child(highlight_layer, $WorldCellsLayer.get_index() + 1) # над кружками клеток, под значками и фишками
 	skeleton_markers_root = Node2D.new()
 	skeleton_markers_root.name = "SkeletonMarkers"
 	add_child(skeleton_markers_root)
@@ -458,9 +462,6 @@ func _ai_announce_choice(title: String, options: Array, value: Variant) -> void:
 	elif title.begins_with("Невидимые страницы"):
 		if typeof(value) == TYPE_BOOL and value:
 			text = "ИИ применяет силу: Невидимые страницы"
-	elif title.begins_with("Бросок"):
-		if value is String and GameData.ARTIFACTS.has(value):
-			text = "ИИ применяет: %s" % GameData.ARTIFACTS[value]["name"]
 	elif value is String and GameData.HEROES.has(value):
 		text = "ИИ выбирает героя: %s" % GameData.HEROES[value]["short_name"]
 	elif value is String and GameData.ARTIFACTS.has(value):
@@ -772,13 +773,43 @@ func _auto_skip_turn() -> void:
 	is_busy = true
 	_push_event("%s пропускает ход (осталось: %d)" % [p.display_name(), p.skip_turns - 1])
 	var turn_before: int = turn_count
-	if not _fast_mode():
-		await get_tree().create_timer(AUTO_SKIP_PAUSE).timeout
+	await _show_skip_toast(p)
 	_auto_skip_running = false
 	if turn_before != turn_count or idx != current_turn or p != players[idx]:
 		return # партию успели перезапустить
 	_skip_announced = true
 	await _execute_turn()
+
+# Заметный неблокирующий баннер «пропускает ход» по центру карты (~1 с); в быстром режиме без задержек
+func _show_skip_toast(p: PlayerState) -> void:
+	if _fast_mode() or hud == null:
+		return
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UITheme.window_style())
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var box := VBoxContainer.new()
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(box)
+	var title := UITheme.make_label("%s пропускает ход!" % p.display_name(), 40, UITheme.GOLD_LIGHT, false)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(title)
+	if p.skip_turns > 1:
+		var sub := UITheme.make_label("Осталось пропусков: %d" % (p.skip_turns - 1), 28, UITheme.PARCHMENT, false)
+		sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(sub)
+	panel.modulate.a = 0.0
+	var overlay: Control = hud.get_board_overlay()
+	overlay.add_child(panel)
+	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	var tw := create_tween()
+	tw.tween_property(panel, "modulate:a", 1.0, 0.2)
+	tw.tween_interval(AUTO_SKIP_PAUSE - 0.4)
+	tw.tween_property(panel, "modulate:a", 0.0, 0.2)
+	await tw.finished
+	if is_instance_valid(panel):
+		panel.queue_free()
 
 # Завершение хода: снять «Сторожевого пса» соперника и передать очередь
 # Асинхронная: отложенная атака чудища может открыть окно реакции, на это время партия занята.
@@ -1091,8 +1122,11 @@ func _use_artifact(player_idx: int, aid: String, reactive: bool = false) -> bool
 		return false
 
 	# 2) артефакт уходит из руки насовсем
-	p.artifacts.erase(aid)
-	p.artifact_charges.erase(aid)
+	if p.artifact_charges.has(aid) and int(p.artifact_charges[aid]) > 1:
+		p.artifact_charges[aid] = int(p.artifact_charges[aid]) - 1 # многозарядный: остаётся в руке
+	else:
+		p.artifacts.erase(aid)
+		p.artifact_charges.erase(aid)
 	print("Применён артефакт: %s -> «%s»" % [p.display_name(), aname])
 	_stat("artifact:" + aid)
 	_log_event("used", player_idx, aid)
@@ -1150,6 +1184,14 @@ func _use_artifact(player_idx: int, aid: String, reactive: bool = false) -> bool
 		"fortune_mantle":
 			p.fixed_roll = int(chosen_val)
 			_push_event("%s: вместо броска будет %d" % [aname, p.fixed_roll])
+			await get_tree().create_timer(0.8).timeout
+		"double_dragon":
+			p.double_next_roll = true
+			_push_event("%s: следующий бросок %s удвоится!" % [aname, p.display_name()])
+			await get_tree().create_timer(0.8).timeout
+		"spellbook":
+			p.advantage_next_roll = true
+			_push_event("%s: на следующем броске %s выберется лучший из 2 кубиков!" % [aname, p.display_name()])
 			await get_tree().create_timer(0.8).timeout
 		"dream_scepter":
 			opp.skip_turns += 3
@@ -1294,10 +1336,20 @@ func _roll_dice_for(player_idx: int, is_turn_roll: bool = false) -> int:
 			raw = p.fixed_roll
 			p.fixed_roll = 0
 			print("Мантия фортуны: %s назначил бросок %d" % [p.display_name(), raw])
+		elif is_turn_roll and p.advantage_next_roll:
+			p.advantage_next_roll = false
+			var r1: int = _base_roll()
+			var r2: int = _base_roll()
+			raw = maxi(r1, r2)
+			_push_event("Книга заклинаний: %s выбросил %d и %d → %d" % [p.display_name(), r1, r2, raw])
+			print("Книга заклинаний: %s (%d, %d -> %d)" % [p.display_name(), r1, r2, raw])
 		else:
 			raw = _base_roll()
-		if is_turn_roll:
-			raw = await _post_roll_artifacts(player_idx, raw)
+		if is_turn_roll and p.double_next_roll:
+			p.double_next_roll = false
+			raw *= 2
+			_push_event("Двойной дракон: бросок %s удвоен до %d" % [p.display_name(), raw])
+			print("Двойной дракон: %s удвоил бросок до %d" % [p.display_name(), raw])
 		var result: int = maxi(0, raw + p.dice_modifier) # минимум после модификаторов — 0
 
 		# Проверка реактивной способности Фатиха у противника
@@ -1359,6 +1411,8 @@ func _execute_turn() -> void:
 		print("Сфера безмолвия: ход %s отменён" % p.display_name())
 		await get_tree().create_timer(0.6).timeout
 		p.fixed_roll = 0
+		p.double_next_roll = false
+		p.advantage_next_roll = false
 		_monster_pending = false # отменённый ход не заканчивается атакой чудища
 		await _end_turn()
 		return
@@ -1691,13 +1745,19 @@ func _artifact_block_reason(player_idx: int, aid: String, reactive: bool = false
 	var uses: Array = GameData.ARTIFACTS[aid]["use"]
 	if not reactive:
 		if not ("turn" in uses):
-			return " [предложится сама сразу после вашего броска]" if "after_roll" in uses else " [предложится сама, когда придёт время ответить]"
+			return " [предложится сама, когда придёт время ответить]"
 		if player_idx != current_turn:
 			return " [только в свой ход]"
 		# после движения пропуск, полученный в этом ходу, артефактам не мешает
 		if p.skip_turns > 0 and turn_phase == TurnPhase.PRE_ROLL:
 			return " [ход пропускается]"
 	match aid:
+		"double_dragon":
+			if p.double_next_roll:
+				return " [уже активирован на следующий бросок]"
+		"spellbook":
+			if p.advantage_next_roll:
+				return " [уже активирована на следующий бросок]"
 		"dream_scepter":
 			var d := _shared_distance(player_idx)
 			if d < 0 or d > 1:
@@ -1815,46 +1875,6 @@ func _base_roll() -> int:
 	if not test_rolls.is_empty():
 		return test_rolls.pop_front()
 	return randi_range(1, 6)
-
-# Артефакты «сразу после своего броска»: Книга заклинаний (переброс) и Амулет «Двойной дракон» (×2).
-# Возвращает значение кубика (до модификаторов) после всех решений игрока.
-func _post_roll_artifacts(player_idx: int, raw: int) -> int:
-	var p: PlayerState = players[player_idx]
-	while true:
-		var opts: Array = []
-		var charges: int = int(p.artifact_charges.get("spellbook", 0))
-		if "spellbook" in p.artifacts and charges > 0:
-			opts.append({"label": "Книга заклинаний: перебросить (заряды: %d)" % charges, "value": "spellbook"})
-		if "double_dragon" in p.artifacts:
-			opts.append({"label": "Амулет «Двойной дракон»: удвоить (%d → %d)" % [raw, raw * 2], "value": "double_dragon"})
-		if opts.is_empty():
-			break
-		opts.append({"label": "Оставить %d" % raw, "value": "__keep__"})
-
-		var ans = await _ask_modal("Бросок: %s" % p.display_name(), "Выпало %d. Применить артефакт?" % raw, opts, false, player_idx)
-		if ans == "spellbook":
-			_stat("artifact:spellbook")
-			_log_event("used", player_idx, "spellbook")
-			p.artifact_charges["spellbook"] = charges - 1
-			if p.artifact_charges["spellbook"] <= 0:
-				p.artifacts.erase("spellbook")
-				p.artifact_charges.erase("spellbook")
-			var old_raw := raw
-			raw = _base_roll()
-			_push_event("Книга заклинаний: бросок %d → %d" % [old_raw, raw])
-			print("Книга заклинаний: %s перебросил %d -> %d" % [p.display_name(), old_raw, raw])
-			await get_tree().create_timer(0.6).timeout
-		elif ans == "double_dragon":
-			_stat("artifact:double_dragon")
-			_log_event("used", player_idx, "double_dragon")
-			p.artifacts.erase("double_dragon")
-			raw *= 2
-			_push_event("Двойной дракон: бросок удвоен до %d" % raw)
-			print("Двойной дракон: %s удвоил бросок до %d" % [p.display_name(), raw])
-			await get_tree().create_timer(0.6).timeout
-		else:
-			break
-	return raw
 
 # Убрать артефакт из руки (сыгран в ответ на событие)
 func _consume_artifact(player_idx: int, aid: String) -> void:
@@ -2002,10 +2022,10 @@ func _zone_title(step: int) -> String:
 
 func _zone_rect(zone: String) -> Rect2:
 	if zone == ZONE_MOUNTAIN:
-		return Rect2(0, 0, WORLD_W, MOUNTAIN_H)
+		return Rect2(0, 0, WORLD_W, MOUNTAIN_H + START_OVERHANG)
 	if zone == ZONE_DUNGEON:
 		return Rect2(0, MOUNTAIN_H, WORLD_W, DUNGEON_H)
-	return Rect2(0, 0, WORLD_W, MOUNTAIN_H + DUNGEON_H)
+	return Rect2(0, 0, WORLD_W, TOTAL_H)
 
 # Масштаб, при котором весь стол помещается в окно
 func _fit_zoom() -> float:
@@ -2338,7 +2358,7 @@ func _process(delta: float) -> void:
 			player_cards[i].text = txt
 		player_cards[i].add_theme_color_override("font_color", _token_color(p))
 		var active: bool = i == current_turn and not game_over
-		var sig: String = "%d|%d|%d|%d|%d|%d|%s|%s" % [p.step, p.hero_uses, p.dice_modifier, p.skip_turns, 1 if p.shield_active else 0, 1 if p.is_ai else 0, p.hero_id, p.base_name]
+		var sig: String = "%d|%d|%d|%d|%d|%d|%d|%d|%s|%s" % [p.step, p.hero_uses, p.dice_modifier, p.skip_turns, 1 if p.shield_active else 0, 1 if p.is_ai else 0, 1 if p.double_next_roll else 0, 1 if p.advantage_next_roll else 0, p.hero_id, p.base_name]
 		if sig != _card_sig[i]:
 			_card_sig[i] = sig
 			_rebuild_chips(i, p)
@@ -2376,6 +2396,10 @@ func _rebuild_chips(i: int, p: PlayerState) -> void:
 		box.add_child(UITheme.make_chip("Пропуск ×%d" % p.skip_turns, Color("#8A3B3B"), 20))
 	if p.shield_active:
 		box.add_child(UITheme.make_chip("Щит", Color("#3C6EA5"), 20))
+	if p.double_next_roll:
+		box.add_child(UITheme.make_chip("×2 бросок", Color("#3F7D4E"), 20))
+	if p.advantage_next_roll:
+		box.add_child(UITheme.make_chip("2 кубика", Color("#3F7D4E"), 20))
 
 # Вступление: крупный план старта + VS-оверлей, затем общий план и наезд на Гору
 func _play_intro() -> void:
@@ -2436,6 +2460,8 @@ func _serialize_state() -> Dictionary:
 			"shadow_active": p.shadow_active,
 			"shield_active": p.shield_active,
 			"fixed_roll": p.fixed_roll,
+			"double_next_roll": p.double_next_roll,
+			"advantage_next_roll": p.advantage_next_roll,
 			"is_ai": p.is_ai,
 		})
 	var tlist: Array = []
@@ -2482,6 +2508,8 @@ func _restore_state(d: Dictionary) -> void:
 		p.shadow_active = bool(pd.get("shadow_active", false))
 		p.shield_active = bool(pd.get("shield_active", false))
 		p.fixed_roll = int(pd.get("fixed_roll", 0))
+		p.double_next_roll = bool(pd.get("double_next_roll", false))
+		p.advantage_next_roll = bool(pd.get("advantage_next_roll", false))
 		p.is_ai = bool(pd.get("is_ai", false))
 		p.sprite.global_position = p.route[p.step] + p.offset
 		players.append(p)
@@ -2541,8 +2569,12 @@ func _ai_take_turn() -> void:
 		is_busy = false
 		_prepare_turn_ui()
 		return
-	status_label.text = "ИИ пропускает ход" if p.skip_turns > 0 else "ИИ бросает кубик..."
-	await _ai_pause()
+	if p.skip_turns > 0:
+		status_label.text = "ИИ пропускает ход"
+		await _show_skip_toast(p)
+	else:
+		status_label.text = "ИИ бросает кубик..."
+		await _ai_pause()
 	_ai_turn_running = false
 	await _execute_turn()
 
@@ -2701,10 +2733,10 @@ func _cell_info(idx: int, lane: String) -> Dictionary:
 		effects.append("Телепорт на клетку %d." % int(fx["teleport"]))
 	if fx.has("push_enemy"):
 		effects.append("Противник отходит на %d клетки назад." % int(fx["push_enemy"]))
-	if fx.has("duel"):
-		effects.append("Поединок «Между собойчик»: победитель идёт вперёд, проигравший назад на выпавшие числа.")
 	if fx.has("artifact"):
 		effects.append("Выбор нового артефакта из пула.")
+	if fx.has("duel"):
+		effects.append("Поединок «Между собойчик»: победитель идёт вперёд, проигравший назад на выпавшие числа.")
 	var mid: String = GameData.monster_at(idx)
 	if not mid.is_empty():
 		var m: Dictionary = GameData.MONSTERS[mid]
@@ -2773,7 +2805,7 @@ func _passive_highlights(player_idx: int) -> Array:
 	var seen: Dictionary = {}
 	var out: Array = []
 	for r in rolls:
-		var dice: int = maxi(0, r + p.dice_modifier)
+		var dice: int = maxi(0, (r * 2 if p.double_next_roll else r) + p.dice_modifier)
 		var dest: Dictionary = _resolve_destination(player_idx, p.step + dice)
 		var cell: int = dest["step"]
 		if dice == 0 or cell == p.step or seen.has(cell):
@@ -2963,6 +2995,10 @@ func _artifact_hint(player_idx: int, aid: String) -> String:
 			return "Враг на кл. %d — выберите на карте, куда его сдвинуть" % opp.step
 		"sword_of_honor", "portal_scroll":
 			return "Вы на кл. %d — выберите клетку на карте" % p.step
+		"double_dragon":
+			return "Ближайший основной бросок удвоится"
+		"spellbook":
+			return "На ближайшем основном броске выберется лучший из 2 кубиков"
 		"fortune_mantle":
 			return "Выберите число следующего броска — клетки покажутся на карте"
 		"poison_arrow":
@@ -3013,6 +3049,10 @@ func _player_info(player_idx: int) -> Dictionary:
 		statuses.append("Шаг в тени: после перемещения противника герой встанет позади него.")
 	if p.fixed_roll > 0:
 		statuses.append("Мантия фортуны: следующий бросок хода будет %d." % p.fixed_roll)
+	if p.double_next_roll:
+		statuses.append("Двойной дракон: следующий основной бросок удвоится.")
+	if p.advantage_next_roll:
+		statuses.append("Книга заклинаний: на следующем основном броске выберется лучший из 2 кубиков.")
 	var trap_lines: Array[String] = []
 	for kind in ["skeleton", "joker"]:
 		var cells: Array = []

@@ -1,10 +1,8 @@
 [gd_scene format=3 uid="uid://bw1odeiy34j77"]
 
 [ext_resource type="Script" uid="uid://ddyxk88ghfra5" path="res://scripts/game_board.gd" id="1_0jtfi"]
-[ext_resource type="Texture2D" uid="uid://blpsrkplojhv0" path="res://assets/PvP_Dungeon_Cells_4074x2576.png" id="4_dcells"]
-[ext_resource type="Texture2D" uid="uid://c33tniu6qmljq" path="res://assets/PvP_Dungeon_Map_4074x2576.png" id="5_dmap"]
-[ext_resource type="Texture2D" uid="uid://caq8m00l3xoi4" path="res://assets/PvP_Mountain_Cells_Upright.png" id="6_mcells"]
-[ext_resource type="Texture2D" uid="uid://dnxnsqgoeq6kf" path="res://assets/PvP_Mountain_Refined.png" id="7_mmap"]
+[ext_resource type="Texture2D" uid="uid://btxxvw46381uv" path="res://assets/PvP_Cells.png" id="4_wcells"]
+[ext_resource type="Texture2D" uid="uid://egjayjdurha4" path="res://assets/PvP_Map.png" id="5_wmap"]
 [ext_resource type="Texture2D" path="res://assets/art/tokens/token_red.png" id="token_red"]
 [ext_resource type="Texture2D" path="res://assets/art/tokens/token_blue.png" id="token_blue"]
 [ext_resource type="Texture2D" path="res://assets/art/monsters/monster_spider.png" id="m_spider"]
@@ -14,18 +12,11 @@
 [node name="Node2D" type="Node2D" unique_id=754439379]
 script = ExtResource("1_0jtfi")
 
-[node name="MountainMap" type="Sprite2D" parent="."]
+[node name="WorldMap" type="Sprite2D" parent="."]
 centered = false
-position = Vector2(0, 0.00)
-scale = Vector2(0.795287, 0.795287)
-texture = ExtResource("7_mmap")
-metadata/_edit_lock_ = true
-
-[node name="DungeonMap" type="Sprite2D" parent="."]
-centered = false
-position = Vector2(0, 920.94)
-scale = Vector2(0.265096, 0.265096)
-texture = ExtResource("5_dmap")
+position = Vector2(0, 0)
+scale = Vector2(0.52734375, 0.52734375)
+texture = ExtResource("5_wmap")
 metadata/_edit_lock_ = true
 
 [node name="DungeonMonsters" type="Node2D" parent="."]
@@ -44,22 +35,15 @@ texture = ExtResource("m_ash")
 
 [node name="AbyssKing" type="Sprite2D" parent="DungeonMonsters"]
 texture_filter = 4
-position = Vector2(533, 1474)
+position = Vector2(525, 1486)
 scale = Vector2(0.75, 0.75)
 texture = ExtResource("m_king")
 
-[node name="MountainCellsLayer" type="Sprite2D" parent="."]
+[node name="WorldCellsLayer" type="Sprite2D" parent="."]
 centered = false
-position = Vector2(0, 0.00)
-scale = Vector2(0.795287, 0.795287)
-texture = ExtResource("6_mcells")
-metadata/_edit_lock_ = true
-
-[node name="DungeonCellsLayer" type="Sprite2D" parent="."]
-centered = false
-position = Vector2(0, 920.94)
-scale = Vector2(0.265096, 0.265096)
-texture = ExtResource("4_dcells")
+position = Vector2(0, 0)
+scale = Vector2(0.52734375, 0.52734375)
+texture = ExtResource("4_wcells")
 metadata/_edit_lock_ = true
 
 [node name="Camera" type="Camera2D" parent="."]
@@ -71,379 +55,379 @@ position = Vector2(540, 802)
 position = Vector2(0, 0)
 
 [node name="Cell_0" type="Marker2D" parent="Cells/Patch_P1" unique_id=501815045]
-position = Vector2(540.8, 862.9)
+position = Vector2(537.9, 870.9)
 
 [node name="Cell_1" type="Marker2D" parent="Cells/Patch_P1" unique_id=1647043082]
-position = Vector2(449.3, 788.9)
+position = Vector2(446.9, 795.0)
 
 [node name="Cell_2" type="Marker2D" parent="Cells/Patch_P1" unique_id=2093956687]
-position = Vector2(376.2, 788.1)
+position = Vector2(371.8, 794.2)
 
 [node name="Cell_3" type="Marker2D" parent="Cells/Patch_P1" unique_id=1569150614]
-position = Vector2(307.0, 789.7)
+position = Vector2(300.6, 795.8)
 
 [node name="Cell_4" type="Marker2D" parent="Cells/Patch_P1" unique_id=1107917358]
-position = Vector2(232.2, 787.3)
+position = Vector2(223.9, 793.4)
 
 [node name="Cell_5" type="Marker2D" parent="Cells/Patch_P1" unique_id=1616077064]
-position = Vector2(141.6, 789.7)
+position = Vector2(130.8, 796.0)
 
 [node name="Cell_6" type="Marker2D" parent="Cells/Patch_P1" unique_id=1855513446]
-position = Vector2(74.8, 789.7)
+position = Vector2(62.0, 795.8)
 
 [node name="Cell_7" type="Marker2D" parent="Cells/Patch_P1" unique_id=655083014]
-position = Vector2(70.8, 733.3)
+position = Vector2(58.0, 738.0)
 
 [node name="Cell_8" type="Marker2D" parent="Cells/Patch_P1" unique_id=1048244063]
-position = Vector2(93.0, 677.6)
+position = Vector2(80.9, 680.8)
 
 [node name="Cell_9" type="Marker2D" parent="Cells/Patch_P1" unique_id=2113556938]
-position = Vector2(162.2, 672.8)
+position = Vector2(151.9, 675.8)
 
 [node name="Cell_10" type="Marker2D" parent="Cells/Patch_P1" unique_id=1754502233]
-position = Vector2(225.1, 671.2)
+position = Vector2(216.5, 673.9)
 
 [node name="Cell_11" type="Marker2D" parent="Cells/Patch_P1" unique_id=2078517403]
-position = Vector2(287.1, 672.8)
+position = Vector2(280.3, 675.8)
 
 [node name="Cell_12" type="Marker2D" parent="Cells/Patch_P1" unique_id=1940218445]
-position = Vector2(355.5, 674.4)
+position = Vector2(350.4, 677.6)
 
 [node name="Cell_13" type="Marker2D" parent="Cells/Patch_P1" unique_id=1027124845]
-position = Vector2(434.2, 675.6)
+position = Vector2(431.4, 678.2)
 
 [node name="Cell_14" type="Marker2D" parent="Cells/Patch_P1" unique_id=824185402]
-position = Vector2(511.4, 614.8)
+position = Vector2(510.7, 616.2)
 
 [node name="Cell_15" type="Marker2D" parent="Cells/Patch_P1" unique_id=721357662]
-position = Vector2(455.7, 568.2)
+position = Vector2(453.5, 568.2)
 
 [node name="Cell_16" type="Marker2D" parent="Cells/Patch_P1" unique_id=829834885]
-position = Vector2(402.4, 566.6)
+position = Vector2(398.7, 566.4)
 
 [node name="Cell_17" type="Marker2D" parent="Cells/Patch_P1" unique_id=580131982]
-position = Vector2(314.9, 568.2)
+position = Vector2(308.8, 567.9)
 
 [node name="Cell_18" type="Marker2D" parent="Cells/Patch_P1" unique_id=153596570]
-position = Vector2(248.1, 567.4)
+position = Vector2(240.2, 567.4)
 
 [node name="Cell_19" type="Marker2D" parent="Cells/Patch_P1" unique_id=397215229]
-position = Vector2(190.1, 516.5)
+position = Vector2(180.6, 515.2)
 
 [node name="Cell_20" type="Marker2D" parent="Cells/Patch_P1" unique_id=2068782749]
-position = Vector2(154.3, 450.5)
+position = Vector2(143.7, 447.5)
 
 [node name="Cell_21" type="Marker2D" parent="Cells/Patch_P1" unique_id=1896896360]
-position = Vector2(97.8, 394.1)
+position = Vector2(85.7, 389.4)
 
 [node name="Cell_22" type="Marker2D" parent="Cells/Patch_P1" unique_id=597244870]
-position = Vector2(82.7, 326.5)
+position = Vector2(70.1, 320.1)
 
 [node name="Cell_23" type="Marker2D" parent="Cells/Patch_P1" unique_id=1323039803]
-position = Vector2(119.3, 257.7)
+position = Vector2(107.8, 244.2)
 
 [node name="Cell_24" type="Marker2D" parent="Cells/Patch_P1" unique_id=1435250818]
-position = Vector2(181.3, 251.3)
+position = Vector2(171.4, 242.3)
 
 [node name="Cell_25" type="Marker2D" parent="Cells/Patch_P1" unique_id=170884645]
-position = Vector2(241.0, 256.1)
+position = Vector2(232.8, 247.3)
 
 [node name="Cell_26" type="Marker2D" parent="Cells/Patch_P1" unique_id=2040621181]
-position = Vector2(283.1, 322.1)
+position = Vector2(276.1, 315.1)
 
 [node name="Cell_27" type="Marker2D" parent="Cells/Patch_P1" unique_id=1422574315]
-position = Vector2(270.4, 372.6)
+position = Vector2(263.1, 367.3)
 
 [node name="Cell_28" type="Marker2D" parent="Cells/Patch_P1" unique_id=386646981]
-position = Vector2(279.1, 452.9)
+position = Vector2(272.1, 449.6)
 
 [node name="Cell_29" type="Marker2D" parent="Cells/Patch_P1" unique_id=2091413187]
-position = Vector2(340.4, 451.3)
+position = Vector2(334.9, 448.2)
 
 [node name="Cell_30" type="Marker2D" parent="Cells/Patch_P1" unique_id=1416454592]
-position = Vector2(399.2, 462.5)
+position = Vector2(395.5, 459.6)
 
 [node name="Cell_31" type="Marker2D" parent="Cells/Patch_P1" unique_id=1653733846]
-position = Vector2(459.7, 472.0)
+position = Vector2(457.5, 469.3)
 
 [node name="Patch_P2" type="Node2D" parent="Cells" unique_id=1170459909]
 position = Vector2(0, 0)
 
 [node name="Cell_0" type="Marker2D" parent="Cells/Patch_P2" unique_id=1788983955]
-position = Vector2(540.8, 862.9)
+position = Vector2(537.9, 870.9)
 
 [node name="Cell_1" type="Marker2D" parent="Cells/Patch_P2" unique_id=388353502]
-position = Vector2(610.8, 793.7)
+position = Vector2(612.8, 799.7)
 
 [node name="Cell_2" type="Marker2D" parent="Cells/Patch_P2" unique_id=473164040]
-position = Vector2(685.5, 773.0)
+position = Vector2(689.5, 778.6)
 
 [node name="Cell_3" type="Marker2D" parent="Cells/Patch_P2" unique_id=2006371053]
-position = Vector2(757.1, 788.1)
+position = Vector2(763.1, 794.2)
 
 [node name="Cell_4" type="Marker2D" parent="Cells/Patch_P2" unique_id=995808331]
-position = Vector2(809.6, 790.5)
+position = Vector2(816.9, 796.6)
 
 [node name="Cell_5" type="Marker2D" parent="Cells/Patch_P2" unique_id=1439285356]
-position = Vector2(938.4, 790.5)
+position = Vector2(949.2, 796.6)
 
 [node name="Cell_6" type="Marker2D" parent="Cells/Patch_P2" unique_id=2128140089]
-position = Vector2(992.5, 777.0)
+position = Vector2(1004.9, 782.8)
 
 [node name="Cell_7" type="Marker2D" parent="Cells/Patch_P2" unique_id=1297387920]
-position = Vector2(1033.1, 746.0)
+position = Vector2(1046.5, 750.9)
 
 [node name="Cell_8" type="Marker2D" parent="Cells/Patch_P2" unique_id=1091505923]
-position = Vector2(981.4, 678.4)
+position = Vector2(993.5, 681.3)
 
 [node name="Cell_9" type="Marker2D" parent="Cells/Patch_P2" unique_id=900664200]
-position = Vector2(899.5, 673.6)
+position = Vector2(909.1, 676.6)
 
 [node name="Cell_10" type="Marker2D" parent="Cells/Patch_P2" unique_id=1089791898]
-position = Vector2(828.7, 672.8)
+position = Vector2(836.6, 675.8)
 
 [node name="Cell_11" type="Marker2D" parent="Cells/Patch_P2" unique_id=503959828]
-position = Vector2(757.1, 674.4)
+position = Vector2(763.1, 677.6)
 
 [node name="Cell_12" type="Marker2D" parent="Cells/Patch_P2" unique_id=79721497]
-position = Vector2(680.0, 674.0)
+position = Vector2(683.7, 676.6)
 
 [node name="Cell_13" type="Marker2D" parent="Cells/Patch_P2" unique_id=514095841]
-position = Vector2(612.4, 672.8)
+position = Vector2(614.4, 675.8)
 
 [node name="Cell_14" type="Marker2D" parent="Cells/Patch_P2" unique_id=42374961]
-position = Vector2(573.4, 614.0)
+position = Vector2(574.3, 615.1)
 
 [node name="Cell_15" type="Marker2D" parent="Cells/Patch_P2" unique_id=1899111942]
-position = Vector2(611.6, 567.4)
+position = Vector2(613.6, 567.4)
 
 [node name="Cell_16" type="Marker2D" parent="Cells/Patch_P2" unique_id=576981388]
-position = Vector2(705.4, 562.7)
+position = Vector2(710.1, 562.4)
 
 [node name="Cell_17" type="Marker2D" parent="Cells/Patch_P2" unique_id=1867891305]
-position = Vector2(771.4, 561.9)
+position = Vector2(777.8, 561.6)
 
 [node name="Cell_18" type="Marker2D" parent="Cells/Patch_P2" unique_id=1214053547]
-position = Vector2(843.0, 562.7)
+position = Vector2(851.4, 562.4)
 
 [node name="Cell_19" type="Marker2D" parent="Cells/Patch_P2" unique_id=1146619484]
-position = Vector2(975.8, 33.4)
+position = Vector2(987.7, 46.1)
 
 [node name="Cell_20" type="Marker2D" parent="Cells/Patch_P2" unique_id=1594964087]
-position = Vector2(975.8, 85.5)
+position = Vector2(987.7, 94.4)
 
 [node name="Cell_21" type="Marker2D" parent="Cells/Patch_P2" unique_id=1042929526]
-position = Vector2(975.0, 133.6)
+position = Vector2(986.9, 149.2)
 
 [node name="Cell_22" type="Marker2D" parent="Cells/Patch_P2" unique_id=1218692633]
-position = Vector2(976.6, 198.0)
+position = Vector2(988.5, 215.2)
 
 [node name="Cell_23" type="Marker2D" parent="Cells/Patch_P2" unique_id=1767717564]
-position = Vector2(1030.7, 284.3)
+position = Vector2(1044.1, 276.9)
 
 [node name="Cell_24" type="Marker2D" parent="Cells/Patch_P2" unique_id=720902188]
-position = Vector2(977.4, 281.1)
+position = Vector2(989.3, 273.4)
 
 [node name="Cell_25" type="Marker2D" parent="Cells/Patch_P2" unique_id=450512577]
-position = Vector2(921.7, 283.5)
+position = Vector2(932.3, 275.8)
 
 [node name="Cell_26" type="Marker2D" parent="Cells/Patch_P2" unique_id=1664865481]
-position = Vector2(883.6, 375.0)
+position = Vector2(893.1, 369.7)
 
 [node name="Cell_27" type="Marker2D" parent="Cells/Patch_P2" unique_id=1312153740]
-position = Vector2(848.6, 427.5)
+position = Vector2(856.9, 423.7)
 
 [node name="Cell_28" type="Marker2D" parent="Cells/Patch_P2" unique_id=1994322344]
-position = Vector2(777.8, 454.5)
+position = Vector2(784.2, 451.4)
 
 [node name="Cell_29" type="Marker2D" parent="Cells/Patch_P2" unique_id=590833402]
-position = Vector2(730.9, 452.9)
+position = Vector2(736.2, 449.8)
 
 [node name="Cell_30" type="Marker2D" parent="Cells/Patch_P2" unique_id=862774922]
-position = Vector2(679.2, 459.3)
+position = Vector2(682.9, 456.2)
 
 [node name="Cell_31" type="Marker2D" parent="Cells/Patch_P2" unique_id=1820420897]
-position = Vector2(632.3, 472.8)
+position = Vector2(634.7, 470.1)
 
 [node name="Patch_Shared" type="Node2D" parent="Cells" unique_id=417015087]
 position = Vector2(0, 0)
 
 [node name="Cell_32" type="Marker2D" parent="Cells/Patch_Shared" unique_id=1707991420]
-position = Vector2(540.0, 524.5)
+position = Vector2(540.0, 523.4)
 
 [node name="Cell_33" type="Marker2D" parent="Cells/Patch_Shared" unique_id=1203493416]
-position = Vector2(542.4, 448.1)
+position = Vector2(542.4, 444.8)
 
 [node name="Cell_34" type="Marker2D" parent="Cells/Patch_Shared" unique_id=285873020]
-position = Vector2(60.3, 1016.8)
+position = Vector2(60.1, 984.6)
 
 [node name="Cell_35" type="Marker2D" parent="Cells/Patch_Shared" unique_id=730364307]
-position = Vector2(77.0, 1087.0)
+position = Vector2(77.0, 1054.7)
 
 [node name="Cell_36" type="Marker2D" parent="Cells/Patch_Shared" unique_id=496650918]
-position = Vector2(146.2, 1087.0)
+position = Vector2(146.1, 1054.7)
 
 [node name="Cell_37" type="Marker2D" parent="Cells/Patch_Shared" unique_id=367895434]
-position = Vector2(212.7, 1087.0)
+position = Vector2(212.5, 1054.7)
 
 [node name="Cell_38" type="Marker2D" parent="Cells/Patch_Shared" unique_id=952054022]
-position = Vector2(279.0, 1087.0)
+position = Vector2(279.0, 1054.7)
 
 [node name="Cell_39" type="Marker2D" parent="Cells/Patch_Shared" unique_id=238312911]
-position = Vector2(330.4, 1087.0)
+position = Vector2(330.1, 1054.7)
 
 [node name="Cell_40" type="Marker2D" parent="Cells/Patch_Shared" unique_id=442162148]
-position = Vector2(403.6, 1087.0)
+position = Vector2(403.4, 1054.7)
 
 [node name="Cell_41" type="Marker2D" parent="Cells/Patch_Shared" unique_id=202910461]
-position = Vector2(458.5, 1087.0)
+position = Vector2(458.5, 1054.7)
 
 [node name="Cell_42" type="Marker2D" parent="Cells/Patch_Shared" unique_id=1321395331]
-position = Vector2(525.7, 1087.0)
+position = Vector2(525.8, 1054.7)
 
 [node name="Cell_43" type="Marker2D" parent="Cells/Patch_Shared" unique_id=765102302]
-position = Vector2(591.3, 1087.0)
+position = Vector2(591.2, 1054.7)
 
 [node name="Cell_44" type="Marker2D" parent="Cells/Patch_Shared" unique_id=599820109]
-position = Vector2(702.9, 1087.0)
+position = Vector2(702.9, 1054.7)
 
 [node name="Cell_45" type="Marker2D" parent="Cells/Patch_Shared" unique_id=1962414000]
-position = Vector2(752.7, 1087.0)
+position = Vector2(752.5, 1054.7)
 
 [node name="Cell_46" type="Marker2D" parent="Cells/Patch_Shared" unique_id=1111760457]
-position = Vector2(799.4, 1087.0)
+position = Vector2(799.5, 1054.7)
 
 [node name="Cell_47" type="Marker2D" parent="Cells/Patch_Shared" unique_id=1946400216]
-position = Vector2(850.8, 1087.0)
+position = Vector2(850.6, 1054.7)
 
 [node name="Cell_48" type="Marker2D" parent="Cells/Patch_Shared" unique_id=1766505936]
-position = Vector2(935.1, 1087.0)
+position = Vector2(935.0, 1054.7)
 
 [node name="Cell_49" type="Marker2D" parent="Cells/Patch_Shared" unique_id=1087620295]
-position = Vector2(990.3, 1087.0)
+position = Vector2(990.4, 1054.7)
 
 [node name="Cell_50" type="Marker2D" parent="Cells/Patch_Shared" unique_id=76947726]
-position = Vector2(1055.9, 1145.9)
+position = Vector2(1055.7, 1113.8)
 
 [node name="Cell_51" type="Marker2D" parent="Cells/Patch_Shared" unique_id=1072423102]
-position = Vector2(1018.1, 1179.8)
+position = Vector2(1018.3, 1147.5)
 
 [node name="Cell_52" type="Marker2D" parent="Cells/Patch_Shared" unique_id=1145182846]
-position = Vector2(972.9, 1211.4)
+position = Vector2(972.9, 1179.1)
 
 [node name="Cell_53" type="Marker2D" parent="Cells/Patch_Shared" unique_id=1345925093]
-position = Vector2(1018.1, 1240.1)
+position = Vector2(1018.3, 1207.6)
 
 [node name="Cell_54" type="Marker2D" parent="Cells/Patch_Shared" unique_id=769339262]
-position = Vector2(1055.7, 1275.5)
+position = Vector2(1055.7, 1242.9)
 
 [node name="Cell_55" type="Marker2D" parent="Cells/Patch_Shared" unique_id=2011838142]
-position = Vector2(1006.8, 1285.3)
+position = Vector2(1006.7, 1253.0)
 
 [node name="Cell_56" type="Marker2D" parent="Cells/Patch_Shared" unique_id=156207173]
-position = Vector2(946.5, 1285.3)
+position = Vector2(946.6, 1253.0)
 
 [node name="Cell_57" type="Marker2D" parent="Cells/Patch_Shared" unique_id=552825901]
-position = Vector2(895.9, 1285.3)
+position = Vector2(896.0, 1253.0)
 
 [node name="Cell_58" type="Marker2D" parent="Cells/Patch_Shared" unique_id=529906067]
-position = Vector2(843.1, 1285.3)
+position = Vector2(843.2, 1253.0)
 
 [node name="Cell_59" type="Marker2D" parent="Cells/Patch_Shared" unique_id=409870241]
-position = Vector2(788.1, 1285.3)
+position = Vector2(788.4, 1253.0)
 
 [node name="Cell_60" type="Marker2D" parent="Cells/Patch_Shared" unique_id=174504684]
-position = Vector2(727.8, 1285.3)
+position = Vector2(727.7, 1253.0)
 
 [node name="Cell_61" type="Marker2D" parent="Cells/Patch_Shared" unique_id=167504232]
-position = Vector2(675.1, 1285.3)
+position = Vector2(675.0, 1253.0)
 
 [node name="Cell_62" type="Marker2D" parent="Cells/Patch_Shared" unique_id=288864756]
-position = Vector2(623.6, 1285.3)
+position = Vector2(623.8, 1253.0)
 
 [node name="Cell_63" type="Marker2D" parent="Cells/Patch_Shared" unique_id=1551613014]
-position = Vector2(573.3, 1285.3)
+position = Vector2(573.2, 1253.0)
 
 [node name="Cell_64" type="Marker2D" parent="Cells/Patch_Shared" unique_id=997372025]
-position = Vector2(520.4, 1285.3)
+position = Vector2(520.5, 1253.0)
 
 [node name="Cell_65" type="Marker2D" parent="Cells/Patch_Shared" unique_id=654778927]
-position = Vector2(464.6, 1285.3)
+position = Vector2(464.6, 1253.0)
 
 [node name="Cell_66" type="Marker2D" parent="Cells/Patch_Shared" unique_id=1118139343]
-position = Vector2(400.4, 1285.3)
+position = Vector2(400.3, 1253.0)
 
 [node name="Cell_67" type="Marker2D" parent="Cells/Patch_Shared" unique_id=8566673]
-position = Vector2(350.6, 1285.3)
+position = Vector2(350.7, 1253.0)
 
 [node name="Cell_68" type="Marker2D" parent="Cells/Patch_Shared" unique_id=2112828178]
-position = Vector2(301.0, 1285.3)
+position = Vector2(301.1, 1253.0)
 
 [node name="Cell_69" type="Marker2D" parent="Cells/Patch_Shared" unique_id=614964683]
-position = Vector2(248.1, 1285.3)
+position = Vector2(248.4, 1253.0)
 
 [node name="Cell_70" type="Marker2D" parent="Cells/Patch_Shared" unique_id=1710291648]
-position = Vector2(185.4, 1285.3)
+position = Vector2(185.6, 1253.0)
 
 [node name="Cell_71" type="Marker2D" parent="Cells/Patch_Shared" unique_id=1832221462]
-position = Vector2(133.5, 1285.3)
+position = Vector2(133.4, 1253.0)
 
 [node name="Cell_72" type="Marker2D" parent="Cells/Patch_Shared" unique_id=2044775770]
-position = Vector2(74.6, 1285.3)
+position = Vector2(74.9, 1253.0)
 
 [node name="Cell_73" type="Marker2D" parent="Cells/Patch_Shared" unique_id=1238597130]
-position = Vector2(54.2, 1328.3)
+position = Vector2(54.3, 1296.2)
 
 [node name="Cell_74" type="Marker2D" parent="Cells/Patch_Shared" unique_id=12379885]
-position = Vector2(20.4, 1369.9)
+position = Vector2(20.6, 1337.3)
 
 [node name="Cell_75" type="Marker2D" parent="Cells/Patch_Shared" unique_id=1421996727]
-position = Vector2(70.1, 1393.2)
+position = Vector2(70.1, 1360.8)
 
 [node name="Cell_76" type="Marker2D" parent="Cells/Patch_Shared" unique_id=939397655]
-position = Vector2(47.6, 1430.2)
+position = Vector2(47.5, 1398.0)
 
 [node name="Cell_77" type="Marker2D" parent="Cells/Patch_Shared" unique_id=1572414768]
-position = Vector2(64.8, 1473.3)
+position = Vector2(64.9, 1440.7)
 
 [node name="Cell_78" type="Marker2D" parent="Cells/Patch_Shared" unique_id=1480735199]
-position = Vector2(137.2, 1478.6)
+position = Vector2(137.1, 1446.0)
 
 [node name="Cell_79" type="Marker2D" parent="Cells/Patch_Shared" unique_id=135520399]
-position = Vector2(196.0, 1479.9)
+position = Vector2(196.2, 1447.6)
 
 [node name="Cell_80" type="Marker2D" parent="Cells/Patch_Shared" unique_id=770356937]
-position = Vector2(263.9, 1479.9)
+position = Vector2(263.9, 1447.6)
 
 [node name="Cell_81" type="Marker2D" parent="Cells/Patch_Shared" unique_id=543798763]
-position = Vector2(353.8, 1479.9)
+position = Vector2(353.8, 1447.6)
 
 [node name="Cell_82" type="Marker2D" parent="Cells/Patch_Shared" unique_id=738884290]
-position = Vector2(404.1, 1479.9)
+position = Vector2(404.5, 1447.6)
 
 [node name="Cell_83" type="Marker2D" parent="Cells/Patch_Shared" unique_id=1358774944]
-position = Vector2(452.5, 1479.9)
+position = Vector2(452.5, 1447.6)
 
 [node name="Cell_84" type="Marker2D" parent="Cells/Patch_Shared" unique_id=978377478]
-position = Vector2(614.6, 1479.9)
+position = Vector2(614.9, 1447.6)
 
 [node name="Cell_85" type="Marker2D" parent="Cells/Patch_Shared" unique_id=1034575827]
-position = Vector2(659.2, 1479.9)
+position = Vector2(659.2, 1447.6)
 
 [node name="Cell_86" type="Marker2D" parent="Cells/Patch_Shared" unique_id=1328551164]
-position = Vector2(704.5, 1479.9)
+position = Vector2(704.5, 1447.6)
 
 [node name="Cell_87" type="Marker2D" parent="Cells/Patch_Shared" unique_id=189497238]
-position = Vector2(788.1, 1479.9)
+position = Vector2(788.4, 1447.6)
 
 [node name="Cell_88" type="Marker2D" parent="Cells/Patch_Shared" unique_id=542870375]
-position = Vector2(837.0, 1479.9)
+position = Vector2(836.9, 1447.6)
 
 [node name="Cell_89" type="Marker2D" parent="Cells/Patch_Shared" unique_id=2021480090]
-position = Vector2(887.7, 1479.9)
+position = Vector2(887.5, 1447.6)
 
 [node name="Cell_90" type="Marker2D" parent="Cells/Patch_Shared" unique_id=1272189044]
-position = Vector2(938.3, 1479.9)
+position = Vector2(938.1, 1447.6)
 
 [node name="Players" type="Node2D" parent="." unique_id=650883025]
 position = Vector2(539, 854)

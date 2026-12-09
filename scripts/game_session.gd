@@ -24,6 +24,22 @@ func _ready() -> void:
 func build_version() -> String:
 	return str(ProjectSettings.get_setting("application/config/version", "0.1.0"))
 
+var _build_stamp_cache: String = ""
+
+# Метка сборки: в редакторе на десктопе — свежие дата и хеш из git (кэшируется), иначе зашитая BuildInfo.STAMP
+func build_stamp() -> String:
+	if DisplayServer.get_name() == "headless" or not OS.has_feature("editor"):
+		return BuildInfo.STAMP
+	if _build_stamp_cache.is_empty():
+		_build_stamp_cache = BuildInfo.STAMP
+		var out: Array = []
+		if OS.execute("git", ["rev-parse", "--short=6", "HEAD"], out) == 0 and not out.is_empty():
+			var hash: String = str(out[0]).strip_edges()
+			if not hash.is_empty():
+				var d: Dictionary = Time.get_date_dict_from_system()
+				_build_stamp_cache = "%04d.%02d.%02d-%s" % [d["year"], d["month"], d["day"], hash]
+	return _build_stamp_cache
+
 func start_game(new_mode: String) -> void:
 	mode = new_mode
 	get_tree().change_scene_to_file(GAME_SCENE)

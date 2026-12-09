@@ -51,6 +51,8 @@ func _setup(s0: int, s1: int) -> void:
 		p.shadow_active = false
 		p.shield_active = false
 		p.fixed_roll = 0
+		p.double_next_roll = false
+		p.advantage_next_roll = false
 		p.artifacts.clear()
 		p.artifact_charges.clear()
 		p.hero_uses = 1
@@ -101,7 +103,11 @@ func _run() -> void:
 	await _t_stage2_ai()
 	await _t_board_choice()
 	_t_player_info()
+	_t_world_map()
 	await _t_auto_skip()
+	await _t_poison_arrow()
+	await _t_cell_30()
+	_t_build_stamp()
 	_t_event_feed()
 	await _t_post_move()
 	await _t_turn_timer()
@@ -380,20 +386,33 @@ func _t_stage3_artifacts() -> void:
 	await board._use_artifact(0, "portal_scroll")
 	_check(p0.step == 39, "вперёд на 1: 38 → 39")
 
-	print("== Книга заклинаний")
+	print("== Книга заклинаний (из инвентаря)")
 	_setup(10, 80)
 	_give(0, "spellbook")
 	_check(p0.artifact_charges.get("spellbook", 0) == 2, "Книга выдаётся с 2 зарядами")
+	_check(board._artifact_block_reason(0, "spellbook").is_empty(), "Книгу можно сыграть из меню в свой ход")
+	await board._use_artifact(0, "spellbook")
+	_check(p0.advantage_next_roll and p0.artifact_charges["spellbook"] == 1 and "spellbook" in p0.artifacts, "применение: флаг включён, остаётся 1 заряд")
+	_check(not board._artifact_block_reason(0, "spellbook").is_empty(), "повторно на тот же бросок нельзя")
 	_rolls([1, 5])
-	_choices(["spellbook", "__keep__"])
 	var r: int = await board._roll_dice_for(0, true)
-	_check(r == 5 and p0.artifact_charges["spellbook"] == 1 and "spellbook" in p0.artifacts, "переброс 1 → 5, остаётся 1 заряд")
+	_check(r == 5 and not p0.advantage_next_roll and board.test_rolls.is_empty(), "кинуто 2 кубика (1 и 5), берётся большее; флаг сброшен")
+	await board._use_artifact(0, "spellbook")
+	_check(not ("spellbook" in p0.artifacts) and not p0.artifact_charges.has("spellbook"), "второй заряд: книга исчерпана и ушла из руки")
 	_rolls([2, 3])
-	_choices(["spellbook"])
 	r = await board._roll_dice_for(0, true)
-	_check(r == 3 and not ("spellbook" in p0.artifacts), "второй заряд: переброс 2 → 3, книга исчерпана и ушла из руки")
-	_give(0, "spellbook")
-	_check(not board._artifact_block_reason(0, "spellbook").is_empty(), "Книгу нельзя сыграть из меню (только после броска)")
+	_check(r == 3, "второй заряд: лучший из 2 и 3 = 3")
+	_setup(10, 80)
+	p0.advantage_next_roll = true
+	_rolls([1, 6, 2])
+	r = await board._roll_dice_for(0, false)
+	_check(r == 1 and p0.advantage_next_roll and board.test_rolls.size() == 2, "на поединок Книга не действует и не тратится")
+	_setup(10, 80)
+	p0.advantage_next_roll = true
+	p0.fixed_roll = 4
+	_rolls([6, 6])
+	r = await board._roll_dice_for(0, true)
+	_check(r == 4 and p0.advantage_next_roll, "Мантия заменяет бросок, Книга остаётся на следующий")
 
 	print("== Мантия фортуны")
 	_setup(10, 80)
@@ -415,25 +434,46 @@ func _t_stage3_artifacts() -> void:
 	r = await board._roll_dice_for(0, true)
 	_check(r == 5, "модификаторы применяются к назначенному числу (6 − 1)")
 
-	print("== Амулет «Двойной дракон»")
+	print("== Амулет «Двойной дракон» (из инвентаря)")
 	_setup(10, 80)
 	_give(0, "double_dragon")
-	_rolls([3])
-	_choices(["double_dragon"])
-	r = await board._roll_dice_for(0, true)
-	_check(r == 6 and p0.artifacts.is_empty(), "выпало 3 → удвоено до 6, амулет потрачен")
+	await board._use_artifact(0, "double_dragon")
+	_check(p0.double_next_roll and p0.artifacts.is_empty(), "применение: флаг включён, амулет потрачен")
 	_give(0, "double_dragon")
+	_check(not board._artifact_block_reason(0, "double_dragon").is_empty(), "повторно при активном флаге нельзя")
+	_rolls([3])
+	r = await board._roll_dice_for(0, true)
+	_check(r == 6 and not p0.double_next_roll, "выпало 3 → удвоено до 6, флаг сброшен (окон нет)")
+	_setup(10, 80)
+	p0.double_next_roll = true
 	p0.dice_modifier = 1
 	_rolls([3])
-	_choices(["double_dragon"])
 	r = await board._roll_dice_for(0, true)
 	_check(r == 7, "удвоение до модификаторов: 3×2 + 1 = 7")
 	_setup(10, 80)
-	_give(0, "double_dragon")
-	_rolls([3])
-	_choices(["__keep__"])
+	p0.double_next_roll = true
+	p0.fixed_roll = 4
 	r = await board._roll_dice_for(0, true)
-	_check(r == 3 and "double_dragon" in p0.artifacts, "можно оставить бросок, амулет остаётся в руке")
+	_check(r == 8 and p0.fixed_roll == 0 and not p0.double_next_roll, "Мантия + Двойной дракон: 4 × 2 = 8")
+	_setup(10, 80)
+	p0.double_next_roll = true
+	_rolls([2])
+	r = await board._roll_dice_for(0, false)
+	_check(r == 2 and p0.double_next_roll, "на поединок Амулет не действует и не тратится")
+	_setup(10, 80)
+	p0.double_next_roll = true
+	var hl: Array = board._passive_highlights(0)
+	var cells: Array = hl.map(func(h): return h["cell"])
+	_check(cells == [12, 14, 16, 18, 20, 22], "подсветка при ×2: %s" % str(cells))
+	# Сфера безмолвия сбрасывает оба флага
+	_setup(10, 80)
+	p0.double_next_roll = true
+	p0.advantage_next_roll = true
+	_give(1, "silence_sphere")
+	_choices(["silence_sphere"])
+	_rolls([4, 4])
+	await board._execute_turn()
+	_check(p0.step == 10 and not p0.double_next_roll and not p0.advantage_next_roll, "Сфера безмолвия отменила ход и сбросила ×2 и 2 кубика")
 
 	print("== Скипетр сновидений")
 	_setup(40, 41)
@@ -764,6 +804,8 @@ func _t_stage1_navigation() -> void:
 	p0.skip_turns = 2
 	p1.shield_active = true
 	p1.fixed_roll = 4
+	p0.double_next_roll = true
+	p1.advantage_next_roll = true
 	_give(0, "spellbook")
 	_give(1, "hero_shield")
 	board._spawn_trap(55, 1, "skeleton")
@@ -782,6 +824,7 @@ func _t_stage1_navigation() -> void:
 	_check(q0.skip_turns == 2 and q0.dice_modifier == 1 and q0.hero_uses == 0, "пропуски, модификатор и заряды героя восстановлены")
 	_check(q1.shield_active and q1.fixed_roll == 4 and q1.artifacts == ["hero_shield"], "щит, число Мантии и артефакты восстановлены")
 	_check(q0.artifact_charges.get("spellbook", 0) == 2 and q0.artifacts == ["spellbook"], "заряды Книги заклинаний восстановлены")
+	_check(q0.double_next_roll and not q0.advantage_next_roll and q1.advantage_next_roll and not q1.double_next_roll, "флаги «×2 бросок» и «2 кубика» восстановлены")
 	_check(board.available_artifacts.size() == pool_before and board.traps.size() == 1 and board.traps[0]["cell"] == 55 and board.traps[0]["kind"] == "skeleton" and board.traps[0]["owner"] == 1, "пул и ловушка восстановлены")
 	_check(q0.sprite.global_position == q0.route[40] + q0.offset, "фишка стоит на клетке сохранения")
 	_check(board.game_mode == "ai" and q1.is_ai and not q0.is_ai, "режим «Против ИИ» и флаг ИИ игрока восстановлены")
@@ -854,11 +897,16 @@ func _t_stage2_ai() -> void:
 		five.append({"label": str(n), "value": n})
 	_check(BotAI.pick(board, 1, GameData.ARTIFACTS["diamond_arrow"]["name"], "", five, false) == 5, "Алмазная стрела: отодвигает на максимум")
 	_check(BotAI.pick(board, 1, GameData.ARTIFACTS["sword_of_honor"]["name"], "", five, false) == 3, "Меч чести: с клетки 40 обходит логово паука (44–47) и берёт 3")
-	var keep_opts: Array = [{"label": "d", "value": "double_dragon"}, {"label": "k", "value": "__keep__"}]
-	_check(BotAI.pick(board, 1, "Бросок: Синий", "Выпало 5. Применить артефакт?", keep_opts, false) == "double_dragon", "после броска: Амулет удваивает")
-	var book_opts: Array = [{"label": "b", "value": "spellbook"}, {"label": "k", "value": "__keep__"}]
-	_check(BotAI.pick(board, 1, "Бросок: Синий", "Выпало 2. Применить артефакт?", book_opts, false) == "spellbook", "после броска: на 2 Книга перебрасывает")
-	_check(BotAI.pick(board, 1, "Бросок: Синий", "Выпало 5. Применить артефакт?", book_opts, false) == "__keep__", "после броска: на 5 результат остаётся")
+	_setup(10, 80)
+	_give(1, "double_dragon")
+	_give(1, "spellbook")
+	board.current_turn = 1
+	var plan: Array = BotAI.artifacts_to_play(board, 1)
+	_check("double_dragon" in plan and "spellbook" in plan, "бот играет Амулет и Книгу из инвентаря до броска")
+	p1.double_next_roll = true
+	_check(not ("double_dragon" in BotAI.artifacts_to_play(board, 1)), "уже активированный Амулет бот повторно не играет")
+	p1.double_next_roll = false
+	board.current_turn = 0
 	var react: Array = [{"label": "r", "value": "black_king_rod"}, {"label": "v", "value": "void_lasso"}, {"label": "p", "value": "__pass__"}]
 	_check(BotAI.pick(board, 1, "Реакция: Синий", "", react, false) == "void_lasso", "реакция: ИИ отвечает, а не пропускает")
 	var fatih_opts: Array = [{"label": "y", "value": true}, {"label": "n", "value": false}]
@@ -1011,7 +1059,7 @@ func _t_board_choice() -> void:
 		await process_frame
 	_check(p0.step == 43 and board._board_hint == null and not board.is_modal_open, "выбор тапом применил артефакт и закрыл режим")
 	_check(board.highlight_layer.get_index() < board.skeleton_markers_root.get_index() \
-		and board.highlight_layer.get_index() > board.board_viewport.get_node("DungeonCellsLayer").get_index(), "слой подсветки над клетками и под значками")
+		and board.highlight_layer.get_index() > board.board_viewport.get_node("WorldCellsLayer").get_index(), "слой подсветки над клетками и под значками")
 	_human(false)
 
 func _t_player_info() -> void:
@@ -1037,6 +1085,28 @@ func _t_player_info() -> void:
 	board._close_player_info()
 	board._clear_traps()
 
+# Единая карта PvP_Map.png + PvP_Cells.png (2048×2979) и 91 маркер клетки внутри мира
+func _t_world_map() -> void:
+	print("== Единая карта")
+	var wm: Sprite2D = board.board_viewport.get_node_or_null("WorldMap")
+	var wc: Sprite2D = board.board_viewport.get_node_or_null("WorldCellsLayer")
+	_check(wm != null and wc != null and wm.texture.get_size() == Vector2(2048, 2979) and wc.texture.get_size() == Vector2(2048, 2979), "WorldMap и WorldCellsLayer загружены (2048×2979)")
+	_check(board.board_viewport.get_node_or_null("MountainMap") == null and board.board_viewport.get_node_or_null("DungeonMap") == null, "старые слои Горы и Подземелья убраны")
+	_check(is_equal_approx(board.TOTAL_H, 2979.0 * 1080.0 / 2048.0) and is_equal_approx(board.MOUNTAIN_H + board.DUNGEON_H, board.TOTAL_H), "высоты мира согласованы")
+	var inside: bool = true
+	for pl in board.players:
+		if pl.route.size() != 91:
+			inside = false
+		for pos in pl.route:
+			if pos.x < 0.0 or pos.x > board.WORLD_W or pos.y < 0.0 or pos.y > board.TOTAL_H:
+				inside = false
+	_check(inside, "все 91 клетка маршрута внутри мира (0..%d, 0..%d)" % [int(board.WORLD_W), int(board.TOTAL_H)])
+	var start_r: Rect2 = board._zone_rect(board.ZONE_MOUNTAIN)
+	_check(start_r.has_point(players_start_bottom()), "«СТАРТ» целиком в зоне «Гора»")
+
+func players_start_bottom() -> Vector2:
+	return board.players[0].route[0] + Vector2(0, 30)
+
 func _t_auto_skip() -> void:
 	print("== Автопропуск хода")
 	_human(true)
@@ -1048,6 +1118,120 @@ func _t_auto_skip() -> void:
 	await _wait_idle(1)
 	_check(board.current_turn == 1 and p0.skip_turns == 1 and p0.step == 10 and board.turn_count == turns + 1, "ход пропущен сам, без нажатия")
 	_human(false)
+
+# Отравленная стрела: +3 вперёд и пропуск хода соперника (Hot-Seat до и после броска, «Против ИИ», Щит героя)
+func _t_poison_arrow() -> void:
+	print("== Отравленная стрела: сквозные проверки")
+	_human(true)
+	_setup(10, 60)
+	_choices([3])
+	await board._use_artifact(0, "poison_arrow") # в руке нет — ничего не происходит
+	_give(0, "poison_arrow")
+	_choices([3])
+	await board._use_artifact(0, "poison_arrow")
+	_check(p0.step == 13 and p1.skip_turns == 1 and board.player_chip_boxes.size() == 2, "до броска: +3 и пропуск соперника")
+	board._card_sig[1] = ""
+	board._process(0.016)
+	var chip_found: bool = false
+	for chip in board.player_chip_boxes[1].get_children():
+		for lbl in chip.get_children():
+			if lbl is Label and lbl.text == "Пропуск ×1":
+				chip_found = true
+	_check(chip_found, "чип «Пропуск ×1» у соперника появился сразу")
+	var p1_before: int = p1.step # клетка 13 отталкивает соперника назад
+	_rolls([2])
+	await board._execute_turn()
+	_check(p0.step == 15 and board.turn_phase == board.TurnPhase.POST_MOVE, "бросок после стрелы")
+	await board._end_turn()
+	await _wait_idle(0)
+	_check(p1.step == p1_before and p1.skip_turns == 0 and board.current_turn == 0, "соперник пропустил ход, очередь вернулась")
+
+	_setup(10, 60)
+	_give(0, "poison_arrow")
+	_rolls([1])
+	await board._execute_turn()
+	_choices([3])
+	await board._use_artifact(0, "poison_arrow")
+	_check(p0.step == 14 and p1.skip_turns == 1, "после броска (POST_MOVE): +3 и пропуск")
+	await board._end_turn()
+	await _wait_idle(0)
+	_check(p1.step == 60 and p1.skip_turns == 0 and board.current_turn == 0, "соперник пропустил ход, очередь у игрока 0")
+
+	_setup(10, 60)
+	board.game_mode = "ai"
+	p1.is_ai = true
+	_give(0, "poison_arrow")
+	_give(1, "sword_of_honor")
+	p1.hero_uses = 1
+	_choices([3])
+	await board._use_artifact(0, "poison_arrow")
+	var ai_before: int = p1.step
+	_rolls([1])
+	await board._execute_turn()
+	await board._end_turn()
+	await _wait_idle(0)
+	_check(p1.step == ai_before and p1.skip_turns == 0 and "sword_of_honor" in p1.artifacts and p1.hero_uses == 1 and board.current_turn == 0,
+		"ИИ пропустил ход: не двигался, силу и артефакты не тратил")
+	p1.is_ai = false
+	board.game_mode = "hotseat"
+
+	_human(false)
+	_setup(40, 60)
+	_give(0, "poison_arrow")
+	_give(1, "hero_shield")
+	_choices(["hero_shield"])
+	await board._use_artifact(0, "poison_arrow")
+	_check(p0.step == 40 and p1.skip_turns == 0, "Щит героя отменяет стрелу целиком: ни +3, ни пропуска")
+
+# Клетка 30: выбор артефакта → «Между собойчик» → применение артефакта в POST_MOVE
+func _t_cell_30() -> void:
+	print("== Клетка 30: артефакт → Между собойчик → POST_MOVE")
+	var fx: Array = board._cell_info(30, "left")["effects"]
+	var ia: int = -1
+	var id: int = -1
+	for i in fx.size():
+		if "артефакт" in fx[i]:
+			ia = i
+		if "Между собойчик" in fx[i]:
+			id = i
+	_check(ia >= 0 and id > ia, "подсказка клетки: артефакт идёт раньше Между собойчика (%s)" % str(fx))
+	_human(true)
+	_setup(27, 60)
+	board.recent_events.clear()
+	_rolls([3, 2, 1]) # ход; Между собойчик: игрок 0 — 2, игрок 1 — 1
+	board._execute_turn() # окно выбора артефакта человеку: отвечаем сигналом, как нажатием
+	for i in 600:
+		if board.is_modal_open:
+			break
+		await process_frame
+	_check(board.is_modal_open, "на клетке 30 сначала открылось окно выбора артефакта")
+	board._modal_selected.emit("pathfinder_boots")
+	for i in 2000:
+		if board.turn_phase == board.TurnPhase.POST_MOVE and not board.is_busy:
+			break
+		await process_frame
+	var got: int = -1
+	var duel: int = -1
+	for i in board.recent_events.size():
+		var t: String = board.recent_events[i]["text"]
+		if got < 0 and "получил" in t:
+			got = i
+		if duel < 0 and "Между собойчик" in t:
+			duel = i
+	_check(got >= 0 and duel > got, "в ленте сначала выдан артефакт, потом Между собойчик")
+	_check(board.turn_phase == board.TurnPhase.POST_MOVE and board.current_turn == 0, "после дуэли ход в POST_MOVE")
+	_check("pathfinder_boots" in p0.artifacts and board._artifact_block_reason(0, "pathfinder_boots").is_empty(), "полученный на 30 артефакт можно сразу применить")
+	await board._use_artifact(0, "pathfinder_boots")
+	_check(p0.dice_modifier == 1 and not ("pathfinder_boots" in p0.artifacts), "артефакт применён в этом же ходу до конца хода")
+	_human(false)
+
+func _t_build_stamp() -> void:
+	print("== Метка сборки")
+	var re := RegEx.new()
+	re.compile("^\\d{4}\\.\\d{2}\\.\\d{2}-[0-9a-f]{6,7}$")
+	_check(re.search(BuildInfo.STAMP) != null, "BuildInfo.STAMP в формате ГГГГ.ММ.ДД-хеш (%s)" % BuildInfo.STAMP)
+	var session: Node = root.get_node_or_null("GameSession")
+	_check(session != null and session.build_stamp() == BuildInfo.STAMP, "в headless метка берётся из BuildInfo")
 
 func _t_event_feed() -> void:
 	print("== Лента событий")
@@ -1425,8 +1609,8 @@ func _t_art_assets() -> void:
 	var lairs: Node = board.board_viewport.get_node_or_null("DungeonMonsters")
 	_check(lairs != null and ["Spider", "AshBorn", "AbyssKing"].all(func(n): return lairs.get_node_or_null(n) is Sprite2D and lairs.get_node(n).texture != null)
 		and lairs.get_child_count() == 3, "на поле три чудища с текстурами")
-	_check(lairs != null and lairs.get_index() > board.board_viewport.get_node("DungeonMap").get_index()
-		and lairs.get_index() < board.board_viewport.get_node("DungeonCellsLayer").get_index(), "чудища между фоном Подземелья и кружками клеток")
+	_check(lairs != null and lairs.get_index() > board.board_viewport.get_node("WorldMap").get_index()
+		and lairs.get_index() < board.board_viewport.get_node("WorldCellsLayer").get_index(), "чудища между единой картой и кружками клеток")
 	_human(true)
 	_setup(10, 80)
 	_give(0, "hero_shield")

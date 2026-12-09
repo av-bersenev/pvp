@@ -46,8 +46,6 @@ static func pick(board: Node, who: int, title: String, desc: String, options: Ar
 		return _pick_reaction(values)
 	if title.begins_with("Невидимые страницы"):
 		return _pick_reroll(desc, values)
-	if title.begins_with("Бросок"):
-		return _pick_after_roll(desc, values)
 	var aid: String = artifact_id_by_name(title)
 	if not aid.is_empty():
 		return _pick_param(board, who, aid, values)
@@ -116,17 +114,6 @@ static func _pick_reroll(desc: String, values: Array) -> Variant:
 	if result < 0:
 		return null
 	return result >= 4 if (true in values and false in values) else null
-
-# Окно после броска: Амулет всегда удваивает, Книгу заклинаний тратим на 1–2
-static func _pick_after_roll(desc: String, values: Array) -> Variant:
-	var raw: int = _number_after(desc, "Выпало")
-	if "double_dragon" in values:
-		return "double_dragon"
-	if "spellbook" in values and raw >= 0 and raw <= 2:
-		return "spellbook"
-	if "__keep__" in values:
-		return "__keep__"
-	return null
 
 # Параметры артефактов: сколько клеток, в какую сторону, какое число назначить
 static func _pick_param(board: Node, who: int, aid: String, values: Array) -> Variant:

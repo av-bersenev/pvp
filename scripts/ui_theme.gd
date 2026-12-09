@@ -129,7 +129,6 @@ static func center_panel(overlay: Control, max_size: Vector2, fill: bool, pad: V
 const TAGS: Dictionary = {
 	"turn": ["В свой ход", Color("#3F7D4E")],
 	"react": ["Реакция в чужой ход", Color("#8A3B3B")],
-	"after_roll": ["После броска", Color("#3C6EA5")],
 	"passive": ["Пассивно", Color("#6B5B8C")],
 }
 
@@ -232,7 +231,7 @@ static func make_chip(text: String, color: Color, size: int = 20, font_color: Co
 # Метки типа применения артефакта по его полю use
 static func artifact_tags(use: Array) -> Array:
 	var tags: Array = []
-	for k in ["turn", "after_roll", "react"]:
+	for k in ["turn", "react"]:
 		if k in use:
 			tags.append(k)
 	return tags
