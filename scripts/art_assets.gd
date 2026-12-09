@@ -9,7 +9,14 @@ const MONSTER_ALIASES: Dictionary = {"ash_born": ["ashborn"]}
 # Другие имена файлов портретов, под которыми они могут прийти
 const HERO_ALIASES: Dictionary = {"skairon": ["skyron"], "false_richard": ["richard"]}
 
+# Покадровые спрайт-листы героев: горизонтальные полосы, кадр FRAME_SIZE×FRAME_SIZE (tools/pack_spritesheet.gd)
+static var characters_dir: String = "res://assets/art/characters/" # тесты подменяют папку
+const FRAME_SIZE: int = 256
+const SHEET_ANIMS: Dictionary = { # анимация -> [FPS, цикл]
+	"idle": [5.5, true], "run": [11.0, true], "action": [9.5, false], "hit": [8.0, false]}
+
 static var _cache: Dictionary = {} # путь -> Texture2D
+static var _frames_cache: Dictionary = {} # hero_id -> SpriteFrames или null
 
 static func artifact_icon(artifact_id: String) -> Texture2D:
 	return _load(ARTIFACT_PATH % artifact_id)
@@ -34,3 +41,44 @@ static func _load(path: String) -> Texture2D:
 		return null
 	_cache[path] = load(path)
 	return _cache[path]
+
+# SpriteFrames героя из листов hero_<id>_{idle,run,action,hit}.png. Нет листа idle — null (рисуется медальон).
+# Остальные анимации необязательны: без них герой остаётся в idle.
+static func hero_frames(hero_id: String) -> SpriteFrames:
+	var key: String = characters_dir + hero_id
+	if _frames_cache.has(key):
+		return _frames_cache[key]
+	var frames: SpriteFrames = null
+	for file_name in [hero_id] + HERO_ALIASES.get(hero_id, []):
+		var sf := SpriteFrames.new()
+		sf.remove_animation("default")
+		var ok: bool = false
+		for anim in SHEET_ANIMS:
+			var tex: Texture2D = _load_sheet("%shero_%s_%s.png" % [characters_dir, file_name, anim])
+			if tex == null or tex.get_width() < FRAME_SIZE:
+				continue
+			sf.add_animation(anim)
+			sf.set_animation_speed(anim, SHEET_ANIMS[anim][0])
+			sf.set_animation_loop(anim, SHEET_ANIMS[anim][1])
+			for i in tex.get_width() / FRAME_SIZE:
+				var at := AtlasTexture.new()
+				at.atlas = tex
+				at.region = Rect2(i * FRAME_SIZE, 0, FRAME_SIZE, mini(FRAME_SIZE, tex.get_height()))
+				sf.add_frame(anim, at)
+			ok = ok or anim == "idle"
+		if ok:
+			frames = sf
+			break
+	_frames_cache[key] = frames
+	return frames
+
+static func clear_hero_frames() -> void:
+	_frames_cache.clear()
+
+static func _load_sheet(path: String) -> Texture2D:
+	if ResourceLoader.exists(path):
+		return load(path)
+	if path.begins_with("res://") or not FileAccess.file_exists(path):
+		return null
+	var img: Image = Image.load_from_file(path)
+	return ImageTexture.create_from_image(img) if img != null else null

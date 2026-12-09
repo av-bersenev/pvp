@@ -104,6 +104,7 @@ func _run() -> void:
 	await _t_board_choice()
 	_t_player_info()
 	_t_world_map()
+	await _t_hero_actor_and_fx()
 	await _t_auto_skip()
 	await _t_poison_arrow()
 	await _t_cell_30()
@@ -1084,6 +1085,140 @@ func _t_player_info() -> void:
 	_check(board._info_popup != null, "окно сведений открывается")
 	board._close_player_info()
 	board._clear_traps()
+
+# HeroActor (медальоны и покадровый режим), ауры, парная раскладка, кубик, эффекты и упаковщик спрайтов
+func _t_hero_actor_and_fx() -> void:
+	print("== Живые герои и эффекты")
+	var tex_token: Texture2D = load("res://assets/art/tokens/token_red.png")
+	var ids: Array = GameData.HEROES.keys()
+	var all_ok: bool = true
+	var portraits: int = 0
+	for hid in ids:
+		var a := HeroActor.new()
+		board.add_child(a)
+		a.configure(hid, Color.RED, tex_token)
+		if a.uses_sprites() or not a.get_node("Body/Medal").visible:
+			all_ok = false
+		if a.shows_portrait():
+			portraits += 1
+		a.queue_free()
+	_check(ids.size() == 6 and all_ok, "HeroActor создаётся для всех 6 героев в режиме медальона")
+	_check(portraits >= 1, "в медальоне лежит портрет героя (%d из 6)" % portraits)
+	var a := HeroActor.new()
+	board.add_child(a)
+	a.configure("", Color.BLUE, tex_token)
+	_check(a.get_node("Body/Medal").texture == tex_token and not a.shows_portrait(), "без героя (драфт) рисуется старая фишка игрока")
+
+	# синтетический спрайт-лист → AnimatedSprite2D
+	var dir: String = OS.get_user_data_dir().path_join("test_characters/")
+	DirAccess.make_dir_recursive_absolute(dir)
+	var sheet: Image = Image.create(512, 256, false, Image.FORMAT_RGBA8)
+	sheet.fill(Color(0.2, 0.8, 0.3, 1))
+	sheet.save_png(dir + "hero_charlie_idle.png")
+	sheet.save_png(dir + "hero_charlie_hit.png")
+	var old_dir: String = ArtAssets.characters_dir
+	ArtAssets.characters_dir = dir
+	ArtAssets.clear_hero_frames()
+	var frames: SpriteFrames = ArtAssets.hero_frames("charlie")
+	_check(frames != null and frames.get_frame_count("idle") == 2 and not frames.get_animation_loop("hit") and frames.get_animation_speed("idle") == 5.5
+		and ArtAssets.hero_frames("jane") == null, "SpriteFrames читаются из листов (2 кадра, FPS, без листа — null)")
+	a.configure("charlie", Color.BLUE, tex_token)
+	_check(a.uses_sprites() and not a.get_node("Body/Medal").visible, "при наличии листа включается AnimatedSprite2D")
+	var spr: AnimatedSprite2D = a.get_node("Body/Sprite")
+	a.set_facing(true)
+	_check(spr.flip_h, "set_facing(true) зеркалит спрайт")
+	a.set_facing(false)
+	_check(not spr.flip_h, "set_facing(false) возвращает направление")
+	a.play_hit(true)
+	_check(spr.animation == "hit", "play_hit запускает анимацию удара")
+	a.play_run() # листа run нет — остаёмся в idle без ошибок
+	_check(spr.animation == "hit" or spr.animation == "idle", "отсутствующая анимация не ломает актёра")
+	DirAccess.remove_absolute(dir + "hero_charlie_idle.png")
+	DirAccess.remove_absolute(dir + "hero_charlie_hit.png")
+	DirAccess.remove_absolute(dir)
+	ArtAssets.characters_dir = old_dir
+	ArtAssets.clear_hero_frames()
+	a.configure("charlie", Color.BLUE, tex_token)
+	_check(not a.uses_sprites() and a.get_node("Body/Medal").visible, "лист исчез — снова медальон")
+
+	# ауры
+	a.set_statuses(true, true, true, true, true)
+	_check(a.has_shield and a.is_stunned and a.has_guard and a.has_shadow and a.is_active, "ауры включаются")
+	a.set_statuses(false, false, false, false, false)
+	_check(not (a.has_shield or a.is_stunned or a.has_guard or a.has_shadow or a.is_active), "ауры выключаются")
+	a.queue_free()
+
+	# партия: актёры вместо фишек, статусы и парная раскладка
+	_setup(10, 12)
+	board._sync_actors()
+	_check(p0.actor != null and p1.actor != null and not p0.sprite.visible and p0.actor.shows_portrait(), "у игроков живые герои с портретами, старые фишки скрыты")
+	p0.shield_active = true
+	p1.skip_turns = 1
+	p0.guard_active = true
+	board._sync_actors()
+	_check(p0.actor.has_shield and p0.actor.has_guard and p1.actor.is_stunned and p0.actor.is_active and not p1.actor.is_active,
+		"статусы игрока попадают на героя, золотое кольцо у ходящего")
+	p0.shield_active = false
+	p1.skip_turns = 0
+	p0.guard_active = false
+	_setup(40, 40)
+	for i in 30:
+		board._layout_tokens(0.1)
+	board._sync_actors()
+	var d: float = p0.actor.global_position.distance_to(p1.actor.global_position)
+	_check(d >= 28.0 and p0.actor.pair_scale() < 1.0, "двое на одной клетке разведены (%.0f px) и уменьшены" % d)
+	_setup(40, 60)
+	for i in 30:
+		board._layout_tokens(0.1)
+	board._sync_actors()
+	_check(p0.actor.global_position.distance_to(p0.route[40]) < 0.6 and is_equal_approx(p0.actor.pair_scale(), 1.0), "один герой стоит по центру клетки")
+
+	# хореография не ломает быстрый режим и не оставляет узлов
+	_check(board._fast_mode() and board.fx.fast_mode and board.dice_overlay.fast_mode, "в headless включён быстрый режим эффектов")
+	board.fx.flash(Vector2(100, 100), Color.WHITE)
+	board.fx.fireworks(Vector2(100, 100))
+	await board.dice_overlay.show_turn_roll("Тест", Color.RED, [3, 5], 5, true, 1, 11)
+	await board.dice_overlay.show_duel_roll("А", Color.RED, 3, "Б", Color.BLUE, 3, true)
+	await p0.actor.play_portal_out(Vector2.ZERO)
+	await p0.actor.play_portal_in(Vector2.ZERO)
+	await p0.actor.play_teleport_out()
+	await p0.actor.play_teleport_in()
+	_check(board.fx.active_count() == 0 and board.dice_overlay.is_idle() and is_equal_approx(p0.actor.get_node("Body").scale.x, 1.0), "в быстром режиме эффекты и кубик не создают узлов")
+	_setup(30, 40)
+	await board._move_player_to(0, 36) # портал 33 → 34 с актёром
+	_check(p0.step == 37 and board.fx.active_count() == 0 and board.dice_overlay.is_idle(), "портал с актёром проходит без висящих эффектов")
+	_setup(40, 60)
+	await board._monster_attack(0, "spider")
+	_check(board.fx.active_count() == 0 and p0.skip_turns == 2, "атака чудища с актёром: пропуски выданы, эффектов не осталось")
+	p0.skip_turns = 0
+
+	# реальная анимация кубика: узлы создаются и убираются
+	board.dice_overlay.fast_mode = false
+	Engine.time_scale = 40.0
+	await board.dice_overlay.show_turn_roll("Тест", Color.RED, [2, 6], 6, false, -1, 5)
+	_check(board.dice_overlay.is_idle(), "анимация кубика (2 кубика) завершилась и убрала панель")
+	board.dice_overlay.fast_mode = true
+
+	# упаковщик спрайт-листов: сетка 2×2 → полоска 1024×256 RGBA
+	var tmp: String = OS.get_user_data_dir().path_join("pack_test")
+	DirAccess.make_dir_recursive_absolute(tmp)
+	var grid: Image = Image.create(512, 512, false, Image.FORMAT_RGBA8)
+	grid.fill(Color.WHITE)
+	for q in 4:
+		grid.fill_rect(Rect2i((q % 2) * 256 + 88, (q / 2) * 256 + 80, 80, 120), Color.from_hsv(q * 0.25, 0.8, 0.9))
+	grid.save_png(tmp.path_join("grid.png"))
+	var out: Array = []
+	var code: int = OS.execute(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"),
+		"--script", "res://tools/pack_spritesheet.gd", "--", "--input=" + tmp.path_join("grid.png"), "--grid=2x2", "--size=256x256",
+		"--key-bg", "--output=" + tmp.path_join("strip.png")], out)
+	var strip: Image = Image.load_from_file(tmp.path_join("strip.png"))
+	_check(code == 0 and strip != null and strip.get_size() == Vector2i(1024, 256) and strip.get_format() == Image.FORMAT_RGBA8,
+		"pack_spritesheet: сетка 2×2 → полоска 1024×256 RGBA (код %d)" % code)
+	if strip != null:
+		_check(strip.get_pixel(5, 5).a == 0.0 and strip.get_pixel(128, 150).a == 1.0, "фон вырезан, герой на месте")
+	for f in ["grid.png", "strip.png"]:
+		DirAccess.remove_absolute(tmp.path_join(f))
+	DirAccess.remove_absolute(tmp)
 
 # Единая карта PvP_Map.png + PvP_Cells.png (2048×2979) и 91 маркер клетки внутри мира
 func _t_world_map() -> void:

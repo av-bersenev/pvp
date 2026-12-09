@@ -33,7 +33,8 @@ const TOKEN_PAIR_SCALE: float = 0.85 # на одной клетке фишки �
 class PlayerState:
 	var base_name: String
 	var side: String
-	var sprite: Sprite2D
+	var sprite: Sprite2D # невидимый якорь позиции и раскладки; рисует героя actor
+	var actor: HeroActor
 	var route: Array[Vector2]
 	var offset: Vector2
 	var hero_id: String = ""
@@ -121,6 +122,8 @@ var intro_overlay: ColorRect
 var intro_cards: Array[Label] = []
 var intro_portraits: Array[TextureRect] = []
 var camera: Camera2D
+var fx: CombatFX # слой CombatVFXLayer поверх героев
+var dice_overlay: DiceOverlay # анимация кубика поверх области карты
 var view_mode: String = ZONE_ALL
 var _cam_tween: Tween
 var _intro_active: bool = false
@@ -320,6 +323,10 @@ func _build_dynamic_ui() -> void:
 	skeleton_markers_root.name = "SkeletonMarkers"
 	add_child(skeleton_markers_root)
 	move_child(skeleton_markers_root, $Players.get_index()) # значки ловушек лежат под фишками
+	fx = CombatFX.new()
+	fx.name = "CombatVFXLayer"
+	add_child(fx)
+	move_child(fx, $Players.get_index() + 1) # эффекты поверх героев
 	
 	modal_overlay = ColorRect.new()
 	modal_overlay.color = UITheme.SHADE
@@ -634,6 +641,7 @@ func start_new_game(auto_draft: bool = false) -> void:
 	
 	for p in players:
 		p.sprite.global_position = p.route[0] + p.offset
+		_make_actor(p)
 	players[1].is_ai = (game_mode == "ai") # человек — игрок 1, бот — игрок 2
 	
 	print("=== НОВАЯ ПАРТИЯ (%s) ===" % ("против ИИ" if game_mode == "ai" else "2 игрока"))
@@ -697,6 +705,40 @@ func _assign_hero(p: PlayerState, hid: String) -> void:
 	p.hero_id = hid
 	p.hero_uses = GameData.HEROES[hid]["uses"]
 	print("Герой: %s -> %s" % [p.base_name, GameData.HEROES[hid]["name"]])
+	if p.actor != null:
+		p.actor.configure(hid, _token_color(p), p.sprite.texture)
+
+# Живой герой на месте старой фишки: Sprite2D остаётся невидимым якорем позиции и раскладки пары
+func _make_actor(p: PlayerState) -> void:
+	if p.actor == null or not is_instance_valid(p.actor):
+		var existing: Node = p.sprite.get_parent().get_node_or_null("Hero_" + p.sprite.name) # партия перезапущена или восстановлена
+		if existing is HeroActor:
+			p.actor = existing
+		else:
+			p.actor = HeroActor.new()
+			p.actor.name = "Hero_" + p.sprite.name
+			p.sprite.get_parent().add_child(p.actor)
+	p.sprite.visible = false
+	p.actor.reset_pose()
+	p.actor.configure(p.hero_id, _token_color(p), p.sprite.texture)
+	p.actor.global_position = p.sprite.global_position + p.sprite.offset * p.sprite.scale
+
+# Каждый кадр: актёр стоит там, где визуальный центр фишки; статусы и режим быстрой игры
+func _sync_actors() -> void:
+	var fast: bool = _fast_mode()
+	if fx != null:
+		fx.fast_mode = fast
+	if dice_overlay != null:
+		dice_overlay.fast_mode = fast
+	for i in players.size():
+		var p: PlayerState = players[i]
+		if p.actor == null or not is_instance_valid(p.actor):
+			continue
+		p.actor.fast_mode = fast
+		p.actor.global_position = p.sprite.global_position + p.sprite.offset * p.sprite.scale
+		p.actor.set_pair_offset(Vector2.ZERO, p.sprite.scale.x / _token_scale.x, true)
+		p.actor.set_statuses(p.shield_active, p.skip_turns > 0, p.guard_active, p.shadow_active,
+			i == current_turn and not game_over and not _in_draft)
 
 # Спрайт фишки по цвету игрока. В сцене Player1 окрашен красным, Player2 — синим:
 # цвет названия («Синий»/«Красный») всегда совпадает с цветом фишки.
@@ -1131,6 +1173,9 @@ func _use_artifact(player_idx: int, aid: String, reactive: bool = false) -> bool
 	_stat("artifact:" + aid)
 	_log_event("used", player_idx, aid)
 	_push_event("%s применяет «%s»" % [p.display_name(), aname])
+	p.actor.play_action()
+	if aid in ["diamond_arrow", "poison_arrow", "lords_mark"]:
+		_fx_projectile(player_idx, opp_idx, Color("#9FE870") if aid == "poison_arrow" else Color("#FFE27A"))
 	
 	# 3) реакция соперника (Жезл чёрного короля / Щит героя) может отменить действие
 	if await _artifact_negated(player_idx, aid):
@@ -1139,6 +1184,7 @@ func _use_artifact(player_idx: int, aid: String, reactive: bool = false) -> bool
 	# 4) эффект
 	match aid:
 		"diamond_arrow":
+			opp.actor.play_hit()
 			_push_event("%s: %s отходит на %d назад!" % [aname, opp.display_name(), chosen_val])
 			await get_tree().create_timer(0.7).timeout
 			await _move_player_to(opp_idx, opp.step - int(chosen_val))
@@ -1157,6 +1203,7 @@ func _use_artifact(player_idx: int, aid: String, reactive: bool = false) -> bool
 			await get_tree().create_timer(0.7).timeout
 			await _move_player_to(player_idx, p.step + delta)
 		"poison_arrow":
+			opp.actor.play_hit(true)
 			opp.skip_turns += 1
 			_push_event("%s: %s +3 вперёд, %s пропустит ход!" % [aname, p.display_name(), opp.display_name()])
 			await get_tree().create_timer(0.8).timeout
@@ -1254,6 +1301,7 @@ func _activate_hero_power(player_idx: int) -> void:
 		_stat("hero:" + p.hero_id)
 		_log_event("hero", player_idx, p.hero_id)
 		_push_event("%s применяет «%s»" % [p.display_name(), GameData.HEROES[p.hero_id]["ability"]])
+	p.actor.play_action()
 	match p.hero_id:
 		"charlie":
 			p.hero_uses -= 1
@@ -1279,6 +1327,9 @@ func _activate_hero_power(player_idx: int) -> void:
 			var target_step: int = p.step + (3 if diff > 0 else -3)
 			_push_event("Яростный рёв! %s отталкивает %s на клетку %d" % [p.display_name(), opp.display_name(), clampi(target_step, 0, opp.route.size() - 1)])
 			print("Сила Чака: %s (%d -> %d)" % [opp.display_name(), opp.step, target_step])
+			if not _fast_mode():
+				fx.ring(p.route[p.step], Color("#E5483A"), 70.0, 0.55)
+			opp.actor.play_hit()
 			await get_tree().create_timer(0.8).timeout
 			await _move_player_to(opp_idx, target_step)
 
@@ -1332,8 +1383,11 @@ func _roll_dice_for(player_idx: int, is_turn_roll: bool = false) -> int:
 
 	while true:
 		var raw: int
+		var shown_rolls: Array = [] # кубики для анимации
+		var doubled: bool = false
 		if is_turn_roll and p.fixed_roll > 0:
 			raw = p.fixed_roll
+			shown_rolls = [raw]
 			p.fixed_roll = 0
 			print("Мантия фортуны: %s назначил бросок %d" % [p.display_name(), raw])
 		elif is_turn_roll and p.advantage_next_roll:
@@ -1341,16 +1395,22 @@ func _roll_dice_for(player_idx: int, is_turn_roll: bool = false) -> int:
 			var r1: int = _base_roll()
 			var r2: int = _base_roll()
 			raw = maxi(r1, r2)
+			shown_rolls = [r1, r2]
 			_push_event("Книга заклинаний: %s выбросил %d и %d → %d" % [p.display_name(), r1, r2, raw])
 			print("Книга заклинаний: %s (%d, %d -> %d)" % [p.display_name(), r1, r2, raw])
 		else:
 			raw = _base_roll()
+			shown_rolls = [raw]
+		var chosen_raw: int = raw
 		if is_turn_roll and p.double_next_roll:
 			p.double_next_roll = false
+			doubled = true
 			raw *= 2
 			_push_event("Двойной дракон: бросок %s удвоен до %d" % [p.display_name(), raw])
 			print("Двойной дракон: %s удвоил бросок до %d" % [p.display_name(), raw])
 		var result: int = maxi(0, raw + p.dice_modifier) # минимум после модификаторов — 0
+		if is_turn_roll and dice_overlay != null:
+			await dice_overlay.show_turn_roll(p.display_name(), _token_color(p), shown_rolls, chosen_raw, doubled, p.dice_modifier, result)
 
 		# Проверка реактивной способности Фатиха у противника
 		if opp.hero_id == "fatih" and opp.hero_uses > 0:
@@ -1513,12 +1573,19 @@ func _move_player_to(player_idx: int, new_step: int, is_teleport: bool = false, 
 			await _animate_jump(p, GameData.PORTAL_FROM)
 		else:
 			await _animate_walk(p, old_step, GameData.PORTAL_FROM)
+		if not _fast_mode():
+			fx.spiral(p.route[GameData.PORTAL_FROM], Color("#5FE8D6"))
+		await p.actor.play_portal_out(p.route[GameData.PORTAL_FROM])
 		_push_event("Портал! %s переносится на клетку %d" % [p.display_name(), GameData.PORTAL_TO])
 		print("Портал: %s (%d -> %d)" % [p.display_name(), GameData.PORTAL_FROM, GameData.PORTAL_TO])
 		_stat("portal")
 		await get_tree().create_timer(0.5).timeout
 		_view_zone(ZONE_DUNGEON, p.route[GameData.PORTAL_TO], 1.0) # камера переезжает в Подземелье
-		await _animate_jump(p, GameData.PORTAL_TO)
+		if _fast_mode():
+			await _animate_jump(p, GameData.PORTAL_TO)
+		else:
+			p.sprite.global_position = p.route[GameData.PORTAL_TO] + p.offset
+			await p.actor.play_portal_in(p.route[GameData.PORTAL_TO])
 		p.step = GameData.PORTAL_TO
 		await _grant_artifact_choice(player_idx, "Портал %d → %d — Новый артефакт (%s)" % [GameData.PORTAL_FROM, GameData.PORTAL_TO, p.display_name()])
 		await _animate_walk(p, GameData.PORTAL_TO, new_step)
@@ -1534,6 +1601,9 @@ func _move_player_to(player_idx: int, new_step: int, is_teleport: bool = false, 
 	# Проверка победы
 	if p.step >= max_index:
 		game_over = true
+		p.actor.play_action()
+		if not _fast_mode():
+			fx.fireworks(p.route[max_index])
 		_push_event("Победил: %s!" % p.display_name())
 		highlight_layer.clear()
 		_close_player_info()
@@ -1549,6 +1619,7 @@ func _move_player_to(player_idx: int, new_step: int, is_teleport: bool = false, 
 		var shadow_dest: int = maxi(0, p.step - 1)
 		_push_event("Шаг в тени! %s переносится на клетку %d!" % [opp.display_name(), shadow_dest])
 		print("Джейн переносится вслед за %s на клетку %d" % [p.display_name(), shadow_dest])
+		opp.actor.flash(Color("#3A1F5C"), 40.0, 0.45)
 		await get_tree().create_timer(0.6).timeout
 		await _move_player_to(opp_idx, shadow_dest, true, chain_depth + 1)
 		if game_over:
@@ -1558,6 +1629,9 @@ func _move_player_to(player_idx: int, new_step: int, is_teleport: bool = false, 
 	for trap in traps:
 		if trap["cell"] == p.step and trap["owner"] != player_idx:
 			_remove_trap(trap)
+			if not _fast_mode():
+				fx.flash(p.route[p.step], Color("#FF7A59") if trap["kind"] == "skeleton" else Color("#C58CFF"), 40.0, 0.4)
+			p.actor.play_hit(trap["kind"] == "joker")
 			if trap["kind"] == "joker":
 				p.skip_turns += 2
 				_push_event("Ловушка Джокера на клетке %d! %s пропускает 2 хода" % [p.step, p.display_name()])
@@ -1591,16 +1665,69 @@ func _animate_walk(p: PlayerState, from_step: int, to_step: int) -> void:
 		return
 	var direction: int = 1 if to_step > from_step else -1
 	var tween := create_tween()
+	var prev: int = from_step
+	p.actor.play_run()
 	for idx in range(from_step + direction, to_step + direction, direction):
+		tween.tween_callback(_walk_step_fx.bind(p, p.route[prev], p.route[idx]))
 		tween.tween_property(p.sprite, "global_position", p.route[idx] + p.offset, 0.16)
+		prev = idx
 	await tween.finished
+	p.actor.play_idle()
 
-# Прыжок на клетку (телепорт, портал)
+# Один шаг: поворот по горизонтали, прыжок и облачко пыли под ногами
+func _walk_step_fx(p: PlayerState, from: Vector2, to: Vector2) -> void:
+	if to.x < from.x - 0.5:
+		p.actor.set_facing(true)
+	elif to.x > from.x + 0.5:
+		p.actor.set_facing(false)
+	p.actor.step_hop(0.16)
+	if not _fast_mode():
+		fx.dust(from)
+
+# Прыжок на клетку (телепорт, портал): вспышка-дымок, перенос, вспышка на новом месте
 func _animate_jump(p: PlayerState, to_step: int) -> void:
+	await p.actor.play_teleport_out()
 	var tween := create_tween()
 	tween.tween_property(p.sprite, "global_position", p.route[to_step] + p.offset, 0.35) \
 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
 	await tween.finished
+	await p.actor.play_teleport_in()
+
+# Короткая тряска камеры при ударе чудища
+func _shake_camera(strength: float = 7.0) -> void:
+	if _fast_mode() or camera == null:
+		return
+	var tw := create_tween()
+	for i in 5:
+		tw.tween_property(camera, "offset", Vector2(randf_range(-1, 1), randf_range(-1, 1)) * strength * (1.0 - i / 5.0), 0.04)
+	tw.tween_property(camera, "offset", Vector2.ZERO, 0.04)
+
+# Летящий световой снаряд от героя from_idx к герою to_idx
+func _fx_projectile(from_idx: int, to_idx: int, color: Color) -> void:
+	if _fast_mode():
+		return
+	fx.beam(players[from_idx].route[players[from_idx].step], players[to_idx].route[players[to_idx].step], color)
+
+func _monster_node(monster_id: String) -> Node2D:
+	var names: Dictionary = {"spider": "Spider", "ash_born": "AshBorn", "abyss_king": "AbyssKing"}
+	var lairs: Node = board_viewport.get_node_or_null("DungeonMonsters") if board_viewport != null else null
+	return lairs.get_node_or_null(names.get(monster_id, "")) if lairs != null else null
+
+# Грозный выпад чудища в сторону клетки героя
+func _fx_monster_lunge(monster_id: String, target_pos: Vector2) -> void:
+	if _fast_mode():
+		return
+	var node: Node2D = _monster_node(monster_id)
+	if node == null:
+		return
+	var home: Vector2 = node.position
+	var home_scale: Vector2 = node.scale
+	var tw := create_tween()
+	tw.tween_property(node, "position", home + (target_pos - home).limit_length(40.0), 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(node, "scale", home_scale * 1.18, 0.14)
+	tw.tween_property(node, "position", home, 0.25)
+	tw.parallel().tween_property(node, "scale", home_scale, 0.25)
+	await tw.finished
 
 # Атака чудища по остановившемуся герою. Реакции: Щит героя (отражает), Аркан пустоты (на противника).
 func _monster_attack(player_idx: int, monster_id: String) -> void:
@@ -1611,11 +1738,16 @@ func _monster_attack(player_idx: int, monster_id: String) -> void:
 
 	_stat("monster:" + monster_id)
 	var reaction: String = await _monster_window(player_idx, monster_id)
+	await _fx_monster_lunge(monster_id, p.route[p.step])
 	if reaction == "negated":
 		_push_event("Атака чудища «%s» отражена!" % m["name"])
+		p.actor.flash(Color("#6FB7FF"), 44.0, 0.5)
 		await get_tree().create_timer(0.9).timeout
 		return
 	if reaction == "redirected":
+		if not _fast_mode():
+			fx.bolt(p.route[p.step], opp.route[opp.step], Color("#B58CFF"))
+		opp.actor.play_hit(true)
 		opp.skip_turns += skip
 		_push_event("Аркан пустоты! «%s» нападает на %s: пропуск ходов: %d" % [m["name"], opp.display_name(), skip])
 		print("Аркан пустоты: «%s» перенаправлен на %s (+%d пропуск(а))" % [m["name"], opp.display_name(), skip])
@@ -1623,6 +1755,8 @@ func _monster_attack(player_idx: int, monster_id: String) -> void:
 		return
 
 	p.skip_turns += skip
+	p.actor.play_hit(true)
+	_shake_camera()
 	_push_event("Клетка %d: %s! %s пропускает ходов: %d" % [p.step, m["name"], p.display_name(), skip])
 	print("Чудище «%s» (клетка %d): %s +%d пропуск(а)" % [m["name"], p.step, p.display_name(), skip])
 	await get_tree().create_timer(0.9).timeout
@@ -1671,6 +1805,10 @@ func _resolve_cell_effect(player_idx: int, chain_depth: int) -> void:
 	if effect.get("duel", false):
 		await _run_duel(player_idx, false, chain_depth)
 
+func _show_duel_dice(p_a: PlayerState, roll_a: int, p_b: PlayerState, roll_b: int) -> void:
+	if dice_overlay != null:
+		await dice_overlay.show_duel_roll(p_a.display_name(), _token_color(p_a), roll_a, p_b.display_name(), _token_color(p_b), roll_b, roll_a == roll_b)
+
 func _run_duel(initiator_idx: int, is_richard_duel: bool = false, chain_depth: int = 0) -> void:
 	var opp_idx: int = 1 - initiator_idx
 	var p_a: PlayerState = players[initiator_idx]
@@ -1683,6 +1821,7 @@ func _run_duel(initiator_idx: int, is_richard_duel: bool = false, chain_depth: i
 	
 	var roll_a: int = await _roll_dice_for(initiator_idx)
 	var roll_b: int = await _roll_dice_for(opp_idx)
+	await _show_duel_dice(p_a, roll_a, p_b, roll_b)
 	
 	while roll_a == roll_b:
 		_push_event("%s Ничья (%d : %d)! Переброс..." % [title, roll_a, roll_b])
@@ -1690,6 +1829,7 @@ func _run_duel(initiator_idx: int, is_richard_duel: bool = false, chain_depth: i
 		await get_tree().create_timer(0.75).timeout
 		roll_a = await _roll_dice_for(initiator_idx)
 		roll_b = await _roll_dice_for(opp_idx)
+		await _show_duel_dice(p_a, roll_a, p_b, roll_b)
 	
 	var winner_idx: int = initiator_idx if roll_a > roll_b else opp_idx
 	var loser_idx: int = opp_idx if roll_a > roll_b else initiator_idx
@@ -2351,6 +2491,7 @@ func _process(delta: float) -> void:
 		return
 	_refresh_hero_slots()
 	_layout_tokens(delta)
+	_sync_actors()
 	for i in 2:
 		var p: PlayerState = players[i]
 		var txt: String = p.display_name()
@@ -2512,6 +2653,7 @@ func _restore_state(d: Dictionary) -> void:
 		p.advantage_next_roll = bool(pd.get("advantage_next_roll", false))
 		p.is_ai = bool(pd.get("is_ai", false))
 		p.sprite.global_position = p.route[p.step] + p.offset
+		_make_actor(p)
 		players.append(p)
 	available_artifacts.clear()
 	for aid in d["available_artifacts"]:
@@ -3162,6 +3304,10 @@ func _build_event_feed() -> void:
 	_event_indicator.set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
 	_event_indicator.offset_left = -90
 	_event_indicator.offset_right = -16
+
+	dice_overlay = DiceOverlay.new()
+	dice_overlay.name = "DiceOverlay"
+	hud.get_board_overlay().add_child(dice_overlay)
 
 	_event_panel = PanelContainer.new()
 	_event_panel.add_theme_stylebox_override("panel", UITheme.box(Color(0.043, 0.145, 0.278, 0.9), Color("#E6B34A"), 2, 10, Vector4(16, 10, 16, 10)))
