@@ -28,6 +28,18 @@ const SYNERGY: Dictionary = {
 # Реакции по убыванию желательности: Аркан наказывает атакующего, Корона — отнимает ходы, Щит дешевле Жезла
 const REACTION_PRIORITY: Array = ["void_lasso", "crown_of_power", "hero_shield", "black_king_rod", "silence_sphere"]
 
+# «Новичок»: кубик остаётся честным, мягче только тактика
+static func is_novice(board: Node) -> bool:
+	return board != null and "ai_difficulty" in board and board.ai_difficulty == "novice"
+
+# Случайный элемент из верхней половины списка, отсортированного по убыванию оценки
+static func _top_half(values: Array, score: Callable) -> Variant:
+	if values.is_empty():
+		return null
+	var sorted: Array = values.duplicate()
+	sorted.sort_custom(func(a, b): return score.call(a) > score.call(b))
+	return sorted[randi() % ceili(sorted.size() / 2.0)]
+
 # Ответ бота на модальное окно. options — варианты ({label, value, disabled, ...}).
 # Возвращает значение варианта или null, если у бота нет мнения (тогда выбор случайный).
 static func pick(board: Node, who: int, title: String, desc: String, options: Array, grid: bool) -> Variant:
@@ -43,14 +55,14 @@ static func pick(board: Node, who: int, title: String, desc: String, options: Ar
 	for o in valid:
 		values.append(o["value"])
 	if title.begins_with("Реакция"):
-		return _pick_reaction(values)
+		return _pick_reaction(values, board)
 	if title.begins_with("Невидимые страницы"):
-		return _pick_reroll(desc, values)
+		return _pick_reroll(desc, values, board)
 	var aid: String = artifact_id_by_name(title)
 	if not aid.is_empty():
 		return _pick_param(board, who, aid, values)
 	if _all_in(values, GameData.HEROES):
-		return pick_hero(values)
+		return pick_hero(values, board)
 	if _all_in(values, GameData.ARTIFACTS):
 		return pick_artifact(board, who, values)
 	return null
@@ -75,7 +87,9 @@ static func _number_after(text: String, prefix: String) -> int:
 	return int(m.get_string(1)) if m != null else -1
 
 # --- ДРАФТ ---
-static func pick_hero(values: Array) -> Variant:
+static func pick_hero(values: Array, board: Node = null) -> Variant:
+	if is_novice(board):
+		return _top_half(values, func(h): return float(HERO_PRIORITY.get(h, 0.0)))
 	var best: Variant = null
 	var best_s: float = -INF
 	for hid in values:
@@ -87,19 +101,26 @@ static func pick_hero(values: Array) -> Variant:
 
 static func pick_artifact(board: Node, who: int, values: Array) -> Variant:
 	var hero_id: String = board.players[who].hero_id
+	if is_novice(board):
+		return _top_half(values, func(aid): return _artifact_score(aid, hero_id))
 	var best: Variant = null
 	var best_s: float = -INF
 	for aid in values:
-		var idx: int = ARTIFACT_PRIORITY.find(aid)
-		var s: float = float(ARTIFACT_PRIORITY.size() - (idx if idx >= 0 else ARTIFACT_PRIORITY.size()))
-		s += float(SYNERGY.get(hero_id, {}).get(aid, 0.0))
+		var s: float = _artifact_score(aid, hero_id)
 		if s > best_s:
 			best_s = s
 			best = aid
 	return best
 
+static func _artifact_score(aid: String, hero_id: String) -> float:
+	var idx: int = ARTIFACT_PRIORITY.find(aid)
+	var s: float = float(ARTIFACT_PRIORITY.size() - (idx if idx >= 0 else ARTIFACT_PRIORITY.size()))
+	return s + float(SYNERGY.get(hero_id, {}).get(aid, 0.0))
+
 # --- РЕАКЦИИ И ОКНА ВО ВРЕМЯ ХОДА ---
-static func _pick_reaction(values: Array) -> Variant:
+static func _pick_reaction(values: Array, board: Node = null) -> Variant:
+	if is_novice(board) and "__pass__" in values and randf() < 0.45:
+		return "__pass__" # новичок часто даёт сопернику реализовать ход
 	for aid in REACTION_PRIORITY:
 		if aid in values:
 			return aid
@@ -109,11 +130,11 @@ static func _pick_reaction(values: Array) -> Variant:
 	return null
 
 # Фатих: перебросить, если у соперника выпало 4 и больше
-static func _pick_reroll(desc: String, values: Array) -> Variant:
+static func _pick_reroll(desc: String, values: Array, board: Node = null) -> Variant:
 	var result: int = _number_after(desc, "выбросил")
 	if result < 0:
 		return null
-	return result >= 4 if (true in values and false in values) else null
+	return result >= (6 if is_novice(board) else 4) if (true in values and false in values) else null
 
 # Параметры артефактов: сколько клеток, в какую сторону, какое число назначить
 static func _pick_param(board: Node, who: int, aid: String, values: Array) -> Variant:
@@ -121,6 +142,7 @@ static func _pick_param(board: Node, who: int, aid: String, values: Array) -> Va
 	var opp = board.players[1 - who]
 	var best: Variant = null
 	var best_s: float = -INF
+	var scored: Array = [] # [оценка, значение] — для «Новичка»
 	# из логова в свой ход: если есть варианты, выводящие наружу, выбираем только среди них
 	if aid in ["sword_of_honor", "portal_scroll"] and _must_escape(board, who):
 		var out: Array = values.filter(func(v): return typeof(v) == TYPE_INT and _escapes(board, who, v))
@@ -142,10 +164,27 @@ static func _pick_param(board: Node, who: int, aid: String, values: Array) -> Va
 				s = float(eff) + landing_score(board, who, me.step + eff)
 			_:
 				return null
+		scored.append([s, v])
 		if s > best_s:
 			best_s = s
 			best = v
+	# новичок в 40% случаев берёт 2-й или 3-й по силе вариант, но не шагает в логово без защиты
+	if is_novice(board) and scored.size() > 1 and randf() < 0.4:
+		scored.sort_custom(func(a, b): return a[0] > b[0])
+		var alt: Array = scored.slice(1, 3).filter(func(e): return not _leads_into_lair(board, who, aid, e[1]))
+		if not alt.is_empty():
+			return alt.pick_random()[1]
 	return best
+
+# Ведёт ли собственное передвижение в логово чудища без Щита/Аркана (чужие передвижения не в счёт)
+static func _leads_into_lair(board: Node, who: int, aid: String, v: int) -> bool:
+	if aid not in ["sword_of_honor", "portal_scroll", "fortune_mantle"]:
+		return false
+	var me = board.players[who]
+	if me.shield_active or "hero_shield" in me.artifacts or "void_lasso" in me.artifacts:
+		return false
+	var delta: int = maxi(v + me.dice_modifier, 0) if aid == "fortune_mantle" else v
+	return not GameData.monster_at(clampi(me.step + delta, 0, me.route.size() - 1)).is_empty()
 
 # Насколько клетка dest выгодна игроку idx (отрицательно — опасна): логова, чужие ловушки, пропуски, телепорты
 static func landing_score(board: Node, idx: int, dest: int) -> float:
@@ -183,6 +222,10 @@ static func pick_trap_cell(board: Node, who: int, valid: Array) -> Variant:
 	var opp = board.players[1 - who]
 	var os: int = opp.step
 	var center: float = float(os) + 3.5 + float(opp.dice_modifier)
+	if is_novice(board): # просто любая свободная клетка на 1–12 шагов впереди
+		var ahead: Array = valid.filter(func(o): return typeof(o["value"]) == TYPE_INT and o["value"] > os and o["value"] <= os + 12)
+		if not ahead.is_empty():
+			return ahead.pick_random()["value"]
 	var best: Variant = null
 	var best_s: float = -INF
 	for o in valid:
@@ -247,10 +290,15 @@ static func artifacts_to_play(board: Node, idx: int) -> Array:
 			continue
 		out.append(aid)
 	out.sort_custom(func(a, b): return ARTIFACT_PRIORITY.find(a) < ARTIFACT_PRIORITY.find(b))
-	if _must_escape(board, idx):
+	var escaping: bool = _must_escape(board, idx)
+	if escaping and is_novice(board) and randf() >= 0.65:
+		escaping = false # новичок не всегда уходит из логова: передвижения себя в этот раз не играет
+		out = out.filter(func(a): return not SELF_MOVES.has(a))
+	if escaping:
 		for aid in out:
 			if SELF_MOVES.get(aid, []).any(func(d): return _escapes(board, idx, d)):
 				# сначала побег; прочие передвижения себя придерживаем, чтобы не вернуться в логово
 				var rest: Array = out.filter(func(a): return not SELF_MOVES.has(a))
-				return [aid] + rest
-	return out
+				out = [aid] + rest
+				break
+	return out.slice(0, 1) if is_novice(board) else out

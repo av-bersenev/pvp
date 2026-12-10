@@ -121,16 +121,47 @@ func _on_hotseat() -> void:
 	_start_new("hotseat")
 
 func _on_ai() -> void:
-	_start_new("ai")
+	var level: String = await _ask_difficulty()
+	if level.is_empty():
+		return
+	_start_new("ai", level)
+
+# Окно «Сложность ИИ»: "novice" | "experienced", пустая строка — отмена
+func _ask_difficulty() -> String:
+	var ov := UITheme.make_overlay()
+	ov.name = "DifficultyDialog"
+	ov.add_user_signal("answered", [{"name": "value", "type": TYPE_STRING}])
+	_overlay_layer.add_child(ov)
+	var vb := UITheme.make_window(ov, Vector2(900, 1200))
+	vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	vb.add_child(UITheme.make_title("Сложность ИИ"))
+	for option in [["novice", "Новичок", "Мягкий ИИ для спокойных партий и знакомства с правилами"],
+			["experienced", "Опытный", "Тактический ИИ, использует все приёмы и реакции"]]:
+		var b := UITheme.make_button(option[1], "gold", 36, 110.0)
+		var level: String = option[0]
+		b.pressed.connect(func(): ov.emit_signal("answered", level))
+		vb.add_child(b)
+		var desc := UITheme.make_label(option[2], 26, UITheme.PARCHMENT)
+		desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		vb.add_child(desc)
+	var cancel := UITheme.make_button("Отмена", "stone", 30)
+	cancel.pressed.connect(func(): ov.emit_signal("answered", ""))
+	vb.add_child(cancel)
+	var result: String = await Signal(ov, "answered")
+	ov.queue_free()
+	return result
 
 # Новая партия в выбранном режиме; существующее сохранение удаляется после подтверждения
-func _start_new(mode: String) -> void:
+func _start_new(mode: String, level: String = "") -> void:
 	if not _save.is_empty():
 		var ok: bool = await UITheme.confirm(_overlay_layer, "Начать новую партию?",
 			"Сохранённая партия будет перезаписана и потеряна.", "Начать новую", "Отмена")
 		if not ok:
 			return
 		SaveManager.delete()
+	if not level.is_empty() and _session != null:
+		_session.ai_difficulty = level
+		_session.save_settings()
 	_start(mode)
 
 # Открыть оверлей (энциклопедия, памятка, настройки) и убрать его по сигналу closed

@@ -81,5 +81,6 @@ static func summary(d: Dictionary) -> String:
 	for p in d["players"]:
 		var tag: String = " · ИИ" if bool(p.get("is_ai", false)) else ""
 		parts.append("%s (%s%s) — кл. %d" % [GameData.HEROES[p["hero_id"]]["short_name"], str(p.get("base_name", "")).get_slice(" ", 0), tag, int(p["step"])])
-	var mode_txt: String = "Против ИИ · " if str(d.get("mode", "hotseat")) == "ai" else ""
+	var level: String = "Новичок" if str(d.get("ai_difficulty", "")) == "novice" else "Опытный"
+	var mode_txt: String = "Против ИИ (%s) · " % level if str(d.get("mode", "hotseat")) == "ai" else ""
 	return "%sХод %d\n%s\n%s" % [mode_txt, int(d["turn_count"]) + 1, parts[0], parts[1]]

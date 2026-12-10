@@ -23,6 +23,10 @@ func _initialize() -> void:
 func _ai_mode() -> bool:
 	return "--ai" in OS.get_cmdline_user_args()
 
+# Флаг --novice (вместе с --ai): боты играют на сложности «Новичок»
+func _novice_mode() -> bool:
+	return "--novice" in OS.get_cmdline_user_args()
+
 func _parse_games() -> int:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--games="):
@@ -223,6 +227,9 @@ func _run() -> void:
 	if _ai_mode():
 		board.game_mode = "ai"
 		board.players[1].is_ai = true
+		if _novice_mode():
+			board.ai_difficulty = "novice"
+	print(">>> СЛОЖНОСТЬ ИИ: %s, режим: %s" % [board.ai_difficulty, "против ИИ" if _ai_mode() else "2 игрока"])
 
 	var finished: int = 0
 	for g in games:

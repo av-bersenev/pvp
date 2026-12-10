@@ -98,6 +98,11 @@ var modal_footer: VBoxContainer # кнопки под карточками («З
 var victory_overlay: ColorRect
 var victory_title: Label
 var victory_desc: Label
+var victory_header: Label # «ПОБЕДА» / «ПОРАЖЕНИЕ»
+var victory_portrait: TextureRect
+var victory_stats_grid: GridContainer
+var ai_difficulty: String = "experienced" # сложность бота: "novice" | "experienced" (GameSession.AI_*)
+var match_stats: Dictionary = _empty_match_stats() # счётчики партии по игрокам [0, 1] для экрана итогов
 var player_chip_boxes: Array[HFlowContainer] = []
 var pause_button: Button
 var draft_menu_button: Button # «← В главное меню» на экранах драфта (не входит в варианты выбора)
@@ -216,6 +221,7 @@ func _ready() -> void:
 		sess.apply_speed()
 	if sess != null and sess.mode == sess.MODE_AI:
 		game_mode = "ai"
+		ai_difficulty = sess.ai_difficulty
 	if sess != null and sess.mode == sess.MODE_CONTINUE and not SaveManager.read().is_empty():
 		_continue_game(SaveManager.read())
 	else:
@@ -617,6 +623,18 @@ func _set_main_buttons_disabled(disabled: bool) -> void:
 		highlight_layer.clear()
 		_set_end_turn_highlight(false)
 
+# --- СТАТИСТИКА ПАРТИИ ---
+const STAT_KEYS: Array[String] = ["artifacts_used", "hero_powers", "traps_triggered", "duels_won", "monster_hits"]
+
+static func _empty_match_stats() -> Dictionary:
+	return {"artifacts_used": [0, 0], "hero_powers": [0, 0], "traps_triggered": [0, 0], "duels_won": [0, 0], "monster_hits": [0, 0]}
+
+func _reset_match_stats() -> void:
+	match_stats = _empty_match_stats()
+
+func _count_stat(key: String, player_idx: int) -> void:
+	match_stats[key][player_idx] += 1
+
 # --- НОВАЯ ПАРТИЯ И ДРАФТ ---
 func start_new_game(auto_draft: bool = false) -> void:
 	game_over = false
@@ -626,6 +644,7 @@ func start_new_game(auto_draft: bool = false) -> void:
 	current_turn = 0
 	turn_count = 0
 	event_log.clear()
+	_reset_match_stats()
 	_reset_turn_state()
 	recent_events.clear()
 	_refresh_event_feed()
@@ -1188,6 +1207,7 @@ func _use_artifact(player_idx: int, aid: String, reactive: bool = false) -> bool
 	print("Применён артефакт: %s -> «%s»" % [p.display_name(), aname])
 	_stat("artifact:" + aid)
 	_log_event("used", player_idx, aid)
+	_count_stat("artifacts_used", player_idx)
 	_push_event("%s применяет «%s»" % [p.display_name(), aname])
 	p.actor.play_action()
 	if aid in ["diamond_arrow", "poison_arrow", "lords_mark"]:
@@ -1315,6 +1335,7 @@ func _activate_hero_power(player_idx: int) -> void:
 
 	if p.hero_id != "skairon": # Скайрона можно отменить на выборе клеток
 		_stat("hero:" + p.hero_id)
+		_count_stat("hero_powers", player_idx)
 		_log_event("hero", player_idx, p.hero_id)
 		_push_event("%s применяет «%s»" % [p.display_name(), GameData.HEROES[p.hero_id]["ability"]])
 	p.actor.play_action()
@@ -1359,6 +1380,7 @@ func _activate_hero_power(player_idx: int) -> void:
 
 			p.hero_uses -= 1
 			_stat("hero:skairon")
+			_count_stat("hero_powers", player_idx)
 			_log_event("hero", player_idx, "skairon")
 			for c in picked_cells:
 				_spawn_trap(c, player_idx, "skeleton")
@@ -1448,6 +1470,7 @@ func _roll_dice_for(player_idx: int, is_turn_roll: bool = false) -> int:
 					print("Переброс Фатиха отменён Щитом героя, остаётся %d" % result)
 				else:
 					_stat("hero:fatih")
+					_count_stat("hero_powers", opp_idx)
 					_log_event("hero", opp_idx, "fatih")
 					_push_event("Фатих отменяет бросок %d! Переброс..." % result)
 					print("Фатих заставил %s перебросить %d (ост. зарядов: %d)" % [p.display_name(), result, opp.hero_uses])
@@ -1645,6 +1668,7 @@ func _move_player_to(player_idx: int, new_step: int, is_teleport: bool = false, 
 	for trap in traps:
 		if trap["cell"] == p.step and trap["owner"] != player_idx:
 			_remove_trap(trap)
+			_count_stat("traps_triggered", player_idx)
 			if not _fast_mode():
 				fx.flash(p.route[p.step], Color("#FF7A59") if trap["kind"] == "skeleton" else Color("#C58CFF"), 40.0, 0.4)
 			p.actor.play_hit(trap["kind"] == "joker")
@@ -1751,12 +1775,14 @@ func _monster_attack(player_idx: int, monster_id: String) -> void:
 		if not _fast_mode():
 			fx.bolt(p.route[p.step], opp.route[opp.step], Color("#B58CFF"))
 		opp.actor.play_hit(true)
+		_count_stat("monster_hits", 1 - player_idx)
 		opp.skip_turns += skip
 		_push_event("Аркан пустоты! «%s» нападает на %s: пропуск ходов: %d" % [m["name"], opp.display_name(), skip])
 		print("Аркан пустоты: «%s» перенаправлен на %s (+%d пропуск(а))" % [m["name"], opp.display_name(), skip])
 		await get_tree().create_timer(0.9).timeout
 		return
 
+	_count_stat("monster_hits", player_idx)
 	p.skip_turns += skip
 	p.actor.play_hit(true)
 	_shake_camera()
@@ -1844,6 +1870,7 @@ func _run_duel(initiator_idx: int, is_richard_duel: bool = false, chain_depth: i
 	var win_move: int = 3 if is_richard_duel else winner_roll
 	var lose_move: int = 3 if is_richard_duel else loser_roll
 	
+	_count_stat("duels_won", winner_idx)
 	var winner: PlayerState = players[winner_idx]
 	var loser: PlayerState = players[loser_idx]
 	
@@ -2045,6 +2072,7 @@ func _consume_artifact(player_idx: int, aid: String) -> void:
 	print("Применён артефакт: %s -> «%s»" % [p.display_name(), GameData.ARTIFACTS[aid]["name"]])
 	_stat("artifact:" + aid)
 	_log_event("used", player_idx, aid)
+	_count_stat("artifacts_used", player_idx)
 
 # Реакция на розыгрыш артефакта игроком actor_idx. Соперник может отменить действие
 # «Жезлом чёрного короля» (любой артефакт) или «Щитом героя» (только направленный на него).
@@ -2462,41 +2490,91 @@ func _build_victory_overlay() -> void:
 	victory_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 	victory_overlay.visible = false
 	hud_layer.add_child(victory_overlay)
-	var panel := UITheme.center_panel(victory_overlay, Vector2(900, 1200), false)
-	panel.custom_minimum_size = Vector2(0, 640)
-	panel.add_theme_stylebox_override("panel", UITheme.window_style())
-	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 22)
+	var vb: VBoxContainer = UITheme.make_window(victory_overlay, Vector2(960, 1500), false)
 	vb.alignment = BoxContainer.ALIGNMENT_CENTER
-	panel.add_child(vb)
-	var crown := UITheme.make_label("ПОБЕДА", 84, UITheme.GOLD_LIGHT, false)
-	crown.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	vb.add_child(crown)
+	victory_header = UITheme.make_label("ПОБЕДА", 84, UITheme.GOLD_LIGHT, false)
+	victory_header.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(victory_header)
+
+	var center := CenterContainer.new()
+	vb.add_child(center)
+	var frame := PanelContainer.new() # круглая золотая рамка 160×160
+	frame.custom_minimum_size = Vector2(160, 160)
+	frame.add_theme_stylebox_override("panel", UITheme.box(UITheme.NAVY_DARK, UITheme.GOLD, 5, 80, Vector4(7, 7, 7, 7)))
+	center.add_child(frame)
+	victory_portrait = TextureRect.new()
+	victory_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	victory_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	victory_portrait.material = UITheme.art_material(0.5)
+	frame.add_child(victory_portrait)
+
 	victory_title = UITheme.make_label("", 44, UITheme.PARCHMENT)
 	victory_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(victory_title)
 	victory_desc = UITheme.make_label("", 28, UITheme.PARCHMENT_DARK)
 	victory_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(victory_desc)
-	var again := Button.new()
-	again.text = "Новая партия"
-	again.custom_minimum_size = Vector2(0, 120)
-	UITheme.style_button(again, "gold", 44)
+
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", UITheme.card_style())
+	vb.add_child(card)
+	victory_stats_grid = GridContainer.new()
+	victory_stats_grid.columns = 3
+	victory_stats_grid.add_theme_constant_override("h_separation", 24)
+	victory_stats_grid.add_theme_constant_override("v_separation", 8)
+	card.add_child(victory_stats_grid)
+
+	var again := UITheme.make_button("Реванш", "gold", 44, 120.0)
 	again.pressed.connect(_on_victory_again_pressed)
 	vb.add_child(again)
-	var view := Button.new()
-	view.text = "Посмотреть поле"
-	view.custom_minimum_size = Vector2(0, 90)
-	UITheme.style_button(view, "stone", 30)
+	var menu := UITheme.make_button("В главное меню", "stone", 30, 90.0)
+	menu.pressed.connect(_on_draft_menu_pressed)
+	vb.add_child(menu)
+	var view := UITheme.make_button("Посмотреть поле", "stone", 30, 90.0)
 	view.pressed.connect(func(): victory_overlay.visible = false)
 	vb.add_child(view)
 
+# Заполняет экран итогов; показывается только вне быстрого режима
 func _show_victory(p: PlayerState) -> void:
-	if _fast_mode():
-		return
+	victory_header.text = "ПОРАЖЕНИЕ" if game_mode == "ai" and p.is_ai else "ПОБЕДА"
+	victory_portrait.texture = ArtAssets.hero_portrait(p.hero_id)
 	victory_title.text = p.display_name()
-	victory_desc.text = "Достиг клетки %d и выиграл партию" % p.step
-	victory_overlay.visible = true
+	victory_title.add_theme_color_override("font_color", _token_color(p))
+	victory_desc.text = "Достиг клетки %d за %d %s" % [p.step, turn_count, _turns_word(turn_count)]
+	_fill_victory_stats()
+	victory_overlay.visible = not _fast_mode()
+
+static func _turns_word(n: int) -> String:
+	if n % 10 == 1 and n % 100 != 11:
+		return "ход"
+	if n % 10 in [2, 3, 4] and not (n % 100 in [12, 13, 14]):
+		return "хода"
+	return "ходов"
+
+func _fill_victory_stats() -> void:
+	for c in victory_stats_grid.get_children():
+		victory_stats_grid.remove_child(c)
+		c.queue_free()
+	var header: Array = ["Показатель"]
+	for q in players:
+		header.append(GameData.HEROES[q.hero_id]["short_name"] if not q.hero_id.is_empty() else q.base_name)
+	var rows: Array = [header, ["Клетка", players[0].step, players[1].step]]
+	var titles: Dictionary = {"artifacts_used": "Сыграно артефактов", "hero_powers": "Сила героя", "duels_won": "Выиграно поединков",
+		"traps_triggered": "Сработало ловушек", "monster_hits": "Атак чудищ"}
+	for key in titles:
+		rows.append([titles[key], match_stats[key][0], match_stats[key][1]])
+	for r in rows.size():
+		for col in 3:
+			var color: Color = UITheme.INK
+			if r == 0 and col > 0:
+				color = _token_color(players[col - 1]).darkened(0.35)
+			var lbl := UITheme.make_label(str(rows[r][col]), 30 if r > 0 else 28, color, false)
+			if col == 0:
+				lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			else:
+				lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+				lbl.custom_minimum_size = Vector2(180, 0)
+			victory_stats_grid.add_child(lbl)
 
 func _on_victory_again_pressed() -> void:
 	victory_overlay.visible = false
@@ -2522,7 +2600,7 @@ func _process(delta: float) -> void:
 			player_cards[i].text = txt
 		player_cards[i].add_theme_color_override("font_color", _token_color(p))
 		var active: bool = i == current_turn and not game_over
-		var sig: String = "%d|%d|%d|%d|%d|%d|%d|%d|%s|%s" % [p.step, p.hero_uses, p.dice_modifier, p.skip_turns, 1 if p.shield_active else 0, 1 if p.is_ai else 0, 1 if p.double_next_roll else 0, 1 if p.advantage_next_roll else 0, p.hero_id, p.base_name]
+		var sig: String = "%d|%d|%d|%d|%d|%d|%d|%d|%s|%s" % [p.step, p.hero_uses, p.dice_modifier, p.skip_turns, 1 if p.shield_active else 0, 1 if p.is_ai else 0, 1 if p.double_next_roll else 0, 1 if p.advantage_next_roll else 0, p.hero_id, p.base_name] + ai_difficulty
 		if sig != _card_sig[i]:
 			_card_sig[i] = sig
 			_rebuild_chips(i, p)
@@ -2543,6 +2621,9 @@ func _layout_tokens(delta: float) -> void:
 		var shift: Vector2 = Vector2.ZERO if shared else -p.offset
 		p.sprite.offset = p.sprite.offset.lerp(shift / p.sprite.scale, weight)
 
+func _ai_label() -> String:
+	return "ИИ · Новичок" if ai_difficulty == "novice" else "ИИ · Опытный"
+
 # Плашки статуса: зона и клетка, заряды силы, модификатор кубика, пропуски хода, щит
 func _rebuild_chips(i: int, p: PlayerState) -> void:
 	var box: HFlowContainer = player_chip_boxes[i]
@@ -2550,7 +2631,7 @@ func _rebuild_chips(i: int, p: PlayerState) -> void:
 		box.remove_child(c)
 		c.queue_free()
 	if p.is_ai:
-		box.add_child(UITheme.make_chip("ИИ", UITheme.TAGS["passive"][1], 20))
+		box.add_child(UITheme.make_chip(_ai_label(), UITheme.TAGS["passive"][1], 20))
 	box.add_child(UITheme.make_chip("%s · кл. %d" % [_zone_title(p.step), p.step], UITheme.SLATE_LIGHT, 20, UITheme.PARCHMENT))
 	if not p.hero_id.is_empty():
 		box.add_child(UITheme.make_chip("Сила: %d" % p.hero_uses, UITheme.GOLD_DARK if p.hero_uses > 0 else Color("#4A4636"), 20))
@@ -2634,6 +2715,8 @@ func _serialize_state() -> Dictionary:
 	return {
 		"save_version": SaveManager.SAVE_VERSION,
 		"mode": game_mode,
+		"ai_difficulty": ai_difficulty,
+		"match_stats": match_stats.duplicate(true),
 		"turn_count": turn_count,
 		"current_player_idx": current_turn,
 		"players": plist,
@@ -2650,6 +2733,13 @@ func _restore_state(d: Dictionary) -> void:
 	game_over = false
 	victory_overlay.visible = false
 	game_mode = str(d.get("mode", "hotseat"))
+	ai_difficulty = "novice" if str(d.get("ai_difficulty", "")) == "novice" else "experienced"
+	_reset_match_stats()
+	var saved_stats: Dictionary = d.get("match_stats", {}) # в старых сохранениях нет — нули
+	for key in STAT_KEYS:
+		var arr: Array = saved_stats.get(key, [0, 0])
+		for i in mini(2, arr.size()):
+			match_stats[key][i] = int(arr[i])
 	_clear_traps()
 	var left_route: Array[Vector2] = _build_route(path_p1_node)
 	var right_route: Array[Vector2] = _build_route(path_p2_node)
@@ -3280,7 +3370,7 @@ func _show_player_info(player_idx: int) -> void:
 	tags.add_child(UITheme.make_chip("Ветка: %s" % info["side"], UITheme.GOLD_DARK, 24))
 	tags.add_child(UITheme.make_chip("%s · кл. %d / 90" % [info["zone"], info["step"]], Color("#3C6EA5"), 24))
 	if info["is_ai"]:
-		tags.add_child(UITheme.make_chip("ИИ", UITheme.TAGS["passive"][1], 24))
+		tags.add_child(UITheme.make_chip(_ai_label(), UITheme.TAGS["passive"][1], 24))
 	if info["distance"] >= 0:
 		tags.add_child(UITheme.make_chip("Дистанция на общем треке: %d" % info["distance"], UITheme.NAVY_LIGHT, 24))
 	head.add_child(tags)

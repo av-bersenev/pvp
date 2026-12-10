@@ -37,6 +37,8 @@ func _setup(s0: int, s1: int) -> void:
 	board.test_rolls.clear()
 	board.test_choices.clear()
 	board._clear_traps()
+	board._reset_match_stats()
+	board.ai_difficulty = "experienced"
 	board.available_artifacts.clear()
 	for id in GameData.ARTIFACTS.keys():
 		board.available_artifacts.append(id)
@@ -106,6 +108,8 @@ func _run() -> void:
 	_t_world_map()
 	await _t_hero_actor_and_fx()
 	await _t_world_animator()
+	await _t_victory_screen()
+	await _t_ai_difficulty()
 	await _t_auto_skip()
 	await _t_poison_arrow()
 	await _t_cell_30()
@@ -945,9 +949,9 @@ func _t_stage2_ai() -> void:
 	var tagged: bool = false
 	for chip in board.player_chip_boxes[1].get_children():
 		for lbl in chip.get_children():
-			if lbl is Label and lbl.text == "ИИ":
+			if lbl is Label and lbl.text == "ИИ · Опытный":
 				tagged = true
-	_check(tagged, "карточка бота помечена тегом «ИИ»")
+	_check(tagged, "карточка бота помечена тегом «ИИ · Опытный»")
 	_check(board.pause_button == board.hud.get_node("%MenuButton"), "пауза открывается кнопкой меню из HUD")
 	p1.is_ai = false
 	board.game_mode = "hotseat"
@@ -2062,3 +2066,188 @@ func _t_responsive_ui() -> void:
 	root.content_scale_size = old_size
 	root.size = old_window
 	call_group("safe_area", "refresh")
+
+# ---------------------------------------------------------------- этап 4.5: экран победы
+
+func _t_victory_screen() -> void:
+	print("== Статистика партии и экран победы")
+	var p0 = board.players[0]
+	var p1 = board.players[1]
+	var was := [p0.hero_id, p1.hero_id]
+	_setup(0, 0)
+	p0.hero_id = "charlie"
+	p1.hero_id = "jane"
+	_check(board.match_stats == board._empty_match_stats(), "счётчики обнулены")
+
+	_give(0, "spellbook")
+	await board._use_artifact(0, "spellbook")
+	_give(1, "hero_shield")
+	board._consume_artifact(1, "hero_shield")
+	_check(board.match_stats["artifacts_used"] == [1, 1], "артефакты: обычный и реактивный")
+	await board._activate_hero_power(0)
+	_check(board.match_stats["hero_powers"] == [1, 0], "сила героя посчитана")
+
+	_setup(10, 80)
+	p1.hero_id = "fatih"
+	_rolls([6, 1])
+	await board._roll_dice_for(0, true)
+	_check(board.match_stats["hero_powers"] == [0, 1], "переброс Фатиха посчитан")
+	p1.hero_id = "jane"
+
+	_setup(10, 80)
+	board._spawn_trap(12, 1, "skeleton")
+	await board._move_player_to(0, 12)
+	_check(board.match_stats["traps_triggered"] == [1, 0], "ловушка посчитана наступившему")
+
+	_setup(20, 22)
+	_rolls([6, 1])
+	await board._run_duel(0)
+	_check(board.match_stats["duels_won"] == [1, 0], "победа в поединке посчитана")
+
+	_setup(int(GameData.MONSTERS["spider"]["min"]), 10)
+	await board._monster_attack(0, "spider")
+	_check(board.match_stats["monster_hits"] == [1, 0], "атака чудища посчитана")
+	p0.shield_active = true
+	await board._monster_attack(0, "spider")
+	_check(board.match_stats["monster_hits"] == [1, 0], "отражённая Щитом атака не считается")
+	_give(0, "void_lasso")
+	_choices(["void_lasso"])
+	await board._monster_attack(0, "spider")
+	_check(board.match_stats["monster_hits"] == [1, 1], "перенаправленная Арканом атака считается сопернику")
+
+	var data: Dictionary = JSON.parse_string(JSON.stringify(board._serialize_state()))
+	board._reset_match_stats()
+	board._restore_state(data)
+	_check(board.match_stats["monster_hits"] == [1, 1], "статистика восстановлена из сохранения")
+	data.erase("match_stats")
+	data.erase("ai_difficulty")
+	board.ai_difficulty = "novice"
+	board._restore_state(data)
+	_check(board.match_stats == board._empty_match_stats() and board.ai_difficulty == "experienced", "старое сохранение: нули и «Опытный»")
+	p0 = board.players[0]
+	p1 = board.players[1]
+	self.p0 = p0 # восстановление пересоздаёт игроков — обновляем ссылки остальных сценариев
+	self.p1 = p1
+
+	_setup(90, 40)
+	board.match_stats["duels_won"] = [3, 7]
+	board.turn_count = 25
+	board._show_victory(p0)
+	_check(board.victory_header.text == "ПОБЕДА" and board.victory_desc.text == "Достиг клетки 90 за 25 ходов", "шапка итогов")
+	_check([1, 3, 11, 34].map(board._turns_word) == ["ход", "хода", "ходов", "хода"], "склонение слова «ход»")
+	var cells: Array = board.victory_stats_grid.get_children().map(func(c): return c.text)
+	var at: int = cells.find("Выиграно поединков")
+	_check(cells.size() == 21 and at > 0 and cells[at + 1] == "3" and cells[at + 2] == "7", "таблица: 6 строк по двум игрокам")
+	board.game_mode = "ai"
+	p1.is_ai = true
+	board._show_victory(p1)
+	_check(board.victory_header.text == "ПОРАЖЕНИЕ", "против ИИ победа бота — «ПОРАЖЕНИЕ»")
+	board._show_victory(p0)
+	_check(board.victory_header.text == "ПОБЕДА", "против ИИ победа человека — «ПОБЕДА»")
+	p1.is_ai = false
+	board.game_mode = "hotseat"
+
+	var old_size: Vector2i = root.content_scale_size
+	var old_window: Vector2i = root.size
+	UITheme.safe_area_override = SAFE_TEST
+	for h in [1920, 2340, 2400]:
+		root.size = Vector2i(1080, h)
+		root.content_scale_size = Vector2i(1080, h)
+		call_group("safe_area", "refresh")
+		board.victory_overlay.visible = true
+		await _frames()
+		var screen: Vector2 = root.get_visible_rect().size
+		var win: Rect2 = _window_of(board.victory_overlay).get_global_rect()
+		var buttons: Array = board.victory_overlay.find_children("*", "Button", true, false)
+		_check(_inside_safe(win, screen) and buttons.size() == 3 and buttons.all(func(b): return _inside_safe(b.get_global_rect(), screen)),
+			"%d: окно победы и три кнопки в безопасной зоне (%s)" % [h, str(win)])
+	board.victory_overlay.visible = false
+	UITheme.safe_area_override = Vector4(-1, 0, 0, 0)
+	root.size = old_window
+	root.content_scale_size = old_size
+	call_group("safe_area", "refresh")
+	p0.hero_id = was[0]
+	p1.hero_id = was[1]
+	_setup(0, 0)
+
+# ---------------------------------------------------------------- этап 3.4: сложность ИИ
+
+func _t_ai_difficulty() -> void:
+	print("== Сложность ИИ")
+	var session: Node = root.get_node("GameSession")
+	var old_level: String = session.ai_difficulty
+	var p0 = board.players[0]
+	var p1 = board.players[1]
+	var was := [p0.hero_id, p1.hero_id]
+	_setup(30, 10)
+	p0.hero_id = "chuck"
+	p1.hero_id = "fatih"
+
+	var menu = load("res://scenes/main_menu.tscn").instantiate()
+	root.add_child(menu)
+	await _frames()
+	var answer: Array = [null]
+	var ask := func(): answer[0] = await menu._ask_difficulty()
+	for pair in [["Новичок", "novice"], ["Опытный", "experienced"], ["Отмена", ""]]:
+		ask.call()
+		await _frames()
+		for b in menu._overlay_layer.find_children("*", "Button", true, false):
+			if b.text == pair[0] and not b.is_queued_for_deletion():
+				b.pressed.emit()
+				break
+		await _frames()
+		_check(answer[0] == pair[1], "окно сложности: «%s» → «%s»" % pair)
+	menu.queue_free()
+
+	board.game_mode = "ai"
+	p1.is_ai = true
+	board.ai_difficulty = "novice"
+	var data: Dictionary = board._serialize_state()
+	_check(data["ai_difficulty"] == "novice" and "Против ИИ (Новичок)" in SaveManager.summary(data), "сложность в сохранении и сводке")
+	board.ai_difficulty = "experienced"
+	_check("Против ИИ (Опытный)" in SaveManager.summary(board._serialize_state()), "сводка «Опытный»")
+	for level in [["novice", "ИИ · Новичок"], ["experienced", "ИИ · Опытный"]]:
+		board.ai_difficulty = level[0]
+		board._rebuild_chips(1, p1)
+		var texts: Array = []
+		for chip in board.player_chip_boxes[1].get_children():
+			if not chip.is_queued_for_deletion():
+				texts.append_array(chip.find_children("*", "Label", true, false).map(func(l): return l.text))
+		_check(level[1] in texts, "чип «%s»" % level[1])
+
+	var reroll := func(n: int): return BotAI.pick(board, 1, "Невидимые страницы (x)", "A выбросил %d. Перебросить?" % n,
+		[{"label": "да", "value": true}, {"label": "нет", "value": false}], false)
+	board.ai_difficulty = "novice"
+	_check(reroll.call(4) == false and reroll.call(6) == true, "Фатих-новичок: 4 оставляет, 6 перебрасывает")
+	_give(0, "sword_of_honor")
+	_give(0, "spellbook")
+	_check(BotAI.artifacts_to_play(board, 0).size() == 1, "новичок: не больше одного артефакта за фазу")
+	var heroes: Array = GameData.HEROES.keys()
+	var seen: Dictionary = {}
+	var passes: int = 0
+	for i in 300:
+		seen[BotAI.pick_hero(heroes, board)] = true
+		if BotAI._pick_reaction(["hero_shield", "__pass__"], board) == "__pass__":
+			passes += 1
+	_check(seen.size() == 3 and seen.has("fatih") and not seen.has("jane"), "новичок выбирает героя из верхней половины")
+	_check(passes > 90 and passes < 180, "новичок пропускает реакцию примерно в 45%% случаев (%d/300)" % passes)
+	var cells: Array = []
+	for c in range(1, 60):
+		cells.append({"label": str(c), "value": c})
+	var in_range: bool = true
+	for i in 100:
+		var c: int = BotAI.pick_trap_cell(board, 0, cells)
+		in_range = in_range and c > p1.step and c <= p1.step + 12
+	_check(in_range, "новичок ставит ловушку в 1–12 клетках впереди соперника")
+
+	board.ai_difficulty = "experienced"
+	_check(reroll.call(4) == true and reroll.call(3) == false, "«Опытный» перебрасывает с 4")
+	_check(BotAI.artifacts_to_play(board, 0).size() == 2 and BotAI.pick_hero(heroes, board) == "fatih"
+		and BotAI._pick_reaction(["hero_shield", "__pass__"], board) == "hero_shield", "«Опытный»: прежнее поведение")
+
+	session.ai_difficulty = old_level
+	board.game_mode = "hotseat"
+	p1.is_ai = false
+	p0.hero_id = was[0]
+	p1.hero_id = was[1]
+	_setup(0, 0)
