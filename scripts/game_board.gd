@@ -123,6 +123,7 @@ var intro_cards: Array[Label] = []
 var intro_portraits: Array[TextureRect] = []
 var camera: Camera2D
 var fx: CombatFX # слой CombatVFXLayer поверх героев
+var world_animator: WorldAnimator # живая карта: атмосфера, чудища, объекты и миньоны Волны А3
 var dice_overlay: DiceOverlay # анимация кубика поверх области карты
 var view_mode: String = ZONE_ALL
 var _cam_tween: Tween
@@ -196,6 +197,7 @@ func _ready() -> void:
 	overlay_layer.layer = 10
 	add_child(overlay_layer)
 	_move_board_into_hud()
+	_mount_world_animator()
 	_camera_to(Vector2(WORLD_W / 2.0, TOTAL_H / 2.0), _fit_zoom(), 0.0)
 	
 	roll_button.pressed.connect(_on_roll_button_pressed)
@@ -289,6 +291,18 @@ func _move_board_into_hud() -> void:
 	camera.make_current()
 	board_viewport.size_changed.connect(_on_board_resized)
 	hud.get_map_container().gui_input.connect(_on_map_input)
+
+# Живая карта между WorldMap и WorldCellsLayer: MapAmbientFX под чудищами, MapProps над ними
+func _mount_world_animator() -> void:
+	var lairs: Node2D = board_viewport.get_node_or_null("DungeonMonsters")
+	if lairs == null:
+		return
+	world_animator = WorldAnimator.new()
+	world_animator.mount(board_viewport, lairs)
+	var shared: Array[Vector2] = []
+	for cell in path_shared_node.get_children():
+		shared.append(cell.global_position)
+	world_animator.set_routes(_build_route(path_p1_node).slice(0, 32), shared)
 
 func _on_board_resized() -> void:
 	if view_mode == ZONE_FREE:
@@ -726,6 +740,8 @@ func _make_actor(p: PlayerState) -> void:
 # Каждый кадр: актёр стоит там, где визуальный центр фишки; статусы и режим быстрой игры
 func _sync_actors() -> void:
 	var fast: bool = _fast_mode()
+	if world_animator != null:
+		world_animator.fast_mode = fast
 	if fx != null:
 		fx.fast_mode = fast
 	if dice_overlay != null:
@@ -1686,6 +1702,8 @@ func _walk_step_fx(p: PlayerState, from: Vector2, to: Vector2) -> void:
 
 # Прыжок на клетку (телепорт, портал): вспышка-дымок, перенос, вспышка на новом месте
 func _animate_jump(p: PlayerState, to_step: int) -> void:
+	if world_animator != null:
+		world_animator.trigger_nearby(p.sprite.global_position)
 	await p.actor.play_teleport_out()
 	var tween := create_tween()
 	tween.tween_property(p.sprite, "global_position", p.route[to_step] + p.offset, 0.35) \
@@ -1708,26 +1726,11 @@ func _fx_projectile(from_idx: int, to_idx: int, color: Color) -> void:
 		return
 	fx.beam(players[from_idx].route[players[from_idx].step], players[to_idx].route[players[to_idx].step], color)
 
-func _monster_node(monster_id: String) -> Node2D:
-	var names: Dictionary = {"spider": "Spider", "ash_born": "AshBorn", "abyss_king": "AbyssKing"}
-	var lairs: Node = board_viewport.get_node_or_null("DungeonMonsters") if board_viewport != null else null
-	return lairs.get_node_or_null(names.get(monster_id, "")) if lairs != null else null
-
-# Грозный выпад чудища в сторону клетки героя
+# Грозный выпад чудища в сторону клетки героя (покадровый attack или рывок статичной картинки)
 func _fx_monster_lunge(monster_id: String, target_pos: Vector2) -> void:
-	if _fast_mode():
+	if _fast_mode() or world_animator == null:
 		return
-	var node: Node2D = _monster_node(monster_id)
-	if node == null:
-		return
-	var home: Vector2 = node.position
-	var home_scale: Vector2 = node.scale
-	var tw := create_tween()
-	tw.tween_property(node, "position", home + (target_pos - home).limit_length(40.0), 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tw.parallel().tween_property(node, "scale", home_scale * 1.18, 0.14)
-	tw.tween_property(node, "position", home, 0.25)
-	tw.parallel().tween_property(node, "scale", home_scale, 0.25)
-	await tw.finished
+	await world_animator.play_monster_attack(monster_id, target_pos)
 
 # Атака чудища по остановившемуся герою. Реакции: Щит героя (отражает), Аркан пустоты (на противника).
 func _monster_attack(player_idx: int, monster_id: String) -> void:
@@ -1796,6 +1799,8 @@ func _resolve_cell_effect(player_idx: int, chain_depth: int) -> void:
 		var steps_back: int = effect["push_enemy"]
 		var opp_idx: int = 1 - player_idx
 		var opp: PlayerState = players[opp_idx]
+		if world_animator != null:
+			world_animator.trigger_nearby(opp.route[opp.step])
 		_push_event("Клетка %d: %s отходит на %d назад!" % [p.step, opp.display_name(), steps_back])
 		print("Отбрасывание: %s (кл. %d) толкает %s на -%d" % [p.display_name(), p.step, opp.display_name(), steps_back])
 		await get_tree().create_timer(0.8).timeout
@@ -1805,9 +1810,9 @@ func _resolve_cell_effect(player_idx: int, chain_depth: int) -> void:
 	if effect.get("duel", false):
 		await _run_duel(player_idx, false, chain_depth)
 
-func _show_duel_dice(p_a: PlayerState, roll_a: int, p_b: PlayerState, roll_b: int) -> void:
+func _show_duel_dice(p_a: PlayerState, roll_a: int, p_b: PlayerState, roll_b: int, title: String = "Между собойчик") -> void:
 	if dice_overlay != null:
-		await dice_overlay.show_duel_roll(p_a.display_name(), _token_color(p_a), roll_a, p_b.display_name(), _token_color(p_b), roll_b, roll_a == roll_b)
+		await dice_overlay.show_duel_roll(p_a.display_name(), _token_color(p_a), roll_a, p_b.display_name(), _token_color(p_b), roll_b, roll_a == roll_b, title)
 
 func _run_duel(initiator_idx: int, is_richard_duel: bool = false, chain_depth: int = 0) -> void:
 	var opp_idx: int = 1 - initiator_idx
@@ -1821,7 +1826,7 @@ func _run_duel(initiator_idx: int, is_richard_duel: bool = false, chain_depth: i
 	
 	var roll_a: int = await _roll_dice_for(initiator_idx)
 	var roll_b: int = await _roll_dice_for(opp_idx)
-	await _show_duel_dice(p_a, roll_a, p_b, roll_b)
+	await _show_duel_dice(p_a, roll_a, p_b, roll_b, "Поединок веры" if is_richard_duel else "Между собойчик")
 	
 	while roll_a == roll_b:
 		_push_event("%s Ничья (%d : %d)! Переброс..." % [title, roll_a, roll_b])
@@ -1829,7 +1834,7 @@ func _run_duel(initiator_idx: int, is_richard_duel: bool = false, chain_depth: i
 		await get_tree().create_timer(0.75).timeout
 		roll_a = await _roll_dice_for(initiator_idx)
 		roll_b = await _roll_dice_for(opp_idx)
-		await _show_duel_dice(p_a, roll_a, p_b, roll_b)
+		await _show_duel_dice(p_a, roll_a, p_b, roll_b, "Поединок веры" if is_richard_duel else "Между собойчик")
 	
 	var winner_idx: int = initiator_idx if roll_a > roll_b else opp_idx
 	var loser_idx: int = opp_idx if roll_a > roll_b else initiator_idx
@@ -1918,6 +1923,15 @@ func _spawn_trap(cell_idx: int, owner_idx: int, kind: String) -> void:
 	marker.global_position = opp.route[cell_idx]
 	marker.z_index = 1
 
+	var trap_tex: Texture2D = ArtAssets.world_texture("trap_skeleton.png" if kind == "skeleton" else "trap_joker.png")
+	if trap_tex != null: # картинка Волны А3 вместо кружка с буквами
+		var icon := Sprite2D.new()
+		icon.texture = trap_tex
+		icon.scale = Vector2.ONE * (34.0 / maxf(trap_tex.get_width(), trap_tex.get_height()))
+		marker.add_child(icon)
+		skeleton_markers_root.add_child(marker)
+		traps.append({"cell": cell_idx, "owner": owner_idx, "kind": kind, "node": marker})
+		return
 	# значок поверх клетки: красный — скелет Скайрона, фиолетовый — Ловушка Джокера
 	var color: Color = Color(0.85, 0.12, 0.12) if kind == "skeleton" else Color(0.55, 0.2, 0.85)
 	var badge := Polygon2D.new()
@@ -1959,40 +1973,47 @@ func _build_finish_marker() -> void:
 	finish_marker.name = "FinishMarker"
 	finish_marker.z_index = 1
 	finish_marker.global_position = path_shared_node.get_child(path_shared_node.get_child_count() - 1).global_position
-	var gold := Color(1.0, 0.82, 0.15)
-	var dark := Color(0.45, 0.3, 0.0)
-	var disc := Polygon2D.new()
-	disc.polygon = _circle_points(27.0, 32)
-	disc.color = Color(1, 1, 1, 0.85)
-	finish_marker.add_child(disc)
-	var ring := Line2D.new()
-	ring.points = _circle_points(27.0, 32)
-	ring.closed = true
-	ring.width = 4.0
-	ring.default_color = dark
-	finish_marker.add_child(ring)
-	# чаша, ножка и основание кубка
-	for shape in [
-		[PackedVector2Array([Vector2(-13, -15), Vector2(13, -15), Vector2(10, 1), Vector2(4, 7), Vector2(-4, 7), Vector2(-10, 1)]), gold],
-		[PackedVector2Array([Vector2(-3, 7), Vector2(3, 7), Vector2(3, 13), Vector2(-3, 13)]), gold],
-		[PackedVector2Array([Vector2(-10, 13), Vector2(10, 13), Vector2(10, 18), Vector2(-10, 18)]), dark],
-	]:
-		var poly := Polygon2D.new()
-		poly.polygon = shape[0]
-		poly.color = shape[1]
-		finish_marker.add_child(poly)
-		var edge := Line2D.new()
-		edge.points = shape[0]
-		edge.closed = true
-		edge.width = 2.0
-		edge.default_color = dark
-		finish_marker.add_child(edge)
-	for side in [-1.0, 1.0]: # ручки
-		var handle := Line2D.new()
-		handle.points = PackedVector2Array([Vector2(13 * side, -12), Vector2(20 * side, -10), Vector2(18 * side, -2), Vector2(10 * side, 0)])
-		handle.width = 3.0
-		handle.default_color = dark
-		finish_marker.add_child(handle)
+	var cup_tex: Texture2D = ArtAssets.world_texture("obj_finish_cup.png")
+	if cup_tex != null: # золотой кубок Волны А3 вместо процедурного круга
+		var cup := Sprite2D.new()
+		cup.texture = cup_tex
+		cup.scale = Vector2.ONE * (62.0 / maxf(cup_tex.get_width(), cup_tex.get_height()))
+		finish_marker.add_child(cup)
+	else:
+		var gold := Color(1.0, 0.82, 0.15)
+		var dark := Color(0.45, 0.3, 0.0)
+		var disc := Polygon2D.new()
+		disc.polygon = _circle_points(27.0, 32)
+		disc.color = Color(1, 1, 1, 0.85)
+		finish_marker.add_child(disc)
+		var ring := Line2D.new()
+		ring.points = _circle_points(27.0, 32)
+		ring.closed = true
+		ring.width = 4.0
+		ring.default_color = dark
+		finish_marker.add_child(ring)
+		# чаша, ножка и основание кубка
+		for shape in [
+			[PackedVector2Array([Vector2(-13, -15), Vector2(13, -15), Vector2(10, 1), Vector2(4, 7), Vector2(-4, 7), Vector2(-10, 1)]), gold],
+			[PackedVector2Array([Vector2(-3, 7), Vector2(3, 7), Vector2(3, 13), Vector2(-3, 13)]), gold],
+			[PackedVector2Array([Vector2(-10, 13), Vector2(10, 13), Vector2(10, 18), Vector2(-10, 18)]), dark],
+		]:
+			var poly := Polygon2D.new()
+			poly.polygon = shape[0]
+			poly.color = shape[1]
+			finish_marker.add_child(poly)
+			var edge := Line2D.new()
+			edge.points = shape[0]
+			edge.closed = true
+			edge.width = 2.0
+			edge.default_color = dark
+			finish_marker.add_child(edge)
+		for side in [-1.0, 1.0]: # ручки
+			var handle := Line2D.new()
+			handle.points = PackedVector2Array([Vector2(13 * side, -12), Vector2(20 * side, -10), Vector2(18 * side, -2), Vector2(10 * side, 0)])
+			handle.width = 3.0
+			handle.default_color = dark
+			finish_marker.add_child(handle)
 	var lbl := Label.new()
 	lbl.text = "ФИНИШ"
 	lbl.position = Vector2(-60, 28)
@@ -2487,6 +2508,8 @@ func _process(delta: float) -> void:
 	_tick_turn_timer(delta / maxf(Engine.time_scale, 0.001))
 	if pause_button != null:
 		pause_button.disabled = is_busy or is_modal_open or is_auto_test or game_over or (players.size() == 2 and players[current_turn].is_ai)
+	if world_animator != null:
+		world_animator.fast_mode = _fast_mode()
 	if players.size() < 2 or player_cards.size() < 2:
 		return
 	_refresh_hero_slots()
@@ -2844,10 +2867,12 @@ func _try_cell_tap(local_pos: Vector2) -> void:
 	if token >= 0:
 		_show_player_info(token)
 		return
-	if is_busy or is_auto_test:
-		return
 	var hit: Dictionary = _cell_at(world)
 	if hit.is_empty():
+		if world_animator != null: # пасхалка: тап по миньону, только если не попали ни по герою, ни по клетке
+			world_animator.try_tap_minion(world)
+		return
+	if is_busy or is_auto_test:
 		return
 	_show_cell_popover(_cell_info(hit["idx"], hit["lane"]), hud.get_map_container().global_position + local_pos)
 

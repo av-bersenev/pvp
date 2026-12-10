@@ -8,6 +8,8 @@ extends SceneTree
 #   --frames  взять первые N кадров
 #   --size    размер одного кадра на выходе (по умолчанию 256x256)
 #   --align   bottom — ступни на 90% высоты кадра по центру X, поля 6% (по умолчанию); center — по центру (вихри, полёт)
+#   --uniform-scale  единый масштаб для всех кадров листа (по макс. ширине/высоте содержимого); включён по умолчанию
+#             для align=bottom, отключается --no-uniform-scale (присевший кадр не раздувается до размера остальных)
 #   --key-bg  вырезать однотонный фон по цвету угловых пикселей (flood-fill)
 # Код выхода 0 — файл записан.
 
@@ -48,14 +50,18 @@ func _run() -> void:
 		return
 	if args.has("frames"):
 		frames = frames.slice(0, clampi(int(args["frames"]), 1, frames.size()))
-	var strip: Image = Image.create(frame_size.x * frames.size(), frame_size.y, false, Image.FORMAT_RGBA8)
-	strip.fill(Color(0, 0, 0, 0))
-	for i in frames.size():
-		var img: Image = frames[i]
+	var uniform: bool = (align == "bottom" and not args.has("no-uniform-scale")) or args.has("uniform-scale")
+	var boxes: Array[Rect2i] = []
+	for img in frames:
 		img.convert(Image.FORMAT_RGBA8)
 		if key_bg:
 			_key_out(img)
-		var placed: Image = _place(img, frame_size, align)
+		boxes.append(img.get_used_rect())
+	var shared_k: float = _shared_scale(boxes, frame_size, align) if uniform else 0.0
+	var strip: Image = Image.create(frame_size.x * frames.size(), frame_size.y, false, Image.FORMAT_RGBA8)
+	strip.fill(Color(0, 0, 0, 0))
+	for i in frames.size():
+		var placed: Image = _place(frames[i], frame_size, align, shared_k)
 		strip.blit_rect(placed, Rect2i(Vector2i.ZERO, frame_size), Vector2i(i * frame_size.x, 0))
 	var out_path: String = str(args["output"])
 	var err: int = strip.save_png(out_path)
@@ -116,16 +122,28 @@ func _key_out(img: Image) -> void:
 			stack.append(p + Vector2i(0, -1))
 
 # Вписывает непрозрачную часть кадра в целевой размер с полями
-func _place(img: Image, size: Vector2i, align: String) -> Image:
+func _avail(size: Vector2i, align: String) -> Vector2:
+	return Vector2(size.x * (1.0 - 2.0 * MARGIN), size.y * ((FEET - MARGIN) if align == "bottom" else (1.0 - 2.0 * MARGIN)))
+
+# Единый коэффициент: по максимальным ширине и высоте содержимого среди всех кадров
+func _shared_scale(boxes: Array[Rect2i], size: Vector2i, align: String) -> float:
+	var max_w: int = 1
+	var max_h: int = 1
+	for b in boxes:
+		max_w = maxi(max_w, b.size.x)
+		max_h = maxi(max_h, b.size.y)
+	var av: Vector2 = _avail(size, align)
+	return minf(av.x / max_w, av.y / max_h)
+
+func _place(img: Image, size: Vector2i, align: String, shared_k: float = 0.0) -> Image:
 	var out: Image = Image.create(size.x, size.y, false, Image.FORMAT_RGBA8)
 	out.fill(Color(0, 0, 0, 0))
 	var box: Rect2i = img.get_used_rect()
 	if box.size.x <= 0 or box.size.y <= 0:
 		return out
 	var content: Image = img.get_region(box)
-	var avail_w: float = size.x * (1.0 - 2.0 * MARGIN)
-	var avail_h: float = size.y * ((FEET - MARGIN) if align == "bottom" else (1.0 - 2.0 * MARGIN))
-	var k: float = minf(avail_w / box.size.x, avail_h / box.size.y)
+	var av: Vector2 = _avail(size, align)
+	var k: float = shared_k if shared_k > 0.0 else minf(av.x / box.size.x, av.y / box.size.y)
 	var nw: int = maxi(1, roundi(box.size.x * k))
 	var nh: int = maxi(1, roundi(box.size.y * k))
 	content.resize(nw, nh, Image.INTERPOLATE_LANCZOS)

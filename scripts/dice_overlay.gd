@@ -93,11 +93,11 @@ func show_turn_roll(player_name: String, accent_color: Color, rolls: Array, raw:
 	await _fade_out(panel)
 
 # Поединок: два кубика друг напротив друга
-func show_duel_roll(name_a: String, color_a: Color, roll_a: int, name_b: String, color_b: Color, roll_b: int, is_tie: bool) -> void:
+func show_duel_roll(name_a: String, color_a: Color, roll_a: int, name_b: String, color_b: Color, roll_b: int, is_tie: bool, title: String = "Между собойчик") -> void:
 	if fast_mode or not is_inside_tree():
 		return
 	_live += 1
-	var panel: Control = _make_panel("Между собойчик", GOLD)
+	var panel: Control = _make_panel(title, GOLD)
 	var row: HBoxContainer = panel.get_meta("row")
 	var da := Die.new()
 	da.accent = color_a

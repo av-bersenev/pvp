@@ -4,6 +4,30 @@
 
 ---
 
+## 2026-12-09 — Живая карта (WorldAnimator), анимация чудищ и автозагрузчик Волны А3
+
+- **ID задачи:** `2026-12-09-04`
+- **Статус git:** не закоммичено
+- **Notion:** не трогали
+- **Изменённые файлы:**
+  - `scripts/world_animator.gd` — `WorldAnimator`: атмосфера (портал, вулкан, камни, блики, пыль, логова), чудища (дыхание, attack), слоты Волны А3 (`WORLD_SLOTS`), `trigger_prop`, `try_tap_minion`
+  - `scripts/art_assets.gd` — `monster_frames()`, `world_texture()`, подменяемые `monsters_dir` / `world_dir`
+  - `scripts/game_board.gd` — монтаж аниматора, выпад чудища через него, тап по миньону, ловушки и кубок финиша из спрайтов при наличии файлов, триггеры механизмов при телепорте/отбрасывании, заголовок дуэли
+  - `scripts/dice_overlay.gd` — параметр `title` у `show_duel_roll` («Поединок веры»)
+  - `tools/pack_spritesheet.gd` — единый масштаб кадров (`--uniform-scale` по умолчанию для `bottom`, `--no-uniform-scale`)
+  - `tests/scenarios.gd` — `_t_world_animator`
+  - `docs/UI.md`, `CLAUDE.md`, `scripts/build_info.gd`
+- **Проверки:**
+  - `--import` — без ошибок
+  - `tests/scenarios.gd` — `432 / 432`, `SCRIPT ERROR: 0`
+  - `tests/autorun.gd --games=25` — `25 / 25`, нарушений `0`, `SCRIPT ERROR: 0`
+  - `tests/autorun.gd --games=10 --ai` — `10 / 10`, нарушений `0`, `SCRIPT ERROR: 0`
+- **Скриншот** (1080×2340): `assets/incoming/preview_world_fx.png`
+- **Решения сверх ТЗ:** координаты слотов А3 выбраны по самой `PvP_Map.png`, а не пересчётом с `PvP_Mountain_Objects_With_Volcano.png`: раскладка того файла старая (1358×1158) и не совпадает с новой картой, поэтому позиции приблизительные и правятся в таблице `WORLD_SLOTS`; `WorldAnimator` — узел перед `DungeonMonsters`, `MapProps` вынесен соседом сразу после чудищ (иначе слои нельзя чередовать); вихрь на 33 рисуется под кружком клетки.
+- **Для ручной проверки:** живой вид атмосферы (в headless не рисуется), расстановка слотов при появлении настоящих спрайтов Волны А3.
+
+---
+
 ## 2026-12-09 — Живые герои (HeroActor), эффекты, кубик d6 и упаковщик спрайтов
 
 - **ID задачи:** `2026-12-09-03`

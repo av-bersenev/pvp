@@ -17,6 +17,14 @@ const SHEET_ANIMS: Dictionary = { # анимация -> [FPS, цикл]
 
 static var _cache: Dictionary = {} # путь -> Texture2D
 static var _frames_cache: Dictionary = {} # hero_id -> SpriteFrames или null
+# Чудища (Волна А2): monster_<id>_{idle,attack}.png, кадр 384×384; тесты подменяют папку
+static var monsters_dir: String = "res://assets/art/monsters/"
+const MONSTER_FRAME: int = 384
+const MONSTER_ANIMS: Dictionary = {"idle": [5.5, true], "attack": [10.0, false]}
+static var _monster_frames_cache: Dictionary = {}
+# Объекты и миньоны карты (Волна А3): assets/art/world/<файл>.png; тесты подменяют папку
+static var world_dir: String = "res://assets/art/world/"
+static var _world_cache: Dictionary = {}
 
 static func artifact_icon(artifact_id: String) -> Texture2D:
 	return _load(ARTIFACT_PATH % artifact_id)
@@ -82,3 +90,47 @@ static func _load_sheet(path: String) -> Texture2D:
 		return null
 	var img: Image = Image.load_from_file(path)
 	return ImageTexture.create_from_image(img) if img != null else null
+
+# SpriteFrames чудища из листов monster_<id>_{idle,attack}.png. Нет листа idle — null (рисуется статичная картинка).
+static func monster_frames(monster_id: String) -> SpriteFrames:
+	var key: String = monsters_dir + monster_id
+	if _monster_frames_cache.has(key):
+		return _monster_frames_cache[key]
+	var frames: SpriteFrames = null
+	for file_name in [monster_id] + MONSTER_ALIASES.get(monster_id, []):
+		var sf := SpriteFrames.new()
+		sf.remove_animation("default")
+		var ok: bool = false
+		for anim in MONSTER_ANIMS:
+			var tex: Texture2D = _load_sheet("%smonster_%s_%s.png" % [monsters_dir, file_name, anim])
+			if tex == null or tex.get_width() < MONSTER_FRAME:
+				continue
+			sf.add_animation(anim)
+			sf.set_animation_speed(anim, MONSTER_ANIMS[anim][0])
+			sf.set_animation_loop(anim, MONSTER_ANIMS[anim][1])
+			for i in tex.get_width() / MONSTER_FRAME:
+				var at := AtlasTexture.new()
+				at.atlas = tex
+				at.region = Rect2(i * MONSTER_FRAME, 0, MONSTER_FRAME, mini(MONSTER_FRAME, tex.get_height()))
+				sf.add_frame(anim, at)
+			ok = ok or anim == "idle"
+		if ok:
+			frames = sf
+			break
+	_monster_frames_cache[key] = frames
+	return frames
+
+static func clear_monster_frames() -> void:
+	_monster_frames_cache.clear()
+
+# Текстура из assets/art/world/ по имени файла; нет файла — null
+static func world_texture(file_name: String) -> Texture2D:
+	var key: String = world_dir + file_name
+	if _world_cache.has(key):
+		return _world_cache[key]
+	var tex: Texture2D = _load_sheet(key)
+	_world_cache[key] = tex
+	return tex
+
+static func clear_world_cache() -> void:
+	_world_cache.clear()

@@ -1,0 +1,386 @@
+class_name WorldAnimator
+extends Node2D
+# Живая карта. Монтируется между WorldMap и WorldCellsLayer и никогда не перекрывает кружки клеток, подсветку и фишки:
+#   • MapAmbientFX (под DungeonMonsters) — процедурная атмосфера: вихрь портала 33 и свечение 34, кратер вулкана,
+#     искры, падающие камешки, блики на наградах, пыль подземелья, паутина/угли/туман логов;
+#   • MapProps (над DungeonMonsters) — спрайты объектов и миньонов Волны А3 из assets/art/world/ (подхватываются сами);
+#   • дыхание и атака трёх чудищ (покадровые листы Волны А2 или статичная картинка с «дыханием»).
+# В fast_mode (headless, автотест) ничего не рисуется и не тикает. Игра НЕ читает assets/incoming/:
+# координаты слотов запечены в WORLD_SLOTS (мир 1080 × 1570.96).
+
+const GOLD := Color("#F9D87E")
+const MONSTER_NODES: Dictionary = {"spider": "Spider", "ash_born": "AshBorn", "abyss_king": "AbyssKing"}
+
+# Слоты Волны А3. kind: anim — покадровый (frame — размер кадра в файле, fps, loop), static — один кадр.
+# size — сторона спрайта в мире. float — амплитуда парения. emote — тап-пасхалка у миньонов (npc_*).
+# Позиции сняты с PvP_Map.png (центры слотов); подгоняются правкой этой таблицы.
+const WORLD_SLOTS: Dictionary = {
+	"volcano_plume": {"file": "obj_volcano_plume_idle.png", "kind": "anim", "frame": Vector2i(512, 384), "fps": 5.0, "loop": true, "pos": Vector2(539, 150), "size": 300.0},
+	"mountain_troll": {"file": "npc_mountain_troll_idle.png", "kind": "anim", "frame": Vector2i(256, 256), "fps": 5.0, "loop": true, "pos": Vector2(655, 405), "size": 96.0, "emote": "!"},
+	"bat_small": {"file": "npc_bat_small_idle.png", "kind": "anim", "frame": Vector2i(192, 192), "fps": 8.0, "loop": true, "pos": Vector2(300, 150), "size": 64.0, "emote": "?"},
+	"gargoyle": {"file": "npc_gargoyle_idle.png", "kind": "anim", "frame": Vector2i(256, 256), "fps": 7.0, "loop": true, "pos": Vector2(800, 175), "size": 84.0, "emote": "!"},
+	"white_mage": {"file": "npc_white_mage_idle.png", "kind": "anim", "frame": Vector2i(256, 256), "fps": 5.0, "loop": true, "pos": Vector2(320, 520), "size": 78.0, "emote": "?"},
+	"crimson_mystic": {"file": "npc_crimson_mystic_idle.png", "kind": "anim", "frame": Vector2i(256, 256), "fps": 6.0, "loop": true, "pos": Vector2(760, 520), "size": 78.0, "emote": "♥"},
+	"pink_drake": {"file": "npc_pink_drake_idle.png", "kind": "anim", "frame": Vector2i(192, 192), "fps": 6.0, "loop": true, "pos": Vector2(95, 845), "size": 64.0, "emote": "♥"},
+	"pink_imp": {"file": "npc_pink_imp_idle.png", "kind": "anim", "frame": Vector2i(192, 192), "fps": 8.0, "loop": true, "pos": Vector2(165, 828), "size": 54.0, "emote": "♥"},
+	"emerald_serpent": {"file": "npc_emerald_serpent_idle.png", "kind": "anim", "frame": Vector2i(256, 256), "fps": 6.0, "loop": true, "pos": Vector2(930, 840), "size": 78.0, "emote": "?"},
+	"catapult_left": {"file": "obj_catapult_left_anim.png", "kind": "anim", "frame": Vector2i(256, 256), "fps": 8.0, "loop": false, "pos": Vector2(500, 650), "size": 72.0},
+	"catapult_right": {"file": "obj_catapult_right_anim.png", "kind": "anim", "frame": Vector2i(256, 256), "fps": 8.0, "loop": false, "pos": Vector2(700, 560), "size": 72.0},
+	"smoke_puff": {"file": "obj_smoke_puff_anim.png", "kind": "anim", "frame": Vector2i(256, 256), "fps": 8.0, "loop": false, "pos": Vector2(170, 590), "size": 64.0},
+	"watchtower": {"file": "obj_watchtower.png", "kind": "static", "pos": Vector2(393, 392), "size": 64.0},
+	"island_sword": {"file": "prop_island_sword.png", "kind": "static", "pos": Vector2(108, 205), "size": 44.0, "float": 3.0},
+	"island_bow": {"file": "prop_island_bow.png", "kind": "static", "pos": Vector2(171, 198), "size": 44.0, "float": 3.0},
+	"island_shield": {"file": "prop_island_shield.png", "kind": "static", "pos": Vector2(232, 205), "size": 44.0, "float": 3.0},
+	"island_skull": {"file": "prop_island_skull.png", "kind": "static", "pos": Vector2(930, 238), "size": 44.0, "float": 3.0},
+	"island_crown": {"file": "prop_island_crown.png", "kind": "static", "pos": Vector2(987, 231), "size": 44.0, "float": 3.0},
+	"island_grimoire": {"file": "prop_island_grimoire.png", "kind": "static", "pos": Vector2(1041, 238), "size": 44.0, "float": 3.0},
+	"torch_1": {"file": "obj_dungeon_torch.png", "kind": "static", "pos": Vector2(655, 985), "size": 40.0, "torch": true},
+	"torch_2": {"file": "obj_dungeon_torch.png", "kind": "static", "pos": Vector2(868, 985), "size": 40.0, "torch": true},
+	"torch_3": {"file": "obj_dungeon_torch.png", "kind": "static", "pos": Vector2(228, 1175), "size": 40.0, "torch": true},
+	"torch_4": {"file": "obj_dungeon_torch.png", "kind": "static", "pos": Vector2(405, 1175), "size": 40.0, "torch": true},
+}
+const PORTAL_FILE: String = "obj_portal_vortex.png"
+
+var fast_mode: bool = false
+var ambient: Node2D # MapAmbientFX
+var props: Node2D # MapProps
+var monsters_root: Node2D # DungeonMonsters (создан сценой)
+var left_route: Array[Vector2] = []
+var shared_route: Array[Vector2] = []
+var _time: float = 0.0
+var _monsters: Dictionary = {} # id -> {node, base_pos, base_scale, anim: AnimatedSprite2D, phase, attacking}
+var _slot_nodes: Dictionary = {} # id -> Node2D (спрайт слота)
+var _slot_base: Dictionary = {} # id -> Vector2
+var _vortex: Sprite2D
+var _emote_busy: Dictionary = {}
+
+class Ambient extends Node2D:
+	var owner_anim: WorldAnimator
+	func _draw() -> void:
+		if owner_anim != null:
+			owner_anim._draw_ambient(self)
+
+# Строит два слоя рядом с картой: MapAmbientFX под чудищами, MapProps над ними (оба под WorldCellsLayer)
+func mount(parent: Node, monsters: Node2D) -> void:
+	monsters_root = monsters
+	name = "WorldAnimator"
+	parent.add_child(self)
+	parent.move_child(self, monsters.get_index()) # сам WorldAnimator — перед чудищами
+	ambient = Ambient.new()
+	(ambient as Ambient).owner_anim = self
+	ambient.name = "MapAmbientFX"
+	add_child(ambient) # дети рисуются вместе с WorldAnimator, то есть под чудищами
+	props = Node2D.new()
+	props.name = "MapProps"
+	parent.add_child(props)
+	parent.move_child(props, monsters.get_index() + 1) # над чудищами, под клетками
+	_setup_monsters()
+	reload_world()
+
+func set_routes(left: Array[Vector2], shared: Array[Vector2]) -> void:
+	left_route = left
+	shared_route = shared
+	_place_portal()
+
+# --- чудища ---
+func _setup_monsters() -> void:
+	_monsters.clear()
+	var phase: float = 0.0
+	for mid in MONSTER_NODES:
+		var node: Sprite2D = monsters_root.get_node_or_null(MONSTER_NODES[mid])
+		if node == null:
+			continue
+		var entry := {"node": node, "base_pos": node.position, "base_scale": node.scale, "anim": null, "phase": phase, "attacking": false}
+		phase += 2.1
+		_monsters[mid] = entry
+	reload_monsters()
+
+# Подхват покадровых листов Волны А2: AnimatedSprite2D с теми же позицией, масштабом и фильтром
+func reload_monsters() -> void:
+	for mid in _monsters:
+		var e: Dictionary = _monsters[mid]
+		var old: AnimatedSprite2D = e["anim"]
+		if old != null and is_instance_valid(old):
+			old.queue_free()
+		e["anim"] = null
+		var node: Sprite2D = e["node"]
+		node.visible = true
+		var frames: SpriteFrames = ArtAssets.monster_frames(mid)
+		if frames == null:
+			continue
+		var a := AnimatedSprite2D.new()
+		a.sprite_frames = frames
+		a.position = node.position
+		a.scale = node.scale * (float(node.texture.get_width()) / ArtAssets.MONSTER_FRAME if node.texture != null else 1.0)
+		a.texture_filter = node.texture_filter
+		monsters_root.add_child(a)
+		a.play("idle")
+		a.animation_finished.connect(_on_monster_anim_finished.bind(mid))
+		node.visible = false
+		e["anim"] = a
+		e["base_scale"] = a.scale
+
+func _on_monster_anim_finished(mid: String) -> void:
+	var e: Dictionary = _monsters.get(mid, {})
+	var a: AnimatedSprite2D = e.get("anim", null)
+	if a != null and is_instance_valid(a) and a.animation == "attack":
+		a.play("idle")
+
+func monster_uses_sprites(mid: String) -> bool:
+	return _monsters.has(mid) and _monsters[mid]["anim"] != null
+
+# Атака чудища: покадровый attack (если есть) и рывок к цели; затем возврат в покой
+func play_monster_attack(mid: String, target_pos: Vector2) -> void:
+	if fast_mode or not _monsters.has(mid):
+		return
+	var e: Dictionary = _monsters[mid]
+	var visual: Node2D = e["anim"] if e["anim"] != null else e["node"]
+	var a: AnimatedSprite2D = e["anim"]
+	if a != null and a.sprite_frames.has_animation("attack"):
+		a.play("attack")
+	e["attacking"] = true
+	var home: Vector2 = e["base_pos"]
+	var home_scale: Vector2 = e["base_scale"]
+	var tw := create_tween()
+	tw.tween_property(visual, "position", home + (target_pos - home).limit_length(40.0), 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(visual, "scale", home_scale * 1.18, 0.14)
+	tw.tween_property(visual, "position", home, 0.25)
+	tw.parallel().tween_property(visual, "scale", home_scale, 0.25)
+	await tw.finished
+	e["attacking"] = false
+
+# --- объекты и миньоны Волны А3 ---
+# (Пере)загружает слоты из ArtAssets.world_dir: есть файл — появляется спрайт, нет — слот пуст
+func reload_world() -> void:
+	for id in _slot_nodes:
+		if is_instance_valid(_slot_nodes[id]):
+			_slot_nodes[id].queue_free()
+	_slot_nodes.clear()
+	_slot_base.clear()
+	for id in WORLD_SLOTS:
+		var slot: Dictionary = WORLD_SLOTS[id]
+		var tex: Texture2D = ArtAssets.world_texture(slot["file"])
+		if tex == null:
+			continue
+		var node: Node2D
+		if slot["kind"] == "anim":
+			var fs: Vector2i = slot["frame"]
+			var count: int = maxi(1, tex.get_width() / fs.x)
+			var sf := SpriteFrames.new()
+			sf.remove_animation("default")
+			sf.add_animation("anim")
+			sf.set_animation_speed("anim", slot["fps"])
+			sf.set_animation_loop("anim", slot["loop"])
+			for i in count:
+				var at := AtlasTexture.new()
+				at.atlas = tex
+				at.region = Rect2(i * fs.x, 0, fs.x, mini(fs.y, tex.get_height()))
+				sf.add_frame("anim", at)
+			var a := AnimatedSprite2D.new()
+			a.sprite_frames = sf
+			a.scale = Vector2.ONE * (float(slot["size"]) / maxf(fs.x, fs.y))
+			if slot["loop"]:
+				a.play("anim")
+			else:
+				a.animation = "anim" # катапульты и дым стоят на кадре 0, пока не вызван trigger_prop
+				a.frame = 0
+			node = a
+		else:
+			var spr := Sprite2D.new()
+			spr.texture = tex
+			spr.scale = Vector2.ONE * (float(slot["size"]) / maxf(tex.get_width(), tex.get_height()))
+			node = spr
+		node.name = "Slot_" + id
+		node.position = slot["pos"]
+		node.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		props.add_child(node)
+		_slot_nodes[id] = node
+		_slot_base[id] = slot["pos"]
+	_place_portal()
+
+func slot_loaded(id: String) -> bool:
+	return _slot_nodes.has(id)
+
+func slot_node(id: String) -> Node2D:
+	return _slot_nodes.get(id, null)
+
+# Вращающийся вихрь на клетке 33 (спрайт, если есть файл; иначе рисуется процедурно в _draw_ambient)
+func _place_portal() -> void:
+	if is_instance_valid(_vortex):
+		_vortex.queue_free()
+		_vortex = null
+	var tex: Texture2D = ArtAssets.world_texture(PORTAL_FILE)
+	if tex == null or props == null or shared_route.size() < 2:
+		return
+	_vortex = Sprite2D.new()
+	_vortex.name = "PortalVortex"
+	_vortex.texture = tex
+	_vortex.scale = Vector2.ONE * (60.0 / maxf(tex.get_width(), tex.get_height()))
+	_vortex.position = shared_route[1] # shared_route[0] — клетка 32, [1] — 33
+	props.add_child(_vortex)
+
+# Проиграть анимации механизмов и дыма рядом с точкой (телепорт, отбрасывание)
+func trigger_nearby(world_pos: Vector2, radius: float = 260.0) -> void:
+	if fast_mode:
+		return
+	for id in ["catapult_left", "catapult_right", "smoke_puff"]:
+		if _slot_nodes.has(id) and _slot_nodes[id].position.distance_to(world_pos) <= radius:
+			trigger_prop(id)
+
+func trigger_prop(id: String) -> void:
+	var n: Node2D = _slot_nodes.get(id, null)
+	if n is AnimatedSprite2D:
+		n.frame = 0
+		n.play("anim")
+
+# Тап по миньону (npc_*): подпрыгивание и значок-эмоция 0.8 с. true — тап поглощён.
+func try_tap_minion(world_pos: Vector2) -> bool:
+	for id in _slot_nodes:
+		var slot: Dictionary = WORLD_SLOTS[id]
+		if not slot.has("emote") or _emote_busy.has(id):
+			continue
+		var n: Node2D = _slot_nodes[id]
+		if n.position.distance_to(world_pos) > float(slot["size"]) * 0.6:
+			continue
+		_emote_busy[id] = true
+		var base: Vector2 = _slot_base[id]
+		var label := Label.new()
+		label.text = slot["emote"]
+		label.add_theme_font_size_override("font_size", 30)
+		label.add_theme_color_override("font_color", GOLD)
+		label.add_theme_color_override("font_outline_color", Color.BLACK)
+		label.add_theme_constant_override("outline_size", 8)
+		label.position = base + Vector2(-10, -float(slot["size"]) * 0.7 - 24)
+		props.add_child(label)
+		if not fast_mode:
+			var tw := create_tween()
+			tw.tween_property(n, "position:y", base.y - 12.0, 0.12).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+			tw.tween_property(n, "position:y", base.y, 0.14).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
+			var tw2 := label.create_tween()
+			tw2.tween_property(label, "position:y", label.position.y - 18.0, 0.8)
+			tw2.parallel().tween_property(label, "modulate:a", 0.0, 0.8).set_delay(0.4)
+			tw2.tween_callback(label.queue_free)
+			tw2.tween_callback(func(): _emote_busy.erase(id))
+		else:
+			label.queue_free()
+			_emote_busy.erase(id)
+		return true
+	return false
+
+# --- тик ---
+func _process(delta: float) -> void:
+	if fast_mode:
+		return
+	_time += delta
+	for mid in _monsters:
+		var e: Dictionary = _monsters[mid]
+		if e["attacking"]:
+			continue
+		var visual: Node2D = e["anim"] if e["anim"] != null else e["node"]
+		if e["anim"] == null: # статичная картинка: дыхание и лёгкое покачивание у каждого чудища в своей фазе
+			var k: float = sin(_time * 1.6 + e["phase"])
+			visual.scale = e["base_scale"] * Vector2(1.0 - 0.012 * k, 1.0 + 0.03 * k)
+			visual.position = e["base_pos"] + Vector2(sin(_time * 0.9 + e["phase"]) * 1.2, -1.5 * k)
+	for id in _slot_nodes:
+		var slot: Dictionary = WORLD_SLOTS[id]
+		if slot.has("float") and not _emote_busy.has(id):
+			_slot_nodes[id].position.y = _slot_base[id].y + sin(_time * 1.3 + _slot_base[id].x * 0.05) * float(slot["float"])
+	if is_instance_valid(_vortex):
+		_vortex.rotation += delta * 1.6
+	ambient.queue_redraw()
+
+# --- процедурная атмосфера ---
+func _draw_ambient(c: Node2D) -> void:
+	if fast_mode:
+		return
+	var t: float = _time
+	# вулкан: тёплое пульсирующее свечение кратера и восходящие угольки
+	var crater := Vector2(539, 236)
+	var pulse: float = 0.5 + 0.5 * sin(t * 1.7)
+	c.draw_circle(crater, 46.0 + 6.0 * pulse, Color(1.0, 0.45, 0.1, 0.18 + 0.12 * pulse))
+	_particles(c, crater, 16, 0.22, 110.0, 34.0, Color(1.0, 0.6, 0.2), 3.4, -1.0)
+	# падающие камешки левого парящего острова (слева от 20–22)
+	_particles(c, Vector2(120, 330), 5, 0.12, 130.0, 14.0, Color(0.55, 0.5, 0.7), 2.2, 1.0)
+	# блики на кристаллах и клетках наград
+	for pos in _sparkle_points():
+		var ph: float = fmod(t * 0.35 + pos.x * 0.013, 1.0)
+		var a: float = maxf(0.0, sin(ph * PI)) if ph < 0.35 else 0.0
+		if a > 0.0:
+			_star(c, pos, 6.0 * a, Color(1, 1, 0.85, a))
+	# портал 33: процедурный вихрь, если нет спрайта; выход 34: мягкое синее свечение
+	if shared_route.size() > 2:
+		var p33: Vector2 = shared_route[1]
+		if not is_instance_valid(_vortex):
+			_vortex_draw(c, p33 + Vector2(0, -2), 26.0)
+		var p34: Vector2 = shared_route[2]
+		c.draw_circle(p34, 30.0 + 3.0 * sin(t * 2.0), Color(0.3, 0.6, 1.0, 0.16))
+	# подземелье: плавающие пылинки и тлеющие искры
+	for i in 14:
+		var ph2: float = fmod(t * 0.03 + i * 0.0719, 1.0)
+		var x: float = fmod(i * 173.0 + ph2 * 400.0, 1080.0)
+		var y: float = 930.0 + fmod(i * 97.0, 600.0) + sin(t * 0.8 + i) * 6.0
+		c.draw_circle(Vector2(x, y), 1.6, Color(1.0, 0.8, 0.45, 0.35 + 0.25 * sin(t * 1.5 + i)))
+	for id in _slot_nodes: # живой огонёк факелов поверх спрайта-основы
+		if WORLD_SLOTS[id].get("torch", false):
+			var fl: float = 0.6 + 0.4 * sin(t * 9.0 + _slot_base[id].x) * sin(t * 4.3)
+			c.draw_circle(_slot_base[id] + Vector2(0, -12), 12.0 * fl + 6.0, Color(1.0, 0.55, 0.15, 0.25 * fl))
+	_lairs(c, t)
+
+func _sparkle_points() -> Array:
+	var out: Array = []
+	for i in [23, 24, 25, 30]:
+		if left_route.size() > i:
+			out.append(left_route[i])
+	for i in [62, 63, 80]:
+		if shared_route.size() > i - 32:
+			out.append(shared_route[i - 32])
+	out.append(Vector2(1020, 748)) # кристаллы у клеток 5–6 справа
+	return out
+
+func _lairs(c: Node2D, t: float) -> void:
+	# паук (44–47): нити паутины в верхних углах проёма и редкий блик глаз
+	var web := Color(1, 1, 1, 0.22)
+	for corner in [Vector2(660, 905), Vector2(868, 905)]:
+		var sx: float = 1.0 if corner.x < 760 else -1.0
+		for k in 3:
+			c.draw_line(corner, corner + Vector2(sx * (22 + 14 * k), 10 + 18 * k), web, 1.2)
+		c.draw_arc(corner, 22.0, deg_to_rad(0 if sx > 0 else 90), deg_to_rad(90 if sx > 0 else 180), 8, web, 1.0)
+	if sin(t * 0.55) > 0.96:
+		c.draw_circle(Vector2(745, 1012), 2.2, Color(1, 0.9, 0.3, 0.9))
+		c.draw_circle(Vector2(779, 1012), 2.2, Color(1, 0.9, 0.3, 0.9))
+	# рождённый в пепле (66–69): угли и оранжевое мерцание
+	var flick: float = 0.5 + 0.5 * sin(t * 7.0) * sin(t * 3.1)
+	c.draw_circle(Vector2(312, 1190), 52.0, Color(1.0, 0.4, 0.1, 0.07 + 0.07 * flick))
+	_particles(c, Vector2(312, 1230), 12, 0.3, 70.0, 40.0, Color(1.0, 0.55, 0.15), 3.2, -1.0)
+	# король бездны (81–86): фиолетово-синий туман и тени из ямы
+	for i in 8:
+		var ph: float = fmod(t * 0.12 + i * 0.125, 1.0)
+		var x: float = 525.0 + sin(i * 2.3 + t * 0.4) * 110.0
+		c.draw_circle(Vector2(x, 1510.0 - ph * 70.0), 22.0 + ph * 18.0, Color(0.45, 0.3, 0.85, 0.26 * (1.0 - ph)))
+	_particles(c, Vector2(525, 1500), 10, 0.18, 80.0, 110.0, Color(0.35, 0.25, 0.6), 2.6, -1.0)
+
+# Частицы без состояния: i-я частица — функция времени. dir −1 — вверх, +1 — вниз
+func _particles(c: Node2D, origin: Vector2, count: int, speed: float, height: float, spread: float, color: Color, r: float, dir: float) -> void:
+	for i in count:
+		var ph: float = fmod(_time * speed + i / float(count), 1.0)
+		var x: float = origin.x + sin(i * 7.13) * spread + sin(ph * 6.0 + i) * 5.0
+		var y: float = origin.y + dir * ph * height
+		c.draw_circle(Vector2(x, y), r * (1.0 - ph * 0.5), Color(color, 0.9 * (1.0 - ph)))
+
+func _vortex_draw(c: Node2D, at: Vector2, radius: float) -> void:
+	c.draw_circle(at, radius, Color(0.1, 0.5, 0.55, 0.25))
+	for arm in 3:
+		var pts := PackedVector2Array()
+		for i in 22:
+			var u: float = i / 21.0
+			var a: float = _time * 2.4 + arm * TAU / 3.0 + u * 5.0
+			pts.append(at + Vector2(cos(a), sin(a)) * radius * (1.0 - u * 0.85))
+		c.draw_polyline(pts, Color(0.37, 0.91, 0.84, 0.75), 2.5, true)
+	for i in 6: # втягивающиеся искорки
+		var ph: float = fmod(_time * 0.8 + i / 6.0, 1.0)
+		var a2: float = i * 1.9 + ph * 3.0
+		c.draw_circle(at + Vector2(cos(a2), sin(a2)) * radius * 1.4 * (1.0 - ph), 1.8, Color(0.8, 1, 0.95, 1.0 - ph))
+
+func _star(c: Node2D, at: Vector2, r: float, color: Color) -> void:
+	c.draw_line(at - Vector2(r, 0), at + Vector2(r, 0), color, 1.6)
+	c.draw_line(at - Vector2(0, r), at + Vector2(0, r), color, 1.6)

@@ -105,6 +105,7 @@ func _run() -> void:
 	_t_player_info()
 	_t_world_map()
 	await _t_hero_actor_and_fx()
+	await _t_world_animator()
 	await _t_auto_skip()
 	await _t_poison_arrow()
 	await _t_cell_30()
@@ -1217,6 +1218,126 @@ func _t_hero_actor_and_fx() -> void:
 	if strip != null:
 		_check(strip.get_pixel(5, 5).a == 0.0 and strip.get_pixel(128, 150).a == 1.0, "фон вырезан, герой на месте")
 	for f in ["grid.png", "strip.png"]:
+		DirAccess.remove_absolute(tmp.path_join(f))
+	DirAccess.remove_absolute(tmp)
+
+# WorldAnimator: слои карты, быстрый режим, листы Волн А2 и А3, пасхалка миньона, ловушки, упаковщик с единым масштабом
+func _t_world_animator() -> void:
+	print("== Живая карта (WorldAnimator)")
+	var wa: WorldAnimator = board.world_animator
+	var vp: Node = board.board_viewport
+	_check(wa != null and wa.get_parent() == vp and wa.ambient != null and wa.props != null, "WorldAnimator создан, есть MapAmbientFX и MapProps")
+	var i_map: int = vp.get_node("WorldMap").get_index()
+	var i_cells: int = vp.get_node("WorldCellsLayer").get_index()
+	var i_lairs: int = vp.get_node("DungeonMonsters").get_index()
+	_check(i_map < wa.get_index() and wa.get_index() < i_lairs and i_lairs < wa.props.get_index() and wa.props.get_index() < i_cells
+		and i_cells < vp.get_node("HighlightLayer").get_index() and i_cells < vp.get_node("Players").get_index(),
+		"слои: карта → атмосфера → чудища → объекты → кружки клеток → подсветка и герои")
+	await process_frame
+	wa._process(5.0)
+	_check(wa.fast_mode and wa._time == 0.0 and wa.ambient.get_child_count() == 0, "в быстром режиме атмосфера не тикает")
+	await wa.play_monster_attack("spider", Vector2(700, 1050))
+	_check(true, "атака чудища в быстром режиме возвращается сразу")
+
+	var base: String = OS.get_user_data_dir()
+	var mdir: String = base.path_join("test_monsters/")
+	var wdir: String = base.path_join("test_world/")
+	DirAccess.make_dir_recursive_absolute(mdir)
+	DirAccess.make_dir_recursive_absolute(wdir)
+	var sheet2: Image = Image.create(768, 384, false, Image.FORMAT_RGBA8)
+	sheet2.fill(Color(0.8, 0.2, 0.2, 1))
+	sheet2.save_png(mdir + "monster_spider_idle.png")
+	sheet2.save_png(mdir + "monster_spider_attack.png")
+	sheet2.save_png(mdir + "monster_ashborn_idle.png") # файл под псевдонимом
+	var strip4: Image = Image.create(1024, 256, false, Image.FORMAT_RGBA8)
+	strip4.fill(Color(0.3, 0.7, 0.9, 1))
+	for f in ["npc_white_mage_idle.png", "obj_catapult_left_anim.png", "prop_island_sword.png", "trap_skeleton.png", "trap_joker.png"]:
+		strip4.save_png(wdir + f)
+	var old_m: String = ArtAssets.monsters_dir
+	var old_w: String = ArtAssets.world_dir
+	ArtAssets.monsters_dir = mdir
+	ArtAssets.world_dir = wdir
+	ArtAssets.clear_monster_frames()
+	ArtAssets.clear_world_cache()
+	var mf: SpriteFrames = ArtAssets.monster_frames("spider")
+	_check(mf != null and mf.get_frame_count("idle") == 2 and mf.get_animation_speed("idle") == 5.5 and mf.get_animation_speed("attack") == 10.0
+		and not mf.get_animation_loop("attack") and ArtAssets.monster_frames("ash_born") != null and ArtAssets.monster_frames("abyss_king") == null,
+		"monster_frames: idle 5.5 FPS, attack 10 FPS без цикла, псевдоним ash_born, нет листа — null")
+	wa.reload_monsters()
+	var spider_anim: AnimatedSprite2D = wa._monsters["spider"]["anim"]
+	var spider_static: Sprite2D = vp.get_node("DungeonMonsters/Spider")
+	_check(spider_anim != null and spider_anim.animation == "idle" and spider_anim.position == spider_static.position and not spider_static.visible
+		and wa._monsters["abyss_king"]["anim"] == null and vp.get_node("DungeonMonsters/AbyssKing").visible, "лист подключён вместо статики, у чудища без листа — прежняя картинка")
+	wa.reload_world()
+	var mage: Node2D = wa.slot_node("white_mage")
+	_check(wa.slot_loaded("white_mage") and mage is AnimatedSprite2D and mage.sprite_frames.get_frame_count("anim") == 4 and mage.is_playing()
+		and wa.slot_loaded("island_sword") and wa.slot_node("island_sword") is Sprite2D and not wa.slot_loaded("gargoyle"),
+		"слоты Волны А3: миньон (4 кадра, цикл), эмблема острова; чужие слоты пусты")
+	var cat: AnimatedSprite2D = wa.slot_node("catapult_left")
+	_check(cat != null and cat.frame == 0 and not cat.is_playing(), "катапульта стоит на кадре 0")
+	wa.trigger_prop("catapult_left")
+	_check(cat.is_playing(), "trigger_prop проигрывает анимацию катапульты")
+	var tap_pos: Vector2 = mage.position
+	_check(wa.try_tap_minion(tap_pos) and not wa.try_tap_minion(tap_pos + Vector2(400, 0)), "тап по миньону срабатывает, мимо — нет")
+	_check(not wa.try_tap_minion(wa.slot_node("island_sword").position), "эмблемы острова не отзываются на тап")
+	_setup(40, 60)
+	board._spawn_trap(45, 0, "skeleton")
+	board._spawn_trap(46, 0, "joker")
+	var marker_ok: bool = board.traps.size() == 2
+	for t in board.traps:
+		marker_ok = marker_ok and t["node"].get_child(0) is Sprite2D and t["node"].find_children("*", "Label", true, false).is_empty()
+	_check(marker_ok, "ловушки рисуются спрайтами trap_skeleton / trap_joker вместо «СК» и «ДЖ»")
+	board._clear_traps()
+	# назад к штатным папкам: слоты и чудища снова пустые
+	for f in ["monster_spider_idle.png", "monster_spider_attack.png", "monster_ashborn_idle.png"]:
+		DirAccess.remove_absolute(mdir + f)
+	for f in ["npc_white_mage_idle.png", "obj_catapult_left_anim.png", "prop_island_sword.png", "trap_skeleton.png", "trap_joker.png"]:
+		DirAccess.remove_absolute(wdir + f)
+	DirAccess.remove_absolute(mdir)
+	DirAccess.remove_absolute(wdir)
+	ArtAssets.monsters_dir = old_m
+	ArtAssets.world_dir = old_w
+	ArtAssets.clear_monster_frames()
+	ArtAssets.clear_world_cache()
+	wa.reload_monsters()
+	wa.reload_world()
+	_check(not wa.slot_loaded("white_mage") and not wa.monster_uses_sprites("spider") and spider_static.visible, "без листов карта и чудища возвращаются к статике")
+
+	# заголовок окна дуэли
+	var dov: DiceOverlay = board.dice_overlay
+	dov.fast_mode = false
+	Engine.time_scale = 40.0
+	dov.show_duel_roll("А", Color.RED, 2, "Б", Color.BLUE, 5, false, "Поединок веры")
+	await process_frame
+	var titles: Array = dov.find_children("*", "Label", true, false).map(func(l): return l.text)
+	_check("Поединок веры" in titles, "DiceOverlay.show_duel_roll принимает заголовок «Поединок веры»")
+	for k in 600:
+		if dov.is_idle():
+			break
+		await process_frame
+	dov.fast_mode = true
+
+	# упаковщик: два кадра разной высоты — единый масштаб не раздувает низкий кадр
+	var tmp: String = base.path_join("pack_test2")
+	DirAccess.make_dir_recursive_absolute(tmp)
+	var tall: Image = Image.create(256, 256, false, Image.FORMAT_RGBA8)
+	tall.fill_rect(Rect2i(100, 40, 60, 200), Color.RED)
+	var low: Image = Image.create(256, 256, false, Image.FORMAT_RGBA8)
+	low.fill_rect(Rect2i(100, 140, 60, 100), Color.BLUE)
+	tall.save_png(tmp.path_join("f01.png"))
+	low.save_png(tmp.path_join("f02.png"))
+	var heights: Array = []
+	for flag in ["--uniform-scale", "--no-uniform-scale"]:
+		OS.execute(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"), "--script", "res://tools/pack_spritesheet.gd",
+			"--", "--input=" + tmp, "--size=256x256", flag, "--output=" + tmp.path_join("out.png")], [])
+		var out: Image = Image.load_from_file(tmp.path_join("out.png"))
+		var h1: int = out.get_region(Rect2i(0, 0, 256, 256)).get_used_rect().size.y
+		var h2: int = out.get_region(Rect2i(256, 0, 256, 256)).get_used_rect().size.y
+		heights.append([h1, h2])
+	_check(heights[0][1] * 1.7 < heights[0][0],
+		"единый масштаб: низкий кадр вдвое ниже высокого (%s)" % str(heights[0]))
+	_check(absi(heights[1][0] - heights[1][1]) <= 2, "--no-uniform-scale: кадры вписываются по отдельности (%s)" % str(heights[1]))
+	for f in ["f01.png", "f02.png", "out.png"]:
 		DirAccess.remove_absolute(tmp.path_join(f))
 	DirAccess.remove_absolute(tmp)
 
