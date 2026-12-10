@@ -1,6 +1,9 @@
 [gd_resource type="Theme" format=3]
 
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_ynf6h"]
+[ext_resource type="FontFile" path="res://assets/fonts/PTSerif-Bold.ttf" id="1_tunpr"]
+[ext_resource type="FontFile" path="res://assets/fonts/PTSerif-Regular.ttf" id="2_vik1w"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_ku8iy"]
 bg_color = Color(0.043137256, 0.14509805, 0.2784314, 1)
 border_width_left = 3
 border_width_top = 3
@@ -15,7 +18,7 @@ corner_detail = 1
 shadow_color = Color(0.023529412, 0.05882353, 0.10980392, 1)
 shadow_size = 3
 
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_0uen2"]
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_t3paw"]
 bg_color = Color(0.043137256, 0.14509805, 0.2784314, 1)
 border_width_left = 6
 border_width_top = 6
@@ -30,7 +33,7 @@ corner_detail = 16
 shadow_color = Color(0.023529412, 0.05882353, 0.10980392, 1)
 shadow_size = 3
 
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_tunpr"]
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_ox6ht"]
 bg_color = Color(0.93333334, 0.8509804, 0.68235296, 1)
 draw_center = false
 border_width_left = 14
@@ -45,7 +48,7 @@ corner_radius_bottom_left = 14
 corner_detail = 16
 shadow_color = Color(0.023529412, 0.05882353, 0.10980392, 1)
 
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_vik1w"]
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_evpig"]
 bg_color = Color(0.46215686, 0.3937255, 0.2807843, 1)
 border_width_left = 4
 border_width_top = 4
@@ -60,9 +63,9 @@ corner_detail = 16
 shadow_color = Color(0.023529412, 0.05882353, 0.10980392, 1)
 shadow_size = 3
 
-[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_ku8iy"]
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_foug1"]
 
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_t3paw"]
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_ls45u"]
 bg_color = Color(0.90619606, 0.68611765, 0.28203923, 1)
 border_width_left = 4
 border_width_top = 4
@@ -77,7 +80,7 @@ corner_detail = 16
 shadow_color = Color(0.023529412, 0.05882353, 0.10980392, 1)
 shadow_size = 3
 
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_ox6ht"]
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_1j5dr"]
 bg_color = Color(0.73639214, 0.5402353, 0.18007843, 1)
 border_width_left = 4
 border_width_top = 4
@@ -94,7 +97,7 @@ expand_margin_bottom = 2.0
 shadow_color = Color(0.023529412, 0.05882353, 0.10980392, 1)
 shadow_size = 3
 
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_evpig"]
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_fny5b"]
 bg_color = Color(0.8980392, 0.65882355, 0.21960784, 1)
 border_width_left = 4
 border_width_top = 4
@@ -109,11 +112,17 @@ corner_detail = 16
 shadow_color = Color(0.023529412, 0.05882353, 0.10980392, 1)
 shadow_size = 3
 
-[sub_resource type="SystemFont" id="SystemFont_foug1"]
-font_names = PackedStringArray("Georgia", "Noto Serif", "Times New Roman", "serif")
-font_weight = 700
+[sub_resource type="SystemFont" id="SystemFont_yvwl2"]
+font_names = PackedStringArray("Apple Symbols", "Noto Sans Symbols", "Noto Sans Symbols 2", "Segoe UI Symbol", "DejaVu Sans", "sans-serif")
 
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_ls45u"]
+[sub_resource type="SystemFont" id="SystemFont_cp0ca"]
+font_names = PackedStringArray("Apple Color Emoji", "Noto Color Emoji", "Segoe UI Emoji")
+
+[sub_resource type="FontVariation" id="FontVariation_qxnt4"]
+fallbacks = Array[Font]([SubResource("SystemFont_yvwl2"), SubResource("SystemFont_cp0ca")])
+base_font = ExtResource("1_tunpr")
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_jxslx"]
 bg_color = Color(0.16294117, 0.21392158, 0.30137256, 1)
 border_width_left = 5
 border_width_top = 5
@@ -128,9 +137,9 @@ corner_detail = 16
 shadow_color = Color(0.023529412, 0.05882353, 0.10980392, 1)
 shadow_size = 3
 
-[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_1j5dr"]
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_ex4xj"]
 
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_fny5b"]
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_lwnov"]
 bg_color = Color(0.119686276, 0.2134902, 0.33615687, 1)
 border_width_left = 5
 border_width_top = 5
@@ -145,7 +154,7 @@ corner_detail = 16
 shadow_color = Color(0.023529412, 0.05882353, 0.10980392, 1)
 shadow_size = 3
 
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_yvwl2"]
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_nqgun"]
 bg_color = Color(0.035372548, 0.11898039, 0.22831373, 1)
 border_width_left = 5
 border_width_top = 5
@@ -162,7 +171,7 @@ expand_margin_bottom = 2.0
 shadow_color = Color(0.023529412, 0.05882353, 0.10980392, 1)
 shadow_size = 3
 
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_cp0ca"]
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_jkaje"]
 bg_color = Color(0.043137256, 0.14509805, 0.2784314, 1)
 border_width_left = 5
 border_width_top = 5
@@ -177,42 +186,43 @@ corner_detail = 16
 shadow_color = Color(0.023529412, 0.05882353, 0.10980392, 1)
 shadow_size = 3
 
-[sub_resource type="SystemFont" id="SystemFont_qxnt4"]
-font_names = PackedStringArray("Georgia", "Noto Serif", "Times New Roman", "serif")
+[sub_resource type="FontVariation" id="FontVariation_kruo0"]
+fallbacks = Array[Font]([SubResource("SystemFont_yvwl2"), SubResource("SystemFont_cp0ca")])
+base_font = ExtResource("2_vik1w")
 
 [resource]
-default_font = SubResource("SystemFont_qxnt4")
+default_font = SubResource("FontVariation_kruo0")
 default_font_size = 34
 HudBanner/base_type = &"Panel"
-HudBanner/styles/panel = SubResource("StyleBoxFlat_ynf6h")
+HudBanner/styles/panel = SubResource("StyleBoxFlat_ku8iy")
 HudMedallion/base_type = &"Panel"
-HudMedallion/styles/panel = SubResource("StyleBoxFlat_0uen2")
+HudMedallion/styles/panel = SubResource("StyleBoxFlat_t3paw")
 HudParchment/base_type = &"Panel"
-HudParchment/styles/panel = SubResource("StyleBoxFlat_tunpr")
+HudParchment/styles/panel = SubResource("StyleBoxFlat_ox6ht")
 HudRollButton/base_type = &"Button"
-HudRollButton/styles/disabled = SubResource("StyleBoxFlat_vik1w")
-HudRollButton/styles/focus = SubResource("StyleBoxEmpty_ku8iy")
-HudRollButton/styles/hover = SubResource("StyleBoxFlat_t3paw")
-HudRollButton/styles/hover_pressed = SubResource("StyleBoxFlat_ox6ht")
-HudRollButton/styles/normal = SubResource("StyleBoxFlat_evpig")
-HudRollButton/styles/pressed = SubResource("StyleBoxFlat_ox6ht")
+HudRollButton/styles/disabled = SubResource("StyleBoxFlat_evpig")
+HudRollButton/styles/focus = SubResource("StyleBoxEmpty_foug1")
+HudRollButton/styles/hover = SubResource("StyleBoxFlat_ls45u")
+HudRollButton/styles/hover_pressed = SubResource("StyleBoxFlat_1j5dr")
+HudRollButton/styles/normal = SubResource("StyleBoxFlat_fny5b")
+HudRollButton/styles/pressed = SubResource("StyleBoxFlat_1j5dr")
 HudRollText/base_type = &"Label"
 HudRollText/colors/font_color = Color(0.10980392, 0.07058824, 0.023529412, 1)
 HudRollText/colors/font_shadow_color = Color(1, 0.93, 0.65, 0.55)
 HudRollText/font_sizes/font_size = 42
-HudRollText/fonts/font = SubResource("SystemFont_foug1")
+HudRollText/fonts/font = SubResource("FontVariation_qxnt4")
 HudRoundButton/base_type = &"Button"
-HudRoundButton/styles/disabled = SubResource("StyleBoxFlat_ls45u")
-HudRoundButton/styles/focus = SubResource("StyleBoxEmpty_1j5dr")
-HudRoundButton/styles/hover = SubResource("StyleBoxFlat_fny5b")
-HudRoundButton/styles/hover_pressed = SubResource("StyleBoxFlat_yvwl2")
-HudRoundButton/styles/normal = SubResource("StyleBoxFlat_cp0ca")
-HudRoundButton/styles/pressed = SubResource("StyleBoxFlat_yvwl2")
+HudRoundButton/styles/disabled = SubResource("StyleBoxFlat_jxslx")
+HudRoundButton/styles/focus = SubResource("StyleBoxEmpty_ex4xj")
+HudRoundButton/styles/hover = SubResource("StyleBoxFlat_lwnov")
+HudRoundButton/styles/hover_pressed = SubResource("StyleBoxFlat_nqgun")
+HudRoundButton/styles/normal = SubResource("StyleBoxFlat_jkaje")
+HudRoundButton/styles/pressed = SubResource("StyleBoxFlat_nqgun")
 HudTitle/base_type = &"Label"
 HudTitle/colors/font_color = Color(0.96862745, 0.8980392, 0.7372549, 1)
 HudTitle/colors/font_shadow_color = Color(0.019607844, 0.05490196, 0.101960786, 1)
 HudTitle/font_sizes/font_size = 44
-HudTitle/fonts/font = SubResource("SystemFont_foug1")
+HudTitle/fonts/font = SubResource("FontVariation_qxnt4")
 Label/colors/font_color = Color(0.96862745, 0.8980392, 0.7372549, 1)
 Label/colors/font_shadow_color = Color(0.019607844, 0.05490196, 0.101960786, 1)
 Label/constants/shadow_offset_x = 2

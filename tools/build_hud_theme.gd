@@ -14,10 +14,13 @@ const PARCHMENT := Color("#EED9AE")
 
 func _init() -> void:
 	var theme := Theme.new()
-	var serif := SystemFont.new()
-	serif.font_names = PackedStringArray(["Georgia", "Noto Serif", "Times New Roman", "serif"])
-	var bold: SystemFont = serif.duplicate()
-	bold.font_weight = 700
+	var symbols := SystemFont.new()
+	symbols.font_names = PackedStringArray(["Apple Symbols", "Noto Sans Symbols", "Noto Sans Symbols 2", "Segoe UI Symbol", "DejaVu Sans", "sans-serif"])
+	var emoji := SystemFont.new()
+	emoji.font_names = PackedStringArray(["Apple Color Emoji", "Noto Color Emoji", "Segoe UI Emoji"])
+	var fallbacks: Array[Font] = [symbols, emoji]
+	var serif := _font("res://assets/fonts/PTSerif-Regular.ttf", fallbacks)
+	var bold := _font("res://assets/fonts/PTSerif-Bold.ttf", fallbacks)
 	theme.default_font = serif
 	theme.default_font_size = 34
 
@@ -54,6 +57,13 @@ func _init() -> void:
 	var err := ResourceSaver.save(theme, "res://assets/ui/hud_theme.tres")
 	print("hud_theme.tres: ", error_string(err))
 	quit(err)
+
+# PT Serif с подстановками для спецсимволов (так же, как UITheme._load_bundled_font)
+func _font(path: String, fallbacks: Array[Font]) -> FontVariation:
+	var fv := FontVariation.new()
+	fv.base_font = load(path)
+	fv.fallbacks = fallbacks
+	return fv
 
 func _box(bg: Color, border: Color, width: int, radius: int) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()

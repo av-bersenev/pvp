@@ -112,6 +112,7 @@ func _run() -> void:
 	await _t_ai_difficulty()
 	await _t_onboarding()
 	await _t_dungeon_only()
+	_t_bundled_font()
 	await _t_auto_skip()
 	await _t_poison_arrow()
 	await _t_cell_30()
@@ -2429,3 +2430,24 @@ func _t_dungeon_only() -> void:
 		_check("dungeon" in board._artifact_card(aid, aid)["tags"], "карточка %s с меткой «Подземелье (33+)»" % aid)
 	_check(not ("dungeon" in board._artifact_card("spellbook", "x")["tags"]), "у обычной карты метки нет")
 	_setup(0, 0)
+
+# ---------------------------------------------------------------- этап 5.1: встроенный шрифт
+
+func _uses_font(font: Font, path: String) -> bool:
+	return font is FontVariation and font.base_font is FontFile and font.base_font.resource_path == path
+
+func _t_bundled_font() -> void:
+	print("== Встроенный шрифт PT Serif")
+	_check(FileAccess.file_exists("res://assets/fonts/OFL.txt"), "лицензия OFL лежит рядом со шрифтами")
+	_check(_uses_font(UITheme.font(), UITheme.FONT_REGULAR_PATH), "обычный шрифт — PT Serif Regular")
+	_check(_uses_font(UITheme.bold_font(), UITheme.FONT_BOLD_PATH), "жирный шрифт — PT Serif Bold")
+	var theme: Theme = load("res://assets/ui/hud_theme.tres")
+	_check(_uses_font(theme.default_font, UITheme.FONT_REGULAR_PATH), "тема HUD: основной шрифт")
+	for type in ["HudTitle", "HudRollText"]:
+		_check(_uses_font(theme.get_font("font", type), UITheme.FONT_BOLD_PATH), "тема HUD: %s — жирный" % type)
+	for font in [UITheme.font(), UITheme.bold_font()]:
+		var missing: String = ""
+		for ch in ["А", "я", "Ё", "ё", "A", "z", "0", "9", "«", "»", "×", "−", "·", "—", "←", "→", "▲", "▼", "♥", "🎲"]:
+			if not font.has_char(ch.unicode_at(0)):
+				missing += ch
+		_check(missing.is_empty(), "есть все символы интерфейса (нет: «%s»)" % missing)

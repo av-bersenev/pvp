@@ -25,7 +25,7 @@ func clear() -> void:
 	set_items([])
 
 func _draw() -> void:
-	var font: Font = ThemeDB.fallback_font
+	var font: Font = UITheme.bold_font()
 	for it in items:
 		var style: Array = STYLES.get(it["kind"], STYLES["normal"])
 		var pos: Vector2 = to_local(it["pos"])

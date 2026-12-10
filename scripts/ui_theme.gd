@@ -25,24 +25,54 @@ const P2_COLOR := Color("#FF5C5C")
 
 # Имитация безопасной зоны для тестов: (слева, сверху, справа, снизу); отрицательный x — выключено
 static var safe_area_override: Vector4 = Vector4(-1, -1, -1, -1)
-static var _font: SystemFont
-static var _bold: SystemFont
+static var _font: Font
+static var _bold: Font
+static var _symbols: SystemFont
+static var _emoji: SystemFont
 static var _theme: Theme
 static var _art_materials: Dictionary = {} # радиус скругления -> ShaderMaterial
 
 const CARD_ICON_SIZE := 112.0
 
+# Встроенный шрифт PT Serif (SIL OFL 1.1, assets/fonts/OFL.txt)
+const FONT_REGULAR_PATH := "res://assets/fonts/PTSerif-Regular.ttf"
+const FONT_BOLD_PATH := "res://assets/fonts/PTSerif-Bold.ttf"
+
 static func font() -> Font:
 	if _font == null:
-		_font = SystemFont.new()
-		_font.font_names = PackedStringArray(["Georgia", "Noto Serif", "Times New Roman", "serif"])
+		_font = _load_bundled_font(FONT_REGULAR_PATH, false)
 	return _font
 
 static func bold_font() -> Font:
 	if _bold == null:
-		_bold = font().duplicate()
-		_bold.font_weight = 700
+		_bold = _load_bundled_font(FONT_BOLD_PATH, true)
 	return _bold
+
+# PT Serif с системными подстановками: в нём нет ← → ▲ ▼ ♥ 🎲
+static func _load_bundled_font(path: String, bold_fallback: bool) -> Font:
+	var base: FontFile = load(path) as FontFile if ResourceLoader.exists(path) else null
+	if base != null:
+		var fv := FontVariation.new()
+		fv.base_font = base
+		fv.fallbacks = [_symbol_fallback(), _emoji_fallback()]
+		return fv
+	var sys := SystemFont.new() # страховка, если файла нет
+	sys.font_names = PackedStringArray(["Georgia", "Noto Serif", "Times New Roman", "serif"])
+	if bold_fallback:
+		sys.font_weight = 700
+	return sys
+
+static func _symbol_fallback() -> SystemFont:
+	if _symbols == null:
+		_symbols = SystemFont.new()
+		_symbols.font_names = PackedStringArray(["Apple Symbols", "Noto Sans Symbols", "Noto Sans Symbols 2", "Segoe UI Symbol", "DejaVu Sans", "sans-serif"])
+	return _symbols
+
+static func _emoji_fallback() -> SystemFont:
+	if _emoji == null:
+		_emoji = SystemFont.new()
+		_emoji.font_names = PackedStringArray(["Apple Color Emoji", "Noto Color Emoji", "Segoe UI Emoji"])
+	return _emoji
 
 # Тема с общим шрифтом: наследуется всем содержимым окна
 static func base_theme() -> Theme:
