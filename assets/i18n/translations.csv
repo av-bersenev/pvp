@@ -1,0 +1,465 @@
+keys,ru,en
+tag.turn,В свой ход,Your Turn
+tag.dungeon,Подземелье (33+),The Pit (33+)
+tag.react,Реакция в чужой ход,Reaction
+tag.passive,Пассивно,Passive
+ui.yes,Да,Yes
+ui.cancel,Отмена,Cancel
+menu.continue,Продолжить партию,Continue Match
+menu.hotseat,2 игрока (Hot-Seat),2 Players (Hot-Seat)
+menu.ai,Против ИИ,vs AI
+menu.online,Онлайн 1 на 1 · Скоро,Online 1v1 · Soon
+menu.encyclopedia,Герои и артефакты,Heroes & Artifacts
+menu.rules,Как играть,How to Play
+menu.settings,Настройки,Settings
+menu.version,Версия %s,Version %s
+difficulty.title,Сложность ИИ,AI Difficulty
+difficulty.novice,Новичок,Novice
+difficulty.novice_desc,Мягкий ИИ для спокойных партий и знакомства с правилами,A gentle AI for relaxed matches and learning the rules
+difficulty.experienced,Опытный,Experienced
+difficulty.experienced_desc,"Тактический ИИ, использует все приёмы и реакции",A tactical AI that uses every trick and reaction
+menu.new_title,Начать новую партию?,Start a new match?
+menu.new_text,Сохранённая партия будет перезаписана и потеряна.,The saved match will be overwritten and lost.
+menu.new_yes,Начать новую,Start New
+settings.speed,Скорость анимаций,Animation speed
+settings.limit,Лимит времени на ход,Turn time limit
+settings.off,Выкл,Off
+settings.seconds,%dс,%ds
+settings.delete,Удалить сохранение,Delete saved match
+ui.close,Закрыть,Close
+settings.follow,Камера следует за героем: %s,Camera follows the hero: %s
+settings.on_word,вкл.,on
+settings.off_word,выкл.,off
+settings.hints,Подсказки для новичков: %s,Tips for new players: %s
+settings.delete_title,Удалить сохранение?,Delete the save?
+settings.delete_text,Сохранённая партия будет потеряна без возможности восстановления.,The saved match will be lost for good.
+settings.delete_yes,Удалить,Delete
+save.ai_tag, · ИИ, · AI
+save.player,%s (%s%s) — кл. %d,%s (%s%s) — cell %d
+save.mode_ai,"Против ИИ (%s) · ","vs AI (%s) · "
+save.summary,"%sХод %d
+%s
+%s","%sTurn %d
+%s
+%s"
+duel.clash,Между собойчик,Clash!
+dice.tie,Ничья! Переброс,Tie! Reroll
+dice.wins,%s побеждает,%s wins
+hud.turn_n,Ход %d,Turn %d
+rules.1.title,1. Цель и поле,1. Goal and board
+rules.1.subtitle,Дойти до клетки 90,Reach cell 90
+rules.1.desc,"Побеждает тот, кто первым достигнет клетки 90 (кубок). Точное число на кубике не нужно: достаточно дойти или перешагнуть.
+
+У каждого игрока своя личная ветка — клетки 0–31 (левая и правая, эффекты у них разные, герои на них не пересекаются). Дальше ветки сходятся в общий трек: клетки 32–90. Дистанции способностей считаются только на общем треке.","The first to reach cell 90 (the cup) wins. No exact roll is needed: reaching or passing it is enough.
+
+Each player has a personal branch — cells 0–31 (left and right, with different effects; heroes never meet there). Then the branches join into the shared track: cells 32–90. Ability distances count only on the shared track."
+rules.2.title,2. Портал 33 → 34,2. Portal 33 → 34
+rules.2.subtitle,Из Горы в Подземелье,From the Mountain into the Pit
+rules.2.desc,"Портал срабатывает, когда герой проходит мимо клетки 33 или останавливается на ней при движении вперёд.
+
+Герой доходит до 33, переносится на 34 и сразу выбирает 1 артефакт, затем дошагивает оставшиеся шаги. Шаг на клетку 33 считается, а сам перенос бесплатный.","The portal triggers when a hero passes cell 33 or stops on it while moving forward.
+
+The hero reaches 33, is carried to 34, immediately picks 1 artifact, then walks the remaining steps. The step onto cell 33 counts, the transfer itself is free."
+rules.3.title,3. Порядок хода,3. Turn order
+rules.3.subtitle,Что происходит по очереди,"What happens, step by step"
+rules.3.desc,"1. Пропуск хода: если он есть, счётчик уменьшается и ход переходит сопернику.
+2. Окно реакции соперника (Сфера безмолвия, Корона власти).
+3. Подготовка: сила героя и артефакты «в свой ход».
+4. Бросок кубика d6 (с учётом активированных Амулета и Книги), модификаторы (+1, −1). Меньше нуля не бывает.
+5. Движение вперёд.
+6. Эффекты клетки, на которой герой остановился.","1. Skipped turn: if you have one, the counter goes down and play passes to the opponent.
+2. The opponent's reaction window (Sphere of Silence, Crown of Power).
+3. Preparation: hero power and “Your Turn” artifacts.
+4. Roll a d6 (with the Amulet and Spellbook if activated), then modifiers (+1, −1). Never below zero.
+5. Move forward.
+6. Effects of the cell where the hero stopped."
+rules.4.title,4. Особые клетки и чудища,4. Special cells and monsters
+rules.4.subtitle,"Эффект только там, где остановился",Effects apply only where you stop
+rules.4.desc,"Эффект срабатывает на клетке остановки, а не при пролёте. Бывают: телепорты, пропуск хода, отбрасывание противника на 4 клетки назад, поединок на кубиках и награда-артефакт.
+
+В логове чудища (клетки 44–47, 66–69, 81–86) нападение происходит при каждой остановке: герой пропускает 2 или 3 хода. Тап по любой клетке на поле покажет её эффект.","An effect triggers on the cell where you stop, not when passing over it. There are teleports, skipped turns, pushing the opponent back 4 cells, dice duels and artifact rewards.
+
+In a monster lair (cells 44–47, 66–69, 81–86) the monster attacks on every stop: the hero skips 2 or 3 turns. Tap any cell on the board to see its effect."
+rules.5.title,5. Реакции и Щит героя,5. Reactions and Hero's Shield
+rules.5.subtitle,Ответ в чужой ход,Answering on the opponent's turn
+rules.5.desc,"Окно ответа появляется, только если у вас есть подходящая карта. Четыре повода: соперник собирается бросить кубик; соперник разыгрывает артефакт; соперник применяет способность героя; ваш герой остановился в логове чудища.
+
+Щит героя можно включить заранее в свой ход: он сам отразит ближайшую атаку без окна ответа. Отражённое действие отменяется, а потраченная карта или заряд не возвращаются.","A reaction window appears only if you hold a suitable card. Four triggers: the opponent is about to roll; the opponent plays an artifact; the opponent uses a hero ability; your hero stops in a monster lair.
+
+Hero's Shield can be raised in advance on your turn: it will block the next attack by itself, with no window. A blocked action is cancelled, and the spent card or charge is not returned."
+ui.back,Назад,Back
+ui.next,Далее,Next
+ui.got_it,Понятно,Got it
+enc.hero.charlie,"Применяется в свой ход. Работает, когда Чарли на общем треке (32+). Откат назад не блокируется.",Used on your turn. Works while Charlie is on the shared track (32+). Moving back is not blocked.
+enc.hero.jane,"Применяется в свой ход. Оба героя на общем треке, дистанция не больше 2.","Used on your turn. Both heroes on the shared track, distance 2 or less."
+enc.hero.fatih,Вручную не применяется: срабатывает при броске соперника. Переброс можно отменить Щитом героя.,Not activated manually: triggers automatically on the opponent's roll. A reroll can be blocked with Hero's Shield.
+enc.hero.chuck,"Применяется в свой ход. Оба героя на общем треке, дистанция 1–2.","Used on your turn. Both heroes on the shared track, distance 1–2."
+enc.hero.skairon,Применяется в свой ход. Нужны две разные свободные клетки общего трека (не больше одной ловушки на клетку).,Used on your turn. Needs two different free cells of the shared track (one trap per cell at most).
+enc.hero.false_richard,Применяется в свой ход. Поединок на кубиках: при ничьей — переброс. Способность может отразить Щит героя.,Used on your turn. A dice duel: a tie is rerolled. Hero's Shield can block the ability.
+enc.group.move,Перемещение,Movement
+enc.group.dice,Кубик,Dice
+enc.group.control,Контроль и ловушки,Control and traps
+enc.group.defense,Чудища и защита,Monsters & Defense
+enc.tab_heroes,Герои (%d),Heroes (%d)
+enc.tab_artifacts,Артефакты (%d),Artifacts (%d)
+enc.tab_field,Чудища и поле,Monsters & board
+enc.hero_subtitle,«%s» · заряды: %d,“%s” · charges: %d
+enc.charges, (заряды: %d), (charges: %d)
+enc.monsters,Чудища,Monsters
+enc.cells_range,Клетки %d–%d,Cells %d–%d
+enc.monster_desc,"Нападает при каждой остановке в логове: пропуск ходов — %d. Отразить можно Щитом героя, а Аркан пустоты отправляет атаку на соперника.","Attacks on every stop in the lair: turns skipped — %d. Hero's Shield blocks it, and Void Lasso sends the attack to the opponent."
+enc.special,Особые клетки,Special cells
+enc.portal_title,Портал %d → %d,Portal %d → %d
+enc.portal_desc,"Срабатывает при проходе или остановке на клетке %d при движении вперёд: перенос на %d и выбор 1 артефакта, затем герой дошагивает оставшиеся шаги.","Triggers when passing or stopping on cell %d while moving forward: transfer to %d and a choice of 1 artifact, then the hero walks the remaining steps."
+enc.fork_title,Развилка %d,Junction %d
+enc.fork_subtitle,Начало общего трека,Start of the shared track
+enc.fork_desc,Остановка на клетке %d телепортирует героя на клетку %d его личной ветки.,Stopping on cell %d teleports the hero to cell %d of their own branch.
+enc.clash_title,Поединок «Между собойчик»,The “Clash” duel
+enc.clash_subtitle,"Клетки 12, 16, 30 личных веток и 42 общего трека","Cells 12, 16, 30 of the branches and 42 of the shared track"
+enc.clash_desc,"Оба бросают кубики. Победитель идёт вперёд на свой результат, проигравший — назад на свой. Ничья — переброс.","Both roll dice. The winner moves forward by their roll, the loser moves back by theirs. A tie is rerolled."
+enc.push_title,Отбрасывание,Push back
+enc.push_subtitle,Противник отходит на 4 клетки назад,The opponent moves back 4 cells
+enc.push_desc,Личные ветки: клетка 13 (левая) и 16 (правая). Общий трек: клетки 53 и 75.,Branches: cell 13 (left) and 16 (right). Shared track: cells 53 and 75.
+enc.skip_title,Пропуск хода,Skipped turn
+enc.skip_subtitle,1 ход,1 turn
+enc.skip_desc,"Личные ветки: клетки 4, 9 (левая) и 4, 7 (правая). Общий трек: клетки 39 и 40.","Branches: cells 4, 9 (left) and 4, 7 (right). Shared track: cells 39 and 40."
+enc.tp_title,Телепорты и артефакты,Teleports and artifacts
+enc.tp_subtitle,Клетки с наградой,Reward cells
+enc.tp_desc,"Телепорты: 5 → 10, 18 → 10, 22 → 19 в ветках, 60 → 56 на общем треке. Выбор артефакта: клетки 23, 24, 25, 30 веток и 62, 63, 80 общего трека.","Teleports: 5 → 10, 18 → 10, 22 → 19 in the branches, 60 → 56 on the shared track. Artifact choice: cells 23, 24, 25, 30 of the branches and 62, 63, 80 of the shared track."
+draft.recommended,Рекомендуемый для новичка,Recommended for beginners
+draft.menu,← В главное меню,← Main Menu
+modal.reaction_prefix,Реакция,Reaction
+ai.answers,ИИ отвечает: %s,AI responds: %s
+modal.reroll_prefix,Невидимые страницы,Unseen Pages
+ai.reroll,ИИ применяет силу: Невидимые страницы,AI uses its power: Unseen Pages
+ai.picks_hero,ИИ выбирает героя: %s,AI picks a hero: %s
+ai.picks_artifact,ИИ выбирает артефакт: %s,AI picks an artifact: %s
+draft.random,🎲 Случайный драфт (быстрый старт),🎲 Random draft (quick start)
+draft.hero_title,Выбор героя: %s,Choose a hero: %s
+draft.hero_desc,Выберите персонажа для партии,Pick a character for this match
+draft.artifact_title,Стартовый артефакт: %s,Starting artifact: %s
+hud.again,ЗАНОВО,PLAY AGAIN
+hud.over,Партия окончена,Match over
+hud.turn_of,Ходит %s,%s's turn
+hud.ai_turn,Ход ИИ,AI's turn
+hud.your_turn,Твой ход,Your turn
+hud.end_turn,ЗАВЕРШИТЬ ХОД,END TURN
+hud.skip,ПРОПУСТИТЬ,SKIP
+hud.roll,БРОСИТЬ,ROLL
+hud.status,Ходит %s | Кл:%d,%s's turn | Cell %d
+hud.skipping,ПРОПУСК...,SKIPPING...
+log.skips,%s пропускает ход (осталось: %d),%s skips a turn (left: %d)
+toast.skips,%s пропускает ход!,%s skips a turn!
+toast.left,Осталось пропусков: %d,Skips left: %d
+dev.stop,Стоп тест,Stop test
+dev.start,Запустить тест,Run test
+hero.power_subtitle,Способность героя · осталось применений: %d,Hero ability · uses left: %d
+hero.tap_to_use,"Нажмите, чтобы применить",Tap to use
+hero.no_artifacts,Артефактов на руках нет,You have no artifacts
+hero.artifacts,Артефакты на руках: %d,Artifacts in hand: %d
+hero.window_desc,Способность и артефакты героя,Hero ability and artifacts
+log.pool_empty,Свободных артефактов больше нет,No artifacts left
+draft.pick_one,Выберите один артефакт из доступных:,Choose one of the available artifacts:
+draft.pick_start,Выберите 1 стартовый артефакт (новичку подойдёт «Рекомендуемый»):,Choose 1 starting artifact (new players: try “Recommended”):
+log.got,%s получил: %s,%s received: %s
+choice.back_n,Назад на %d,Back %d
+choice.push_back,На сколько клеток отодвинуть %s назад?,How many cells to push %s back?
+choice.fwd_n,Вперёд на %d,Forward %d
+choice.own_fwd,На сколько клеток продвинуть своего героя вперёд?,How many cells to move your hero forward?
+choice.own_where,Куда передвинуть своего героя?,Where to move your hero?
+choice.opp_where,Куда передвинуть %s?,Where to move %s?
+choice.roll_n,Бросок %d,Roll %d
+choice.roll_pick,Какое число назначить вместо броска кубика?,Which number replaces your dice roll?
+choice.confirm3,Подтвердить: +3 вперёд,Confirm: +3 forward
+choice.poison,"Ваш герой пройдёт 3 клетки, %s пропустит ход","Your hero moves 3 cells, %s will skip a turn"
+choice.shared_cell,Выберите клетку общего трека:,Choose a cell of the shared track:
+log.uses,%s применяет «%s»,%s uses “%s”
+log.art_back,%s: %s отходит на %d назад!,%s: %s moves back %d!
+log.art_fwd,%s: %s идёт на %d вперёд!,%s: %s moves %d forward!
+log.art_shift,%s: %s сдвигается на %+d!,%s: %s shifts by %+d!
+log.art_poison,"%s: %s +3 вперёд, %s пропустит ход!","%s: %s +3 forward, %s will skip a turn!"
+log.art_plus,%s: %s теперь получает +1 к броскам!,%s: %s now gets +1 on rolls!
+log.art_minus,%s: %s теперь получает −1 к броскам!,%s: %s now gets −1 on rolls!
+log.art_skip2,%s: %s пропустит 2 хода!,%s: %s will skip 2 turns!
+log.art_cancel,%s: ход %s отменён!,%s: %s's turn is cancelled!
+log.art_shield,%s: %s под защитой до ближайшей атаки,%s: %s is protected until the next attack
+log.art_fixed,%s: вместо броска будет %d,%s: the roll will be %d
+log.art_double,%s: следующий бросок %s удвоится!,%s: %s's next roll is doubled!
+log.art_advantage,%s: на следующем броске %s выберется лучший из 2 кубиков!,%s: on the next roll %s takes the better of 2 dice!
+log.art_skip3,%s: %s пропустит 3 хода!,%s: %s will skip 3 turns!
+log.art_traps,%s: ловушки на клетках %d и %d!,%s: traps on cells %d and %d!
+log.art_talisman,"%s: «%s» приручено, %s пропустит ходов: %d","%s: “%s” is tamed, %s skips turns: %d"
+block.spent, [заряды израсходованы], [no charges left]
+block.auto, [авто-вопрос при броске врага], [asks on the opponent's roll]
+block.own_turn, [только в свой ход], [your turn only]
+block.skipping, [ход пропускается], [turn is skipped]
+block.branches, [герои на разных ветках], [heroes on different branches]
+block.dist2," [нужна дистанция <= 2, сейчас %d]"," [needs distance <= 2, now %d]"
+block.dist12," [нужна дистанция 1–2, сейчас %d]"," [needs distance 1–2, now %d]"
+log.guard,Сторожевой пёс! %s не пропустит врага в следующий ход,Guard Dog! %s will not let the enemy pass next turn
+log.shadow_set,Шаг в тени! %s привязалась к %s,Shadow Step! %s is bound to %s
+log.roar,Яростный рёв! %s отталкивает %s на клетку %d,Furious Roar! %s pushes %s to cell %d
+choice.bones,Бросить кости (%d/2),Roll the Bones (%d/2)
+choice.skeleton_cell,Выберите клетку для скелета:,Choose a cell for a skeleton:
+log.skeletons,Скайрон призвал скелетов на клетки %d и %d!,Skairon summoned skeletons on cells %d and %d!
+log.spellbook,Книга заклинаний: %s выбросил %d и %d → %d,Spellbook: %s rolled %d and %d → %d
+log.double,Двойной дракон: бросок %s удвоен до %d,Double Dragon: %s's roll is doubled to %d
+modal.mod_note, (с учётом %+d), (with %+d)
+modal.force_reroll,Заставить перебросить (ост: %d),Force a reroll (left: %d)
+modal.keep,Оставить результат %d,Keep the result %d
+modal.reroll_title,Невидимые страницы (%s),Unseen Pages (%s)
+modal.reroll_desc,%s выбросил %d%s. Перебросить?,%s rolled %d%s. Reroll?
+log.reroll,Фатих отменяет бросок %d! Переброс...,Fatih cancels the roll of %d! Rerolling...
+log.skipped,%s пропустил ход (осталось: %d),%s skipped a turn (left: %d)
+log.silence,Сфера безмолвия! Ход %s отменён,Sphere of Silence! %s's turn is cancelled
+log.rolled,%s выбросил %d,%s rolled %d
+log.rolled0,%s выбросил 0 и остаётся на месте,%s rolled 0 and stays put
+log.stopped,Сторожевой пёс! %s остановлен на клетке %d,Guard Dog! %s is stopped on cell %d
+log.moved,%s: клетка %d → %d,%s: cell %d → %d
+log.portal,Портал! %s переносится на клетку %d,Portal! %s is carried to cell %d
+draft.portal_title,Портал %d → %d — Новый артефакт (%s),Portal %d → %d — New artifact (%s)
+log.won,Победил: %s!,Winner: %s!
+log.shadow_move,Шаг в тени! %s переносится на клетку %d!,Shadow Step! %s moves to cell %d!
+log.joker,Ловушка Джокера на клетке %d! %s пропускает 2 хода,Joker's Trap on cell %d! %s skips 2 turns
+log.skeleton,Скелет на клетке %d! %s отходит на 2 назад,Skeleton on cell %d! %s moves back 2
+log.lair,Клетка %d: логово «%s»! Уйдите до конца хода или пропустите ходов: %d,Cell %d: lair of “%s”! Leave before the turn ends or skip turns: %d
+log.monster_blocked,Атака чудища «%s» отражена!,The attack of “%s” is blocked!
+log.lasso,Аркан пустоты! «%s» нападает на %s: пропуск ходов: %d,Void Lasso! “%s” attacks %s: turns skipped: %d
+log.monster_hit,Клетка %d: %s! %s пропускает ходов: %d,Cell %d: %s! %s skips turns: %d
+draft.cell_title,Клетка %d — Новый артефакт (%s),Cell %d — New artifact (%s)
+log.cell_skip,Клетка %d: %s пропускает ход (+%d),Cell %d: %s skips a turn (+%d)
+log.cell_tp,Клетка %d: %s переходит на %d!,Cell %d: %s moves to %d!
+log.cell_push,Клетка %d: %s отходит на %d назад!,Cell %d: %s moves back %d!
+duel.faith_bang,Поединок веры!,Duel of Faith!
+duel.clash_bang,Между собойчик!,Clash!
+log.duel_roll,%s Бросаем кубики...,%s Rolling dice...
+duel.faith,Поединок веры,Duel of Faith
+log.duel_tie,%s Ничья (%d : %d)! Переброс...,%s Tie (%d : %d)! Reroll...
+art.with_charges,%s (заряды: %d),%s (charges: %d)
+block.not_held, [нет в руке], [not in hand]
+block.later," [предложится сама, когда придёт время ответить]", [will be offered when it is time to answer]
+block.armed_m, [уже активирован на следующий бросок], [already active for the next roll]
+block.armed_f, [уже активирована на следующий бросок], [already active for the next roll]
+block.diff_branches,герои на разных ветках,heroes on different branches
+block.now_n,сейчас %d,now %d
+block.dist1," [нужна дистанция <= 1 на общем треке, %s]"," [needs distance <= 1 on the shared track, %s]"
+block.lair_far, [враг на кл. %d — не в 1–2 клетках от логова], [enemy on cell %d — not 1–2 cells from a lair]
+block.shield_on, [защита уже включена], [protection already on]
+mark.skeleton,СК,SK
+mark.joker,ДЖ,JK
+mark.finish,ФИНИШ,FINISH
+log.shield_art,Щит героя отражает «%s»!,Hero's Shield blocks “%s”!
+react.rod,Жезл чёрного короля: отменить «%s»,Black King's Rod: cancel “%s”
+react.shield,Щит героя: отразить «%s»,Hero's Shield: block “%s”
+react.pass,Пропустить,Pass
+react.title,Реакция: %s,Reaction: %s
+react.art_desc,%s разыгрывает «%s». Ответить?,%s plays “%s”. Respond?
+log.cancelled,%s: «%s» отменён!,%s: “%s” is cancelled!
+react.hero_desc,%s применяет «%s». Ответить?,%s uses “%s”. Respond?
+react.shield_monster,Щит героя: отразить атаку,Hero's Shield: block the attack
+react.lasso,Аркан пустоты: направить атаку на противника,Void Lasso: send the attack to the opponent
+react.monster_desc,Чудище «%s» нападает (пропуск ходов: %d). Ответить?,“%s” attacks (turns skipped: %d). Respond?
+react.roll_desc,%s собирается бросить кубик. Ответить?,%s is about to roll. Respond?
+zone.mountain,Гора,Mountain
+zone.dungeon,Подземелье,The Pit
+zone.all,Весь стол,Whole board
+hud.back_to_choice,Вернуться к выбору,Back to the choice
+intro.skip,Клик или Space — пропустить,Click or Space to skip
+victory.win,ПОБЕДА,VICTORY
+victory.rematch,Реванш,Rematch
+victory.menu,В главное меню,Main Menu
+victory.board,Посмотреть поле,View Board
+victory.lose,ПОРАЖЕНИЕ,DEFEAT
+victory.desc,Достиг клетки %d за %d %s,Reached cell %d in %d %s
+plural.turn.one,ход,turn
+plural.turn.few,хода,turns
+plural.turn.many,ходов,turns
+stats.header,Показатель,Stat
+stats.cell,Клетка,Cell
+stats.artifacts,Сыграно артефактов,Artifacts played
+stats.power,Сила героя,Hero power
+stats.duels,Выиграно поединков,Duels won
+stats.traps,Сработало ловушек,Traps triggered
+stats.monsters,Атак чудищ,Monster attacks
+chip.ai_novice,ИИ · Новичок,AI · Novice
+chip.ai_experienced,ИИ · Опытный,AI · Experienced
+chip.zone,%s · кл. %d,%s · cell %d
+chip.power,Сила: %d,Power: %d
+chip.die,Куб %+d,Die %+d
+chip.skip,Пропуск ×%d,Skip ×%d
+chip.shield,Щит,Shield
+chip.double,×2 бросок,×2 roll
+chip.two_dice,2 кубика,2 dice
+intro.card,"%s
+
+%s
+«%s»
+%s
+
+Стартовый артефакт:
+%s","%s
+
+%s
+“%s”
+%s
+
+Starting artifact:
+%s"
+ai.skips,ИИ пропускает ход,AI skips a turn
+ai.rolls,ИИ бросает кубик...,AI is rolling...
+ai.power,ИИ применяет силу: %s,AI uses its power: %s
+ai.plays,ИИ разыгрывает: %s,AI plays: %s
+pause.resume,Продолжить,Resume
+pause.restart,Начать заново,Restart
+pause.title,Пауза,Pause
+pause.restart_title,Начать заново?,Restart the match?
+pause.restart_text,Текущая партия и её сохранение будут сброшены.,The current match and its save will be reset.
+hint.first_turn.title,Подсказка 1 / 3 · Первый ход,Tip 1 / 3 · First turn
+hint.first_turn.body,"Нажмите «БРОСИТЬ», чтобы шагнуть вперёд. Подсвеченные клетки показывают возможный ход: бирюза — награда, красный — опасность.","Press “ROLL” to move forward. Highlighted cells show where you can land: teal means a reward, red means danger."
+hint.post_move.title,Подсказка 2 / 3 · Сила и артефакты,Tip 2 / 3 · Power and artifacts
+hint.post_move.body,"Нажмите на портрет своего героя внизу — там его уникальная сила и ваши артефакты. Портрет соперника открывает его карты. Когда готовы, жмите «ЗАВЕРШИТЬ ХОД».","Tap your hero's portrait below to see the unique power and your artifacts. The opponent's portrait shows their cards. When ready, press “END TURN”."
+hint.second_turn.title,Подсказка 3 / 3 · Карта и клетки,Tip 3 / 3 · Map and cells
+hint.second_turn.body,Тап по любой клетке на поле показывает её эффект. Перетаскивайте карту пальцем или меняйте масштаб кнопками «+» и «−».,Tap any cell to see its effect. Drag the map with your finger or zoom with “+” and “−”.
+hint.lair.title,Подсказка · Логово чудища,Tip · Monster lair
+hint.lair.body,Вы остановились в логове чудища! Если уйдёте артефактом до нажатия «ЗАВЕРШИТЬ ХОД» — избежите пропуска ходов.,You stopped in a monster lair! Leave with an artifact before pressing “END TURN” and you will not skip turns.
+hint.skip_all,Пропустить обучение,Skip Tutorial
+cell.shared,Общий трек,Shared track
+cell.left,Личная ветка (левая),Personal branch (left)
+cell.right,Личная ветка (правая),Personal branch (right)
+cell.start,Старт маршрута.,Start of the route.
+cell.portal,Портал: проход мимо или остановка вперёд переносят на клетку %d и дают 1 артефакт.,Portal: passing or stopping here while moving forward carries you to cell %d and grants 1 artifact.
+cell.finish,"Финиш: первый, кто дойдёт или перешагнёт, побеждает.",Finish: the first to reach or pass it wins.
+cell.skip,Пропуск хода: %d.,Skipped turns: %d.
+cell.teleport,Телепорт на клетку %d.,Teleport to cell %d.
+cell.push,Противник отходит на %d клетки назад.,The opponent moves back %d cells.
+cell.artifact,Выбор нового артефакта из пула.,Choose a new artifact from the pool.
+cell.duel,"Поединок «Между собойчик»: победитель идёт вперёд, проигравший назад на выпавшие числа.",“Clash” duel: the winner moves forward and the loser back by the numbers rolled.
+cell.lair,Логово чудища «%s»: при каждой остановке пропуск ходов — %d.,Lair of “%s”: every stop skips turns — %d.
+cell.skeleton,Скелет Скайрона (ставил %s): остановившийся противник отступает на 2 клетки назад.,Skairon's skeleton (set by %s): an opponent who stops here moves back 2 cells.
+cell.joker,Ловушка Джокера (ставил %s): остановившийся противник пропускает 2 хода.,Joker's Trap (set by %s): an opponent who stops here skips 2 turns.
+cell.plain,"Обычная клетка, эффекта нет.","A plain cell, no effect."
+cell.title,Клетка %d,Cell %d
+choice.tap_cell,"
+Нажмите на подсвеченную клетку.","
+Tap a highlighted cell."
+choice.list,Списком,List
+choice.confirm,Подтвердить,Confirm
+note.arrow,"Враг на кл. %d — выберите на карте, на сколько отбросить",Enemy on cell %d — choose on the map how far to push back
+note.mark,"Враг на кл. %d — выберите на карте, куда его сдвинуть",Enemy on cell %d — choose on the map where to move them
+note.self,Вы на кл. %d — выберите клетку на карте,You are on cell %d — choose a cell on the map
+note.double,Ближайший основной бросок удвоится,Your next roll will be doubled
+note.advantage,На ближайшем основном броске выберется лучший из 2 кубиков,Your next roll takes the better of 2 dice
+note.mantle,Выберите число следующего броска — клетки покажутся на карте,Pick your next roll — the cells will show on the map
+note.poison,"Вы пойдёте на кл. %d, враг пропустит ход","You will go to cell %d, the enemy skips a turn"
+note.boots,Ваш модификатор станет %+d,Your modifier becomes %+d
+note.curse,Модификатор врага станет %+d,The enemy's modifier becomes %+d
+note.scepter,Враг рядом (дистанция %d) — пропустит 3 хода,Enemy is near (distance %d) — will skip 3 turns
+note.joker,Отметьте на карте 2 клетки впереди врага (он на кл. %d),Mark 2 cells ahead of the enemy (they are on cell %d)
+note.talisman,Враг на кл. %d — рядом с логовом «%s»,Enemy on cell %d — next to the lair of “%s”
+note.crown,Враг пропустит 2 хода (или приберегите для ответа),Enemy will skip 2 turns (or keep it for a reaction)
+note.shield,Включит защиту от ближайшей атаки (или приберегите для ответа),Blocks the next attack (or keep it for a reaction)
+status.die,Модификатор кубика %+d: прибавляется к каждому броску.,Dice modifier %+d: added to every roll.
+status.skip,Пропуск ходов: %d.,Skipped turns: %d.
+status.shield,"Щит героя: отразит ближайшую атаку чудища, артефакта или силы героя.","Hero's Shield: blocks the next attack by a monster, artifact or hero power."
+status.guard,Сторожевой пёс: противник не может пройти мимо в свой ход.,Guard Dog: the opponent cannot pass on their turn.
+status.shadow,Шаг в тени: после перемещения противника герой встанет позади него.,"Shadow Step: after the opponent moves, the hero will stand right behind."
+status.mantle,Мантия фортуны: следующий бросок хода будет %d.,Fortune Mantle: the next turn roll will be %d.
+status.double,Двойной дракон: следующий основной бросок удвоится.,Double Dragon: the next main roll is doubled.
+status.advantage,Книга заклинаний: на следующем основном броске выберется лучший из 2 кубиков.,Spellbook: the next main roll takes the better of 2 dice.
+info.skeletons,Скелеты Скайрона,Skairon's skeletons
+info.jokers,Ловушки Джокера,Joker's traps
+info.trap_line,%s: клетки %s.,%s: cells %s.
+side.left,Левая,Left
+side.right,Правая,Right
+info.token,Фишка,Token
+info.branch,Ветка: %s,Branch: %s
+info.zone,%s · кл. %d / 90,%s · cell %d / 90
+info.distance,Дистанция на общем треке: %d,Distance on the shared track: %d
+info.power,«%s» — осталось применений: %d,“%s” — uses left: %d
+info.effects,Активные эффекты,Active effects
+info.no_artifacts,Нет артефактов,No artifacts
+feed.empty,Событий пока нет,No events yet
+feed.row,Ход %d · %s,Turn %d · %s
+timer.auto,Время вышло! Автоход: %s,Time is up! Auto move: %s
+timer.react_over,Время реакции вышло: %s,Reaction time is up: %s
+timer.react,Время на реакцию,Time to react
+timer.turn,Осталось на ход,Time left for the turn
+menu.title,ПвП,PvP
+menu.subtitle,Портал в Подземелье · Гонка героев,Portal to the Pit · Heroes' Race
+hud.title,ПвП,PvP
+board.start,СТАРТ,START
+settings.language,Язык / Language,Language
+player.blue,Синий,Blue
+player.red,Красный,Red
+player.side_l,Л,L
+player.side_r,П,R
+dev.autotest,автотест,autotest
+plural.cell.one,клетка,cell
+plural.cell.few,клетки,cells
+plural.cell.many,клеток,cells
+plural.cell_acc.one,клетку,cell
+plural.cell_acc.few,клетки,cells
+plural.cell_acc.many,клеток,cells
+artifact.diamond_arrow.name,Алмазная стрела,Diamond Arrow
+artifact.diamond_arrow.desc,Отодвинь противника на 1–5 клеток назад.,Push your opponent back 1–5 cells.
+artifact.sword_of_honor.name,Меч чести,Sword of Honor
+artifact.sword_of_honor.desc,Передвинь своего героя на 1–5 клеток вперёд.,Move your hero 1–5 cells forward.
+artifact.lords_mark.name,Метка владыки,Lord's Mark
+artifact.lords_mark.desc,Передвинь противника на 1–3 клетки вперёд или назад.,Move your opponent 1–3 cells forward or back.
+artifact.poison_arrow.name,Отравленная стрела,Poison Arrow
+artifact.poison_arrow.desc,Передвинь героя на 3 клетки вперёд. Противник пропускает ход.,Move your hero 3 cells forward. The opponent skips a turn.
+artifact.portal_scroll.name,Свиток портала,Portal Scroll
+artifact.portal_scroll.desc,Передвинь своего героя на 1–3 клетки вперёд или назад.,Move your hero 1–3 cells forward or back.
+artifact.pathfinder_boots.name,Сапоги следопыта,Pathfinder Boots
+artifact.pathfinder_boots.desc,До конца игры +1 к результату каждого броска кубика. Доступен с Портала (33+) и в Подземелье.,+1 to every dice roll until the end of the game. Available from the Portal (33+) and in the Pit.
+artifact.sorcery_curse.name,Колдовские чары,Sorcery Curse
+artifact.sorcery_curse.desc,До конца игры противник получает −1 к каждому броску кубика. Доступен с Портала (33+) и в Подземелье.,Your opponent gets −1 on every dice roll until the end of the game. Available from the Portal (33+) and in the Pit.
+artifact.spellbook.name,Книга заклинаний,Spellbook
+artifact.spellbook.desc,В свой ход: на ближайшем основном броске кидаются 2 кубика и берётся большее число. Не более 3 раз за партию.,On your turn: your next main roll uses 2 dice and keeps the higher one. Up to 3 times per game.
+artifact.fortune_mantle.name,Мантия фортуны,Fortune Mantle
+artifact.fortune_mantle.desc,Вместо броска кубика назначь любое число от 1 до 6.,"Instead of rolling, set any number from 1 to 6."
+artifact.double_dragon.name,Амулет «Двойной дракон»,Double Dragon Amulet
+artifact.double_dragon.desc,В свой ход: твой ближайший основной бросок кубика удваивается (до модификаторов).,On your turn: your next main dice roll is doubled (before modifiers).
+artifact.dream_scepter.name,Скипетр сновидений,Dream Scepter
+artifact.dream_scepter.desc,"Если противник на той же или соседней клетке общего трека, он пропускает 3 хода.","If the opponent is on the same or an adjacent cell of the shared track, they skip 3 turns."
+artifact.joker_trap.name,Ловушка Джокера,Joker's Trap
+artifact.joker_trap.desc,"Отметь 2 разные клетки общего трека. Противник, остановившийся на одной из них, пропускает 2 хода, ловушка исчезает.",Mark 2 different cells of the shared track. An opponent who stops on one skips 2 turns and the trap disappears.
+artifact.chief_talisman.name,Талисман вождя,Chieftain's Talisman
+artifact.chief_talisman.desc,"Если противник в 1–2 клетках до или после логова чудища, он пропускает ходы от этого чудища (2 или 3).","If the opponent is 1–2 cells before or after a monster lair, they skip that monster's turns (2 or 3)."
+artifact.crown_of_power.name,Корона власти,Crown of Power
+artifact.crown_of_power.desc,В свой ход или в ответ в чужой ход: соперник пропускает 2 хода.,On your turn or in reply on theirs: the opponent skips 2 turns.
+artifact.silence_sphere.name,Сфера безмолвия,Sphere of Silence
+artifact.silence_sphere.desc,"В ответ на чужой ход: отмени ход противника, право хода сразу переходит дальше.","In reply to the opponent's turn: cancel it, play passes on at once."
+artifact.hero_shield.name,Щит героя,Hero's Shield
+artifact.hero_shield.desc,"Отражает атаку чудища, направленное действие артефакта или способность героя противника. В свой ход включает защиту заранее, в чужой — играется в ответ.","Blocks a monster attack, a targeted artifact or the opponent's hero ability. On your turn it raises protection in advance, on theirs it is played in reply."
+artifact.void_lasso.name,Аркан пустоты,Void Lasso
+artifact.void_lasso.desc,"В ответ на атаку чудища: атака уходит на противника, он пропускает 2 или 3 хода на своей клетке.","In reply to a monster attack: it hits the opponent instead, who skips 2 or 3 turns on their cell."
+artifact.black_king_rod.name,Жезл чёрного короля,Black King's Rod
+artifact.black_king_rod.desc,В ответ на артефакт противника: отмени его действие.,In reply to the opponent's artifact: cancel its effect.
+hero.charlie.name,"Чарли, Рассекающий Ветер (пёс)","Charlie, Wind Cleaver (Hound)"
+hero.charlie.short,Чарли,Charlie
+hero.charlie.ability,Сторожевой пёс,Guard Dog
+hero.charlie.desc,1 раз за игру: в течение 1 хода противники не могут пройти мимо твоего героя.,Once per game: for 1 turn opponents cannot move past your hero.
+hero.jane.name,Джейн из Клана Ветвей (дрофка),Jane of the Branch Clan (Ranger)
+hero.jane.short,Джейн,Jane
+hero.jane.ability,Шаг в тени,Shadow Step
+hero.jane.desc,1 раз за игру: выбери противника на расстоянии <= 2 клеток. После его следующего перемещения встань сразу позади него.,"Once per game: pick an opponent within 2 cells. After their next move, stand right behind them."
+hero.fatih.name,Фатих (маг),Fatih (Mage)
+hero.fatih.short,Фатих,Fatih
+hero.fatih.ability,Невидимые страницы,Unseen Pages
+hero.fatih.desc,2 раза за игру: заставь противника перебросить кубик (срабатывает автоматически при его броске).,Twice per game: make your opponent reroll the dice (offered automatically on their roll).
+hero.chuck.name,Чак Кроули (демон),Chuck Crowley (Demon)
+hero.chuck.short,Чак Кроули,Chuck Crowley
+hero.chuck.ability,Яростный рёв,Furious Roar
+hero.chuck.desc,1 раз за игру: оттолкни противников на расстоянии 1–2 клеток на расстояние 3 клеток от себя.,Once per game: push opponents within 1–2 cells to 3 cells away from you.
+hero.skairon.name,Скайрон Подземный (скелет),Skairon the Undercroft (Skeleton)
+hero.skairon.short,Скайрон,Skairon
+hero.skairon.ability,Бросить кости,Roll the Bones
+hero.skairon.desc,"Призови 2 скелетов на выбранные клетки. Противник, попавший на скелета, отступает на 2 клетки назад.",Summon 2 skeletons on chosen cells. An opponent who steps on one retreats 2 cells.
+hero.false_richard.name,Лжеричард VII (рыцарь),False Richard VII (Knight)
+hero.false_richard.short,Лжеричард VII,False Richard VII
+hero.false_richard.ability,Поединок веры,Duel of Faith
+hero.false_richard.desc,"1 раз за игру: поединок на кубиках. Победитель +3 клетки, проигравший −3 клетки.","Once per game: a dice duel. The winner moves +3 cells, the loser −3 cells."
+monster.spider.name,Паук-Сапиенс,Spider-Sapiens
+monster.ash_born.name,Рождённый в пепле,Ash-Born
+monster.abyss_king.name,Король Бездны,King of the Abyss

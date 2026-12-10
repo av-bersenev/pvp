@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-A two-player board race game ("pvp") built in **Godot 4.7** with GDScript, GL Compatibility renderer. It targets portrait mobile at 1080×1920 (`canvas_items` stretch). All player-facing strings and code comments are in **Russian**, so keep new UI text and comments in Russian too.
+A two-player board race game ("pvp") built in **Godot 4.7** with GDScript, GL Compatibility renderer. It targets portrait mobile at 1080×1920 (`canvas_items` stretch). The game is localized into **Russian and English**; code comments are in **Russian**. Never put a player-facing string in a script or scene: add a `keys,ru,en` row to `assets/i18n/translations.csv`, run `--import`, and read it with `I18n.t(key, args)` (see "Localization" below). `print()` logs stay Russian.
 
 ## Running
 
@@ -76,6 +76,13 @@ There is one scene, `scenes/game_board.tscn` (root `Node2D` with `scripts/game_b
 - Distances for hero powers/artifacts and Charlie's block only count on the shared track (`_shared_distance`, `GameData.SHARED_START`); cells 0–31 are two separate lanes.
 - A turn has two phases (`turn_phase`): `_execute_turn` rolls and moves, then a human stays in `POST_MOVE` until `_end_turn`. Report game events with `_push_event()` (not `status_label.text`), and pick cells through `_ask_board_choice()`. `_resolve_destination()` is the single source for where a move lands (movement and highlights share it).
 - `_execute_turn` → `_roll_dice_for` → `_move_player_to` is the core path. `_move_player_to` runs the tween, then the win check, Jane's shadow step, traps (skeletons, Joker's), the monster check (immediate or deferred attack), and finally `_resolve_cell_effect`. Effects can call `_move_player_to` again recursively (teleports, pushes, duels). `chain_depth` is capped by `MAX_CHAIN_DEPTH` to stop infinite loops.
+
+## Localization
+
+- `scripts/i18n.gd` (`I18n`, static): `t(key, args)`, plural helpers `turns` / `cells` / `cells_acc` / `word(base, n)` (keys `<base>.one/few/many`), `locale()`, `player_name(base_name)`. `PlayerState.base_name` («Синий Л») stays Russian internally (colour logic, save format); show it only through `player_name`.
+- Hero, artifact and monster texts come from `GameData.hero_name/short/ability/desc`, `artifact_name/desc`, `monster_name`. The Russian `name`/`desc` fields in the constants are for logs only. Constant tables (`UITheme.TAGS`, `ONBOARDING_STEPS`, `RulesGuide.SLIDES`) hold keys and are translated where they are used.
+- `GameSession.language` (`auto` / `ru` / `en`, in settings.json) → `resolved_language()` (headless `auto` = ru) → `language_changed`. Open screens redraw on that signal: the menu and settings panel rebuild, the board updates its HUD and every node carrying the `i18n_key` meta (set it on static labels created in code). Event-feed entries already written keep their language.
+- `BotAI` reads modal titles, so it compares them with `I18n.t(...)` too. Option `value`s are never translated.
 
 ## Godot file conventions
 

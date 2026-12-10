@@ -63,10 +63,17 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(_apply_safe_area)
 	_apply_safe_area()
 	_apply_parchment()
+	apply_language()
+
+# Статичные подписи сцены; остальные тексты задаёт game_board.gd
+func apply_language() -> void:
+	%Title.text = I18n.t("hud.title")
+	set_turn_status(I18n.t("hud.your_turn"), 1)
+	set_roll_text(I18n.t("hud.roll"))
 
 func set_turn_status(text: String, turn_number: int) -> void:
 	_turn_label.text = text
-	_turn_number.text = "Ход %d" % turn_number
+	_turn_number.text = I18n.t("hud.turn_n") % turn_number
 
 ## Медальон хода: портрет героя, а пока его нет — круг цвета фишки с инициалом
 func set_avatar(texture: Texture2D, initial: String = "", accent_color: Color = Color.WHITE) -> void:

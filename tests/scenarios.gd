@@ -71,6 +71,7 @@ func _give(player_idx: int, aid: String) -> void:
 	board._give_artifact(player_idx, aid)
 
 func _run() -> void:
+	TranslationServer.set_locale("ru") # RU-проверки не зависят от языка машины
 	board = load("res://scenes/game_board.tscn").instantiate()
 	root.add_child(board)
 	await process_frame
@@ -113,6 +114,7 @@ func _run() -> void:
 	await _t_onboarding()
 	await _t_dungeon_only()
 	_t_bundled_font()
+	await _t_localization()
 	await _t_auto_skip()
 	await _t_poison_arrow()
 	await _t_cell_30()
@@ -2451,3 +2453,177 @@ func _t_bundled_font() -> void:
 			if not font.has_char(ch.unicode_at(0)):
 				missing += ch
 		_check(missing.is_empty(), "есть все символы интерфейса (нет: «%s»)" % missing)
+
+# ---------------------------------------------------------------- этапы 5.2 и 5.5: локализация
+
+var _cyrillic := RegEx.create_from_string("[А-Яа-яЁё]")
+
+# Все видимые тексты узла и его потомков, где осталась кириллица (кроме названия языка «Русский»)
+func _russian_texts(node: Node) -> Array:
+	var out: Array = []
+	var nodes: Array = node.find_children("*", "", true, false)
+	nodes.append(node)
+	for n in nodes:
+		if (n is Label or n is Button or n is RichTextLabel) and not n.is_queued_for_deletion():
+			if n.text != "Русский" and _cyrillic.search(n.text) != null:
+				out.append(n.text)
+	return out
+
+func _no_russian(text: String) -> bool:
+	return _cyrillic.search(text) == null
+
+func _format_specs(text: String) -> Array:
+	var re := RegEx.create_from_string("%[+\\-0-9.]*[sdf%]")
+	return re.search_all(text).map(func(m): return m.get_string())
+
+func _t_localization() -> void:
+	print("== Локализация RU / EN")
+	var f := FileAccess.open("res://assets/i18n/translations.csv", FileAccess.READ)
+	_check(f.get_csv_line() == PackedStringArray(["keys", "ru", "en"]), "заголовок таблицы keys,ru,en")
+	var keys: Dictionary = {}
+	var bad: Array = []
+	while not f.eof_reached():
+		var row: PackedStringArray = f.get_csv_line()
+		if row.size() < 2:
+			continue
+		if row.size() != 3 or keys.has(row[0]) or row[1].is_empty() or row[2].is_empty() or _format_specs(row[1]) != _format_specs(row[2]) or not _no_russian(row[2]):
+			bad.append(row[0])
+		keys[row[0]] = true
+	_check(keys.size() > 400 and bad.is_empty(), "ключи без дублей и пропусков, спецификаторы совпадают (%d; плохие: %s)" % [keys.size(), str(bad)])
+
+	var session: Node = root.get_node("GameSession")
+	var old_language: String = session.language
+	_setup(10, 40)
+	var p0 = board.players[0]
+	var p1 = board.players[1]
+	var was := [p0.hero_id, p1.hero_id]
+	board.recent_events.clear()
+	board._refresh_event_feed()
+	var old_started: bool = board._game_started
+	board._game_started = true
+
+	var menu = load("res://scenes/main_menu.tscn").instantiate()
+	root.add_child(menu)
+	var settings := SettingsPanel.new()
+	root.add_child(settings)
+	board._on_language_changed("ru")
+	await _frames()
+	_check(board.start_mark.text == "СТАРТ" and board.hud.get_node("%Title").text == "ПвП", "по-русски: СТАРТ и ПвП")
+	_check(board.start_mark.global_position.is_equal_approx(p0.route[0]), "подпись стоит на клетке 0")
+
+	session.set_language("en")
+	await _frames()
+	_check(session.language == "en" and I18n.locale() == "en", "язык переключён на английский")
+	_check(board.start_mark.text == "START" and board.hud.get_node("%Title").text == "PvP" and board.roll_button.find_child("Text", true, false).text == "ROLL", "HUD и клетка 0 обновились сразу")
+	_check(_russian_texts(menu).is_empty(), "главное меню без кириллицы: %s" % str(_russian_texts(menu)))
+	_check(_russian_texts(settings).is_empty() and settings._language_buttons["ru"].text == "Русский" and settings._language_buttons["en"].button_pressed, "настройки без кириллицы: %s" % str(_russian_texts(settings)))
+	_check(_russian_texts(board.hud).is_empty(), "HUD матча без кириллицы: %s" % str(_russian_texts(board.hud)))
+
+	var data_ok: bool = GameData.HEROES.size() == 6 and GameData.ARTIFACTS.size() == 18 and GameData.MONSTERS.size() == 3
+	for hid in GameData.HEROES:
+		for text in [GameData.hero_name(hid), GameData.hero_short(hid), GameData.hero_ability(hid), GameData.hero_desc(hid)]:
+			data_ok = data_ok and _no_russian(text) and not text.begins_with("hero.")
+	for aid in GameData.ARTIFACTS:
+		for text in [GameData.artifact_name(aid), GameData.artifact_desc(aid)]:
+			data_ok = data_ok and _no_russian(text) and not text.begins_with("artifact.")
+	for mid in GameData.MONSTERS:
+		data_ok = data_ok and _no_russian(GameData.monster_name(mid)) and not GameData.monster_name(mid).begins_with("monster.")
+	_check(data_ok and GameData.artifact_name("black_king_rod") == "Black King's Rod", "герои, артефакты и чудища по-английски")
+	for key in ["turn", "dungeon", "react", "passive"]:
+		data_ok = data_ok and _no_russian(UITheme.tag_info(key)[0])
+	_check(data_ok, "метки артефактов по-английски")
+	_check([1, 2, 21].map(I18n.turns) == ["1 turn", "2 turns", "21 turns"] and I18n.cells(1) == "1 cell", "множественное число EN")
+
+	var guide := RulesGuide.new()
+	var enc := Encyclopedia.new()
+	root.add_child(guide)
+	root.add_child(enc)
+	var leftovers: Array = []
+	for i in 5:
+		guide._show(i)
+		leftovers.append_array(_russian_texts(guide))
+	for i in 3:
+		enc._select_tab(i)
+		leftovers.append_array(_russian_texts(enc))
+	_check(leftovers.is_empty(), "памятка и энциклопедия без кириллицы: %s" % str(leftovers.slice(0, 3)))
+
+	var cells_ok: bool = true
+	for idx in range(0, 91):
+		for lane in (["left", "right"] if idx < 32 else ["shared"]):
+			var info: Dictionary = board._cell_info(idx, lane)
+			cells_ok = cells_ok and _no_russian(str(info["title"]) + str(info["zone"]) + str(info["lane"]) + str(info["effects"]))
+	_check(cells_ok, "подсказки всех клеток по-английски")
+
+	SaveManager.force_enabled = true
+	board.game_mode = "ai"
+	p1.is_ai = true
+	var summary: String = SaveManager.summary(board._serialize_state())
+	_check(_no_russian(summary) and "vs AI" in summary, "сводка сохранения: %s" % summary.get_slice("\n", 0))
+	SaveManager.force_enabled = false
+
+	_give(1, "spellbook")
+	_check(_no_russian(str(board._player_info(1))), "сведения об игроке по-английски")
+	board._show_player_info(1)
+	_check(_russian_texts(board._info_popup).is_empty(), "окно соперника без кириллицы: %s" % str(_russian_texts(board._info_popup)))
+	board._close_player_info()
+	board._show_victory(p1)
+	_check(_russian_texts(board.victory_overlay).is_empty() and board.victory_header.text == "DEFEAT", "экран победы по-английски: %s" % str(_russian_texts(board.victory_overlay)))
+	# бот разбирает заголовки окон и на английском
+	_check(BotAI.pick(board, 1, I18n.t("modal.reroll_title") % "x", I18n.t("modal.reroll_desc") % ["A", 6, ""], [{"label": "y", "value": true}, {"label": "n", "value": false}], false) == true, "бот понимает окно переброса на EN")
+	p1.is_ai = false
+	board.game_mode = "hotseat"
+	_give(0, "sword_of_honor")
+	_give(0, "void_lasso")
+	_human(true)
+	board._on_player_panel_pressed(0)
+	await _frames()
+	_check(board.is_modal_open and _russian_texts(board.modal_overlay).is_empty(), "окно героя по-английски: %s" % str(_russian_texts(board.modal_overlay)))
+
+	# вёрстка на английском
+	var old_size: Vector2i = root.content_scale_size
+	var old_window: Vector2i = root.size
+	UITheme.safe_area_override = SAFE_TEST
+	for h in [1920, 2340, 2400]:
+		root.size = Vector2i(1080, h)
+		root.content_scale_size = Vector2i(1080, h)
+		call_group("safe_area", "refresh")
+		board.victory_overlay.visible = true
+		await _frames()
+		var screen: Vector2 = root.get_visible_rect().size
+		for pair in [["окно героя", board.modal_overlay], ["победа", board.victory_overlay], ["настройки", settings], ["памятка", guide], ["энциклопедия", enc]]:
+			var win: Rect2 = _window_of(pair[1]).get_global_rect()
+			var buttons: Array = pair[1].find_children("*", "Button", true, false).filter(func(b): return b.is_visible_in_tree() and not _inside_scroll(b))
+			_check(_inside_safe(win, screen) and buttons.all(func(b): return win.encloses(b.get_global_rect())), "EN %d: %s в границах (%s)" % [h, pair[0], str(win)])
+		var menu_items: Array = menu._content.find_children("*", "Button", true, false) + menu._content.find_children("*", "Label", true, false)
+		_check(menu_items.all(func(c): return _inside_safe(c.get_global_rect(), screen)), "EN %d: меню в безопасной зоне" % h)
+		var roll: Control = board.roll_button.find_child("Text", true, false)
+		_check(board.roll_button.get_global_rect().encloses(roll.get_global_rect()) and _inside_safe(board.hud.get_node("%Title").get_global_rect(), screen), "EN %d: HUD не обрезан" % h)
+	UITheme.safe_area_override = Vector4(-1, -1, -1, -1)
+	root.size = old_window
+	root.content_scale_size = old_size
+	call_group("safe_area", "refresh")
+	board._modal_selected.emit("__cancel__")
+	await _frames()
+
+	session.set_language("ru")
+	await _frames()
+	_check(board.start_mark.text == "СТАРТ" and board.hud.get_node("%Title").text == "ПвП" and "Настройки" in _russian_texts(settings) and "Как играть" in _russian_texts(menu), "обратно на русский: открытые экраны обновились")
+
+	for n in [menu, settings, guide, enc]:
+		n.queue_free()
+	board.victory_overlay.visible = false
+	session.language = old_language
+	TranslationServer.set_locale("ru")
+	board._game_started = old_started
+	p0.hero_id = was[0]
+	p1.hero_id = was[1]
+	_human(false)
+	_setup(0, 0)
+
+func _inside_scroll(node: Node) -> bool:
+	var p: Node = node.get_parent()
+	while p != null:
+		if p is ScrollContainer:
+			return true
+		p = p.get_parent()
+	return false

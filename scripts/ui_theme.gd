@@ -157,10 +157,10 @@ static func center_panel(overlay: Control, max_size: Vector2, fill: bool, pad: V
 
 # Метки типа применения артефакта: ключ -> [текст, цвет]
 const TAGS: Dictionary = {
-	"turn": ["В свой ход", Color("#3F7D4E")],
-	"dungeon": ["Подземелье (33+)", Color("#9B6B1E")],
-	"react": ["Реакция в чужой ход", Color("#8A3B3B")],
-	"passive": ["Пассивно", Color("#6B5B8C")],
+	"turn": ["tag.turn", Color("#3F7D4E")],
+	"dungeon": ["tag.dungeon", Color("#9B6B1E")],
+	"react": ["tag.react", Color("#8A3B3B")],
+	"passive": ["tag.passive", Color("#6B5B8C")],
 }
 
 static func box(bg: Color, border: Color = Color.TRANSPARENT, border_w: int = 0, radius: int = 10, margin: Vector4 = Vector4(16, 10, 16, 10)) -> StyleBoxFlat:
@@ -175,6 +175,10 @@ static func box(bg: Color, border: Color = Color.TRANSPARENT, border_w: int = 0,
 	s.content_margin_bottom = margin.w
 	s.anti_aliasing = true
 	return s
+
+# [подпись на текущем языке, цвет]
+static func tag_info(key: String) -> Array:
+	return [I18n.t(TAGS[key][0]), TAGS[key][1]]
 
 # Панель окна: тёмно-синий фон, золотая рамка, тёмный контур
 static func window_style() -> StyleBoxFlat:
@@ -307,7 +311,7 @@ static func make_card(card: Dictionary, disabled: bool, interactive: bool = true
 		flow.add_theme_constant_override("v_separation", 6)
 		flow.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		for t in tags:
-			var info: Array = TAGS[t]
+			var info: Array = tag_info(t)
 			flow.add_child(make_chip(info[0], info[1]))
 		head.add_child(flow)
 	var desc: String = card.get("desc", "")
@@ -416,7 +420,11 @@ static func make_button(text: String, kind: String = "stone", size: int = 30, he
 	return b
 
 # Подтверждение: окно с вопросом и кнопками «да» / «отмена». Возвращает true, если нажали «да».
-static func confirm(parent: Node, title: String, text: String, yes_text: String = "Да", no_text: String = "Отмена") -> bool:
+static func confirm(parent: Node, title: String, text: String, yes_text: String = "", no_text: String = "") -> bool:
+	if yes_text.is_empty():
+		yes_text = I18n.t("ui.yes")
+	if no_text.is_empty():
+		no_text = I18n.t("ui.cancel")
 	var ov := make_overlay()
 	ov.add_user_signal("answered", [{"name": "value", "type": TYPE_BOOL}])
 	parent.add_child(ov)

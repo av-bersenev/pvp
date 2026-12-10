@@ -93,7 +93,9 @@ func show_turn_roll(player_name: String, accent_color: Color, rolls: Array, raw:
 	await _fade_out(panel)
 
 # Поединок: два кубика друг напротив друга
-func show_duel_roll(name_a: String, color_a: Color, roll_a: int, name_b: String, color_b: Color, roll_b: int, is_tie: bool, title: String = "Между собойчик") -> void:
+func show_duel_roll(name_a: String, color_a: Color, roll_a: int, name_b: String, color_b: Color, roll_b: int, is_tie: bool, title: String = "") -> void:
+	if title.is_empty():
+		title = I18n.t("duel.clash")
 	if fast_mode or not is_inside_tree():
 		return
 	_live += 1
@@ -115,13 +117,13 @@ func show_duel_roll(name_a: String, color_a: Color, roll_a: int, name_b: String,
 	await _spin([da, db], [roll_a, roll_b], 0.45)
 	var badge: Label = panel.get_meta("badge")
 	if is_tie:
-		badge.text = "Ничья! Переброс"
+		badge.text = I18n.t("dice.tie")
 		badge.add_theme_color_override("font_color", Color("#F2C879"))
 	else:
 		var a_wins: bool = roll_a > roll_b
 		(da if a_wins else db).set_glow(1.0)
 		(db if a_wins else da).set_dim(1.0)
-		badge.text = "%s побеждает" % (name_a if a_wins else name_b)
+		badge.text = I18n.t("dice.wins") % (name_a if a_wins else name_b)
 		badge.add_theme_color_override("font_color", GOLD)
 	await get_tree().create_timer(0.55).timeout
 	await _fade_out(panel)

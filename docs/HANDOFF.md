@@ -4,6 +4,39 @@
 
 ---
 
+## 2026-12-10 — Локализация RU + EN («PvP: Portal to the Pit»)
+
+- **ID задачи:** `2026-12-10-05`
+- **Статус git:** не закоммичено (новые: `assets/i18n/`, `scripts/i18n.gd`, `scripts/i18n.gd.uid` — добавить в коммит)
+- **Notion:** не трогали
+- **Изменённые файлы:**
+  - `assets/i18n/translations.csv` (+ `.import`, `translations.{ru,en}.translation`) — все тексты интерфейса, глоссарий из задачи
+  - `scripts/i18n.gd` — `I18n.t`, множественное число, имя игрока
+  - `project.godot` — `[internationalization]`, fallback `en`
+  - `scripts/game_session.gd`, `settings_panel.gd` — настройка языка и переключатель
+  - `scripts/game_board.gd`, `ui/GameHUD.gd`, `scenes/ui/GameHUD.tscn` — тексты, обновление на лету, подпись `StartMark` на клетке 0
+  - `scripts/main_menu.gd`, `rules_guide.gd`, `encyclopedia.gd`, `save_manager.gd`, `dice_overlay.gd`, `ui_theme.gd`, `game_data.gd` — тексты через `I18n`
+  - `scripts/bot_ai.gd` — разбор заголовков окон на любом языке
+  - `tests/scenarios.gd` — `_t_localization`, RU зафиксирован в начале прогона
+  - `docs/UI.md`, `CLAUDE.md`, `scripts/build_info.gd`
+- **Проверки:**
+  - `--import` — без ошибок
+  - `tests/scenarios.gd` — `548 / 548`, `SCRIPT ERROR: 0`
+  - `tests/autorun.gd --games=25` — `25 / 25`, нарушений `0`, `SCRIPT ERROR: 0`
+  - `tests/autorun.gd --games=10 --ai` — `10 / 10`, нарушений `0`, `SCRIPT ERROR: 0`
+- **Скриншоты** (1080×1920): `assets/incoming/preview_en_{menu,draft,board,victory}.png`
+- **Решения там, где спецификация молчала:**
+  - кегль `START` / `СТАРТ` уменьшается ниже 22, пока надпись не помещается в кружок (на 22–26 она выходила за край);
+  - внутренний `base_name` («Синий Л») и формат сохранения не менялись, переводится только отображение;
+  - `print()`-логи остались на русском;
+  - уже записанные события ленты после смены языка остаются на прежнем.
+- **Для ручной проверки / замечания:**
+  - переключить язык из меню паузы посреди партии и против ИИ;
+  - прочитать EN-тексты глазами: строки вне глоссария переведены мной;
+  - язык «auto» на iOS / Android проверить на устройстве.
+
+---
+
 ## 2026-12-10 — Встроенный шрифт PT Serif вместо системного
 
 - **ID задачи:** `2026-12-10-04`
@@ -224,32 +257,5 @@
   - Нижний срез Короля Бездны опущен к ближней кромке ямы, чтобы он «вылезал» из неё.
 - **На проверку вручную:**
   - Окно атаки без прокрутки занимает всю высоту, под кнопками пусто (так было и до картинки).
-
----
-
-## 2026-12-08 — Портреты героев, фишки и тёмно-синее окно соперника
-
-- **ID задачи:** `2026-12-08-03`
-- **Статус git:** не закоммичено (вместе с `2026-12-08-02`)
-- **Notion:** не трогали
-- **Изменённые файлы:**
-  - `assets/art/heroes/`, `assets/art/tokens/` — портреты и фишки
-  - `scenes/game_board.tscn` — новые фишки вместо `icon.svg`, масштаб `0.15`
-  - `scenes/ui/GameHUD.tscn` — mipmaps-фильтр медальона
-  - `scripts/game_board.gd` — раскладка фишек, портреты на VS-экране, окно просмотра соперника
-  - `scripts/ui_theme.gd`, `scripts/encyclopedia.gd` — крупнее портреты героев
-  - `tests/scenarios.gd`, `docs/UI.md`, `CLAUDE.md`
-- **Вес:** `heroes/` ≈ 3,1 МБ (выше ориентира 2–2,5 МБ из ТЗ), `tokens/` ≈ 0,2 МБ
-- **Проверки:**
-  - `--import` — без ошибок
-  - `tests/scenarios.gd` — `357 / 357`, `SCRIPT ERROR: 0`
-  - `tests/autorun.gd --games=25` — `25 / 25`, нарушений `0`, `SCRIPT ERROR: 0`
-  - `tests/autorun.gd --games=10 --ai` — `10 / 10`, нарушений `0`, `SCRIPT ERROR: 0`
-- **Скриншоты (19.5:9), в `assets/incoming/`:** `preview_wave1_hud.png`, `preview_wave1_draft.png`, `preview_wave1_player_info.png`, `preview_wave1_encyclopedia_heroes.png`; дополнительно `preview_wave1_hud_pair.png`, `preview_wave1_hud_apart.png`, `preview_wave1_vs.png`
-- **Решения сверх ТЗ:**
-  - Одиночная фишка стоит по центру клетки; разводятся (и чуть уменьшаются) только две на одной клетке.
-- **На проверку вручную:**
-  - Две фишки на тесном участке (например, клетка `45`) слегка заезжают на соседние кружки.
-  - Размер фишек на телефоне при обзоре «Весь стол».
 
 ---

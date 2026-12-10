@@ -18,6 +18,20 @@ func _ready() -> void:
 	_overlay_layer = CanvasLayer.new()
 	_overlay_layer.layer = 10
 	add_child(_overlay_layer)
+	if _session != null:
+		_session.language_changed.connect(_on_language_changed)
+
+func _exit_tree() -> void:
+	if _session != null and _session.language_changed.is_connected(_on_language_changed):
+		_session.language_changed.disconnect(_on_language_changed)
+
+func _on_language_changed(_lang: String) -> void:
+	_rebuild_content()
+
+func _rebuild_content() -> void:
+	remove_child(_content)
+	_content.queue_free()
+	_build_content()
 
 func _build_background() -> void:
 	var bg := TextureRect.new()
@@ -42,7 +56,7 @@ func _build_content() -> void:
 	_content.add_child(col)
 
 	var title := Label.new()
-	title.text = "PVP"
+	title.text = I18n.t("menu.title")
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_override("font", UITheme.bold_font())
 	title.add_theme_font_size_override("font_size", 190)
@@ -50,7 +64,7 @@ func _build_content() -> void:
 	title.add_theme_color_override("font_outline_color", UITheme.OUTLINE)
 	title.add_theme_constant_override("outline_size", 24)
 	col.add_child(title)
-	var sub := UITheme.make_label("Гонка героев по горе и подземелью", 32, UITheme.CREAM, false)
+	var sub := UITheme.make_label(I18n.t("menu.subtitle"), 32, UITheme.CREAM, false)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(sub)
 	col.add_child(_spacer())
@@ -68,16 +82,16 @@ func _build_content() -> void:
 	col.add_child(box)
 	_continue_button = null
 	if not _save.is_empty():
-		_continue_button = _add_button(box, "Продолжить партию", "gold", _on_continue)
-	_add_button(box, "2 игрока (Hot-Seat)", "gold", _on_hotseat)
-	_add_button(box, "Против ИИ", "gold", _on_ai)
-	_add_button(box, "Онлайн 1 на 1 · Скоро", "stone", Callable(), true)
-	_add_button(box, "Герои и артефакты", "stone", _on_encyclopedia)
-	_add_button(box, "Как играть", "stone", _on_rules)
-	_add_button(box, "Настройки", "stone", _on_settings)
+		_continue_button = _add_button(box, I18n.t("menu.continue"), "gold", _on_continue)
+	_add_button(box, I18n.t("menu.hotseat"), "gold", _on_hotseat)
+	_add_button(box, I18n.t("menu.ai"), "gold", _on_ai)
+	_add_button(box, I18n.t("menu.online"), "stone", Callable(), true)
+	_add_button(box, I18n.t("menu.encyclopedia"), "stone", _on_encyclopedia)
+	_add_button(box, I18n.t("menu.rules"), "stone", _on_rules)
+	_add_button(box, I18n.t("menu.settings"), "stone", _on_settings)
 
 	col.add_child(_spacer())
-	var ver := UITheme.make_label("Версия %s" % _version(), 24, UITheme.PARCHMENT_DARK, false)
+	var ver := UITheme.make_label(I18n.t("menu.version") % _version(), 24, UITheme.PARCHMENT_DARK, false)
 	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(ver)
 	var build := UITheme.make_label("build %s" % _build_stamp(), 18, Color(UITheme.PARCHMENT_DARK, 0.72), false)
@@ -134,9 +148,9 @@ func _ask_difficulty() -> String:
 	_overlay_layer.add_child(ov)
 	var vb := UITheme.make_window(ov, Vector2(900, 1200))
 	vb.alignment = BoxContainer.ALIGNMENT_CENTER
-	vb.add_child(UITheme.make_title("Сложность ИИ"))
-	for option in [["novice", "Новичок", "Мягкий ИИ для спокойных партий и знакомства с правилами"],
-			["experienced", "Опытный", "Тактический ИИ, использует все приёмы и реакции"]]:
+	vb.add_child(UITheme.make_title(I18n.t("difficulty.title")))
+	for option in [["novice", I18n.t("difficulty.novice"), I18n.t("difficulty.novice_desc")],
+			["experienced", I18n.t("difficulty.experienced"), I18n.t("difficulty.experienced_desc")]]:
 		var b := UITheme.make_button(option[1], "gold", 36, 110.0)
 		var level: String = option[0]
 		b.pressed.connect(func(): ov.emit_signal("answered", level))
@@ -144,7 +158,7 @@ func _ask_difficulty() -> String:
 		var desc := UITheme.make_label(option[2], 26, UITheme.PARCHMENT)
 		desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		vb.add_child(desc)
-	var cancel := UITheme.make_button("Отмена", "stone", 30)
+	var cancel := UITheme.make_button(I18n.t("ui.cancel"), "stone", 30)
 	cancel.pressed.connect(func(): ov.emit_signal("answered", ""))
 	vb.add_child(cancel)
 	var result: String = await Signal(ov, "answered")
@@ -154,8 +168,8 @@ func _ask_difficulty() -> String:
 # Новая партия в выбранном режиме; существующее сохранение удаляется после подтверждения
 func _start_new(mode: String, level: String = "") -> void:
 	if not _save.is_empty():
-		var ok: bool = await UITheme.confirm(_overlay_layer, "Начать новую партию?",
-			"Сохранённая партия будет перезаписана и потеряна.", "Начать новую", "Отмена")
+		var ok: bool = await UITheme.confirm(_overlay_layer, I18n.t("menu.new_title"),
+			I18n.t("menu.new_text"), I18n.t("menu.new_yes"), I18n.t("ui.cancel"))
 		if not ok:
 			return
 		SaveManager.delete()
@@ -176,9 +190,7 @@ func _open_overlay(ov: Control) -> void:
 func _refresh_if_save_changed() -> void:
 	if (_continue_button != null) == (not _save.is_empty()):
 		return
-	remove_child(_content)
-	_content.queue_free()
-	_build_content()
+	_rebuild_content()
 
 func _on_encyclopedia() -> void:
 	_open_overlay(Encyclopedia.new())

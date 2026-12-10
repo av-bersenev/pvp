@@ -79,8 +79,8 @@ static func validate(d: Dictionary) -> bool:
 static func summary(d: Dictionary) -> String:
 	var parts: Array[String] = []
 	for p in d["players"]:
-		var tag: String = " · ИИ" if bool(p.get("is_ai", false)) else ""
-		parts.append("%s (%s%s) — кл. %d" % [GameData.HEROES[p["hero_id"]]["short_name"], str(p.get("base_name", "")).get_slice(" ", 0), tag, int(p["step"])])
-	var level: String = "Новичок" if str(d.get("ai_difficulty", "")) == "novice" else "Опытный"
-	var mode_txt: String = "Против ИИ (%s) · " % level if str(d.get("mode", "hotseat")) == "ai" else ""
-	return "%sХод %d\n%s\n%s" % [mode_txt, int(d["turn_count"]) + 1, parts[0], parts[1]]
+		var tag: String = I18n.t("save.ai_tag") if bool(p.get("is_ai", false)) else ""
+		parts.append(I18n.t("save.player") % [GameData.hero_short(str(p["hero_id"])), I18n.player_name(str(p.get("base_name", "")).get_slice(" ", 0)), tag, int(p["step"])])
+	var level: String = I18n.t("difficulty.novice") if str(d.get("ai_difficulty", "")) == "novice" else I18n.t("difficulty.experienced")
+	var mode_txt: String = I18n.t("save.mode_ai") % level if str(d.get("mode", "hotseat")) == "ai" else ""
+	return I18n.t("save.summary") % [mode_txt, int(d["turn_count"]) + 1, parts[0], parts[1]]

@@ -216,3 +216,25 @@ static func monster_near(step: int) -> String:
 		if (step >= m["min"] - 2 and step < m["min"]) or (step > m["max"] and step <= m["max"] + 2):
 			return mid
 	return ""
+
+# --- ЛОКАЛИЗОВАННЫЕ НАЗВАНИЯ (русские значения в константах — для логов; интерфейс берёт отсюда) ---
+static func artifact_name(id: String) -> String:
+	return I18n.t("artifact.%s.name" % id)
+
+static func artifact_desc(id: String) -> String:
+	return I18n.t("artifact.%s.desc" % id)
+
+static func hero_name(id: String) -> String:
+	return I18n.t("hero.%s.name" % id)
+
+static func hero_short(id: String) -> String:
+	return I18n.t("hero.%s.short" % id)
+
+static func hero_ability(id: String) -> String:
+	return I18n.t("hero.%s.ability" % id)
+
+static func hero_desc(id: String) -> String:
+	return I18n.t("hero.%s.desc" % id)
+
+static func monster_name(id: String) -> String:
+	return I18n.t("monster.%s.name" % id)

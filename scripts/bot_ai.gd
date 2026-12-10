@@ -54,9 +54,9 @@ static func pick(board: Node, who: int, title: String, desc: String, options: Ar
 	var values: Array = []
 	for o in valid:
 		values.append(o["value"])
-	if title.begins_with("Реакция"):
+	if title.begins_with(I18n.t("modal.reaction_prefix")):
 		return _pick_reaction(values, board)
-	if title.begins_with("Невидимые страницы"):
+	if title.begins_with(I18n.t("modal.reroll_prefix")):
 		return _pick_reroll(desc, values, board)
 	var aid: String = artifact_id_by_name(title)
 	if not aid.is_empty():
@@ -75,16 +75,16 @@ static func _all_in(values: Array, dict: Dictionary) -> bool:
 
 static func artifact_id_by_name(aname: String) -> String:
 	for aid in GameData.ARTIFACTS.keys():
-		if GameData.ARTIFACTS[aid]["name"] == aname:
+		if GameData.artifact_name(aid) == aname:
 			return aid
 	return ""
 
-# Число из текста окна: «Выпало 4.», «Игрок выбросил 5 (…)»
-static func _number_after(text: String, prefix: String) -> int:
+# Первое число из текста окна (на любом языке): «… выбросил 5 (…). Перебросить?»
+static func _first_number(text: String) -> int:
 	var re := RegEx.new()
-	re.compile(prefix + "\\s*(\\d+)")
+	re.compile("\\d+")
 	var m: RegExMatch = re.search(text)
-	return int(m.get_string(1)) if m != null else -1
+	return int(m.get_string()) if m != null else -1
 
 # --- ДРАФТ ---
 static func pick_hero(values: Array, board: Node = null) -> Variant:
@@ -131,7 +131,7 @@ static func _pick_reaction(values: Array, board: Node = null) -> Variant:
 
 # Фатих: перебросить, если у соперника выпало 4 и больше
 static func _pick_reroll(desc: String, values: Array, board: Node = null) -> Variant:
-	var result: int = _number_after(desc, "выбросил")
+	var result: int = _first_number(desc)
 	if result < 0:
 		return null
 	return result >= (6 if is_novice(board) else 4) if (true in values and false in values) else null

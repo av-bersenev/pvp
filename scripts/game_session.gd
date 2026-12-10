@@ -16,7 +16,12 @@ const TURN_LIMITS: Array[int] = [0, 30, 45, 60] # секунды на ход, 0 
 const MAIN_MENU_SCENE: String = "res://scenes/main_menu.tscn"
 const GAME_SCENE: String = "res://scenes/game_board.tscn"
 
+signal language_changed(lang: String)
+
+const LANGUAGES: Array[String] = ["auto", "ru", "en"]
+
 var mode: String = MODE_HOTSEAT
+var language: String = "auto" # «auto» — по языку системы
 var ai_difficulty: String = AI_EXPERIENCED
 var anim_speed: float = 1.0 # скорость анимаций: 1x или 2x
 var camera_follow: bool = true # камера следует за активным героем
@@ -25,6 +30,26 @@ var turn_time_limit: int = 45 # лимит времени на ход челов
 
 func _ready() -> void:
 	load_settings()
+	apply_language()
+
+# «ru» или «en»: что реально показывать при текущей настройке
+func resolved_language() -> String:
+	if language == "ru" or language == "en":
+		return language
+	if DisplayServer.get_name() == "headless":
+		return "ru" # тесты не зависят от локали машины
+	return "ru" if OS.get_locale_language().to_lower() == "ru" else "en"
+
+func apply_language() -> void:
+	TranslationServer.set_locale(resolved_language())
+	language_changed.emit(resolved_language())
+
+func set_language(lang: String) -> void:
+	if not (lang in LANGUAGES):
+		return
+	language = lang
+	save_settings()
+	apply_language()
 
 func build_version() -> String:
 	return str(ProjectSettings.get_setting("application/config/version", "0.1.0"))
@@ -62,6 +87,8 @@ func load_settings() -> void:
 	var data: Variant = JSON.parse_string(f.get_as_text())
 	if not (data is Dictionary):
 		return
+	var lang: String = str(data.get("language", "auto"))
+	language = lang if lang in LANGUAGES else "auto"
 	anim_speed = 2.0 if float(data.get("anim_speed", 1.0)) >= 2.0 else 1.0
 	camera_follow = bool(data.get("camera_follow", true))
 	onboarding_done = bool(data.get("onboarding_done", false))
@@ -74,7 +101,7 @@ func save_settings() -> void:
 		return
 	var f := FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
 	if f != null:
-		f.store_string(JSON.stringify({"anim_speed": anim_speed, "camera_follow": camera_follow, "turn_time_limit": turn_time_limit, "ai_difficulty": ai_difficulty, "onboarding_done": onboarding_done}))
+		f.store_string(JSON.stringify({"anim_speed": anim_speed, "camera_follow": camera_follow, "turn_time_limit": turn_time_limit, "ai_difficulty": ai_difficulty, "onboarding_done": onboarding_done, "language": language}))
 
 # Скорость анимаций сразу применяется ко всему движку (Tween и таймеры)
 func apply_speed() -> void:
