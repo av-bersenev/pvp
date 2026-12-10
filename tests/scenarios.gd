@@ -110,6 +110,7 @@ func _run() -> void:
 	await _t_world_animator()
 	await _t_victory_screen()
 	await _t_ai_difficulty()
+	await _t_onboarding()
 	await _t_auto_skip()
 	await _t_poison_arrow()
 	await _t_cell_30()
@@ -2250,4 +2251,125 @@ func _t_ai_difficulty() -> void:
 	p1.is_ai = false
 	p0.hero_id = was[0]
 	p1.hero_id = was[1]
+	_setup(0, 0)
+
+# ---------------------------------------------------------------- этап 3.5: онбординг
+
+func _t_onboarding() -> void:
+	print("== Онбординг новичка")
+	var session: Node = root.get_node("GameSession")
+	var old_done: bool = session.onboarding_done
+	session.onboarding_done = false
+	_setup(0, 0)
+	board._reset_onboarding()
+	var p0 = board.players[0]
+	var p1 = board.players[1]
+
+	# обычный headless: подсказок нет
+	_human(true)
+	board._prepare_turn_ui()
+	_check(board._onboarding_popup == null, "без принудительного флага в headless подсказок нет")
+
+	# «Рекомендуемый для новичка»
+	board.force_onboarding_in_tests = true
+	board._in_draft = true
+	board.available_artifacts.erase("pathfinder_boots")
+	board._grant_artifact_choice(0, "Стартовый артефакт", true)
+	await _frames()
+	_check(board.draft_recommend_button.visible and "Рекомендуемый" in board.modal_desc.text, "на стартовом драфте есть кнопка «Рекомендуемый»")
+	board.draft_recommend_button.pressed.emit()
+	await create_timer(1.0).timeout
+	_check(p0.artifacts == ["sword_of_honor"] and not board.draft_recommend_button.visible, "выбран первый доступный из дружелюбных")
+	board._in_draft = false
+	board._grant_artifact_choice(0, "Награда")
+	await _frames()
+	_check(board.is_modal_open and not board.draft_recommend_button.visible, "в обычном окне кнопки нет")
+	board._modal_selected.emit("spellbook")
+	await create_timer(1.0).timeout
+	_human(false)
+	_choices(["hero_shield"])
+	await board._grant_artifact_choice(0, "Стартовый артефакт", true)
+	_check("hero_shield" in p0.artifacts and board.test_choices.is_empty() and not board.draft_recommend_button.visible, "test_choices работают как раньше")
+
+	# шаги
+	_setup(10, 10)
+	board._reset_onboarding()
+	_human(true)
+	board._prepare_turn_ui()
+	await _frames()
+	_check(board._onboarding_step == "first_turn" and board._onboarding_popup.visible, "первый бросок: подсказка 1 / 3")
+	var old_started: bool = board._game_started
+	var old_limit: int = session.turn_time_limit
+	session.turn_time_limit = 45
+	board._game_started = true
+	board.force_timer_in_tests = true
+	_check(not board._should_tick_turn_timer(), "пока подсказка открыта, таймер стоит")
+	var shown: Control = board._onboarding_popup
+	board._onboarding_popup = null
+	_check(board._should_tick_turn_timer(), "без подсказки тот же таймер идёт")
+	board._onboarding_popup = shown
+	board.force_timer_in_tests = false
+	board._game_started = old_started
+	session.turn_time_limit = old_limit
+	var map: Rect2 = board.hud.get_map_container().get_global_rect()
+	var win: Rect2 = _window_of(board._onboarding_popup).get_global_rect()
+	_check(map.encloses(win) and win.size.x <= 960.5, "плашка внутри области карты (%s)" % str(win))
+	board.dismiss_onboarding()
+	board._prepare_turn_ui()
+	_check(board._onboarding_popup == null, "тот же шаг повторно не открывается")
+	board.turn_phase = board.TurnPhase.POST_MOVE
+	board._prepare_turn_ui()
+	_check(board._onboarding_step == "first_post_move", "после хода: подсказка 2 / 3")
+	board.dismiss_onboarding()
+	board.turn_phase = board.TurnPhase.PRE_ROLL
+	board.turn_count += 1
+	board.current_turn = 1
+	board._prepare_turn_ui()
+	_check(board._onboarding_step == "second_turn" and not session.onboarding_done, "второй ход: подсказка 3 / 3")
+	board.dismiss_onboarding()
+	_check(session.onboarding_done, "после «Понятно» на третьей подсказке обучение пройдено")
+
+	var lair: int = int(GameData.MONSTERS["spider"]["min"])
+	p0.step = lair
+	p0.sprite.global_position = p0.route[lair] + p0.offset
+	board.current_turn = 0
+	board.turn_phase = board.TurnPhase.POST_MOVE
+	board._monster_pending = true
+	board._prepare_turn_ui()
+	_check(board._onboarding_step == "first_lair", "первое логово: подсказка есть и после трёх шагов")
+	p0.step = 10
+	board._prepare_turn_ui()
+	_check(board._onboarding_popup == null, "ушёл из логова — подсказка убрана")
+
+	# пропуск обучения
+	session.onboarding_done = false
+	board._reset_onboarding()
+	_setup(10, 10)
+	_human(true)
+	board._prepare_turn_ui()
+	_check(board._onboarding_popup != null, "новая партия: подсказки снова")
+	board.skip_onboarding()
+	_check(board._onboarding_popup == null and session.onboarding_done, "«Пропустить обучение» закрывает и запоминает")
+	p0.step = lair
+	board.turn_phase = board.TurnPhase.POST_MOVE
+	board._monster_pending = true
+	board._prepare_turn_ui()
+	_check(board._onboarding_popup == null, "после пропуска не открывается и подсказка логова")
+
+	# настройки
+	var panel := SettingsPanel.new()
+	root.add_child(panel)
+	await _frames()
+	_check(panel._onboarding_button.text == "Подсказки для новичков: выкл.", "настройки: выключены")
+	panel._onboarding_button.pressed.emit()
+	_check(not session.onboarding_done and panel._onboarding_button.text.ends_with("вкл."), "настройки: снова включены")
+	panel._onboarding_button.pressed.emit()
+	_check(session.onboarding_done, "настройки: выключены обратно")
+	panel.queue_free()
+
+	board.force_onboarding_in_tests = false
+	session.onboarding_done = old_done
+	board._reset_onboarding()
+	_human(false)
+	board.current_turn = 0
 	_setup(0, 0)

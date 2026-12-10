@@ -9,6 +9,7 @@ var in_game: bool = false # в партии кнопка удаления сох
 var _session: Node
 var _speed_buttons: Array[Button] = []
 var _follow_button: Button
+var _onboarding_button: Button
 var _limit_buttons: Array[Button] = []
 var _delete_button: Button
 
@@ -46,6 +47,9 @@ func _ready() -> void:
 	_follow_button = UITheme.make_button("", "stone", 30)
 	_follow_button.pressed.connect(_toggle_follow)
 	vb.add_child(_follow_button)
+	_onboarding_button = UITheme.make_button("", "stone", 30)
+	_onboarding_button.pressed.connect(_toggle_onboarding)
+	vb.add_child(_onboarding_button)
 	if not in_game:
 		_delete_button = UITheme.make_button("Удалить сохранение", "stone", 30)
 		_delete_button.pressed.connect(_delete_save)
@@ -66,6 +70,8 @@ func _refresh() -> void:
 		_limit_buttons[i].button_pressed = [0, 30, 45, 60][i] == limit
 	var follow: bool = _session.camera_follow if _session != null else true
 	_follow_button.text = "Камера следует за героем: %s" % ("вкл." if follow else "выкл.")
+	var done: bool = _session.onboarding_done if _session != null else false
+	_onboarding_button.text = "Подсказки для новичков: %s" % ("выкл." if done else "вкл.")
 	if _delete_button != null:
 		_delete_button.disabled = not SaveManager.exists()
 
@@ -85,6 +91,12 @@ func _set_limit(sec: int) -> void:
 func _toggle_follow() -> void:
 	if _session != null:
 		_session.camera_follow = not _session.camera_follow
+		_session.save_settings()
+	_refresh()
+
+func _toggle_onboarding() -> void:
+	if _session != null:
+		_session.onboarding_done = not _session.onboarding_done
 		_session.save_settings()
 	_refresh()
 

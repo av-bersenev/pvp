@@ -107,6 +107,18 @@ var player_chip_boxes: Array[HFlowContainer] = []
 var pause_button: Button
 var draft_menu_button: Button # «← В главное меню» на экранах драфта (не входит в варианты выбора)
 var _in_draft: bool = false
+var draft_recommend_button: Button # «Рекомендуемый для новичка» на выборе стартового артефакта (тоже вне options)
+var _starter_choice: bool = false # открыт выбор стартового артефакта
+const NEWBIE_ARTIFACTS: Array[String] = ["pathfinder_boots", "sword_of_honor", "hero_shield", "double_dragon"]
+# --- подсказки первой партии ---
+var force_onboarding_in_tests: bool = false
+var _onboarding_popup: Control = null
+var _onboarding_step: String = "" # id открытой подсказки
+var _onboarding_seen: Dictionary = {} # id шага -> true в текущей партии
+var _onboarding_turn_key: String = ""
+var _onboarding_active_game: bool = false # в этой партии подсказки уже показывались
+var _onboarding_skipped: bool = false # нажато «Пропустить обучение»
+var _human_turns_started: int = 0
 var game_mode: String = "hotseat" # "hotseat" | "ai": режим текущей партии
 var _ai_turn_running: bool = false
 var overlay_layer: CanvasLayer # энциклопедия, памятка, настройки и подтверждения поверх всего
@@ -434,6 +446,10 @@ func _build_dynamic_ui() -> void:
 	vbox.add_child(modal_footer)
 	
 	# Выход из драфта: отдельная кнопка вне options, чтобы не менять варианты выбора и test_choices
+	draft_recommend_button = UITheme.make_button("Рекомендуемый для новичка", "gold", 30)
+	draft_recommend_button.visible = false
+	draft_recommend_button.pressed.connect(_on_draft_recommend_pressed)
+	vbox.add_child(draft_recommend_button)
 	draft_menu_button = UITheme.make_button("← В главное меню", "stone", 28)
 	draft_menu_button.visible = false
 	draft_menu_button.pressed.connect(_on_draft_menu_pressed)
@@ -568,6 +584,7 @@ func _ask_modal(title: String, desc: String, options: Array, use_grid: bool = fa
 			modal_list_container.add_child(btn) # при карточках — кнопки над ними
 	
 	draft_menu_button.visible = _in_draft
+	draft_recommend_button.visible = _starter_choice
 	peek_back_button.visible = false
 	modal_picks_cells = use_grid
 	_refresh_view_ui()
@@ -646,6 +663,7 @@ func start_new_game(auto_draft: bool = false) -> void:
 	event_log.clear()
 	_reset_match_stats()
 	_reset_turn_state()
+	_reset_onboarding()
 	recent_events.clear()
 	_refresh_event_feed()
 	status_label.text = ""
@@ -732,7 +750,7 @@ func _run_draft(force_random: bool = false) -> void:
 			_give_artifact(i, aid)
 			print("Старт: %s получил «%s»" % [players[i].display_name(), GameData.ARTIFACTS[aid]["name"]])
 		else:
-			await _grant_artifact_choice(i, "Стартовый артефакт: %s" % players[i].display_name())
+			await _grant_artifact_choice(i, "Стартовый артефакт: %s" % players[i].display_name(), true)
 
 func _assign_hero(p: PlayerState, hid: String) -> void:
 	p.hero_id = hid
@@ -797,6 +815,7 @@ func _prepare_turn_ui() -> void:
 		auto_test_button.disabled = false
 		highlight_layer.clear()
 		_set_end_turn_highlight(false)
+		_close_onboarding()
 		return
 	
 	var p: PlayerState = players[current_turn]
@@ -828,6 +847,7 @@ func _prepare_turn_ui() -> void:
 	
 	_set_end_turn_highlight(post and not p.is_ai and not is_auto_test and not _has_post_move_actions(current_turn))
 	_refresh_passive_highlights()
+	_update_onboarding()
 	
 	if is_auto_test: # ходы автотеста ведёт _run_auto_test
 		return
@@ -891,6 +911,7 @@ func _show_skip_toast(p: PlayerState) -> void:
 # Завершение хода: снять «Сторожевого пса» соперника и передать очередь
 # Асинхронная: отложенная атака чудища может открыть окно реакции, на это время партия занята.
 func _end_turn() -> void:
+	_leave_onboarding()
 	is_busy = true
 	_set_main_buttons_disabled(true)
 	if _monster_pending:
@@ -1111,7 +1132,7 @@ func _refresh_hero_slots() -> void:
 		if i == current_turn:
 			hud.set_avatar(texture, initial, _token_color(p))
 
-func _grant_artifact_choice(player_idx: int, title: String) -> void:
+func _grant_artifact_choice(player_idx: int, title: String, starter: bool = false) -> void:
 	# Пул не пополняется: взятый или сыгранный артефакт изъят до конца партии
 	if available_artifacts.is_empty():
 		_push_event("Свободных артефактов больше нет")
@@ -1123,7 +1144,13 @@ func _grant_artifact_choice(player_idx: int, title: String) -> void:
 		var a: Dictionary = GameData.ARTIFACTS[aid]
 		opts.append({"label": "%s\n%s" % [a["name"], a["desc"]], "value": aid, "card": _artifact_card(aid, a["name"])})
 	
-	var chosen = await _ask_modal(title, "Выберите один артефакт из доступных:", opts, false, player_idx)
+	var desc: String = "Выберите один артефакт из доступных:"
+	_starter_choice = starter and not is_auto_test and not _is_ai_player(player_idx)
+	if _starter_choice and _onboarding_enabled():
+		desc = "Выберите 1 стартовый артефакт (новичку подойдёт «Рекомендуемый»):"
+	var chosen = await _ask_modal(title, desc, opts, false, player_idx)
+	_starter_choice = false
+	draft_recommend_button.visible = false
 	if chosen != null and chosen in available_artifacts:
 		available_artifacts.erase(chosen)
 		_give_artifact(player_idx, chosen)
@@ -1483,6 +1510,7 @@ func _roll_dice_for(player_idx: int, is_turn_roll: bool = false) -> int:
 func _execute_turn() -> void:
 	var idx: int = current_turn
 	var p: PlayerState = players[idx]
+	_leave_onboarding()
 	is_busy = true
 	turn_count += 1
 	_turn_executing = true
@@ -2582,6 +2610,7 @@ func _on_victory_again_pressed() -> void:
 		await start_new_game(false)
 
 func _process(delta: float) -> void:
+	_layout_onboarding()
 	# отсчёт идёт в реальном времени, скорость анимаций 2x его не ускоряет
 	_tick_turn_timer(delta / maxf(Engine.time_scale, 0.001))
 	if pause_button != null:
@@ -2735,6 +2764,7 @@ func _restore_state(d: Dictionary) -> void:
 	game_mode = str(d.get("mode", "hotseat"))
 	ai_difficulty = "novice" if str(d.get("ai_difficulty", "")) == "novice" else "experienced"
 	_reset_match_stats()
+	_reset_onboarding()
 	var saved_stats: Dictionary = d.get("match_stats", {}) # в старых сохранениях нет — нули
 	for key in STAT_KEYS:
 		var arr: Array = saved_stats.get(key, [0, 0])
@@ -2883,7 +2913,9 @@ func _on_pause_pressed() -> void:
 			"settings":
 				var sp := SettingsPanel.new()
 				sp.in_game = true
+				var was_done: bool = _onboarding_done()
 				await _show_overlay(sp)
+				_onboarding_setting_changed(was_done)
 				continue
 			"restart":
 				if await _confirm_in_game("Начать заново?", "Текущая партия и её сохранение будут сброшены.", "Начать заново"):
@@ -2919,6 +2951,171 @@ func _confirm_in_game(title: String, text: String, yes_text: String) -> bool:
 	var ok: bool = await UITheme.confirm(overlay_layer, title, text, yes_text, "Отмена")
 	is_modal_open = false
 	return ok
+
+# --- ОНБОРДИНГ ПЕРВОЙ ПАРТИИ ---
+const ONBOARDING_STEPS: Dictionary = {
+	"first_turn": ["Подсказка 1 / 3 · Первый ход", "Нажмите «БРОСИТЬ», чтобы шагнуть вперёд. Подсвеченные клетки показывают возможный ход: бирюза — награда, красный — опасность."],
+	"first_post_move": ["Подсказка 2 / 3 · Сила и артефакты", "Нажмите на портрет своего героя внизу — там его уникальная сила и ваши артефакты. Портрет соперника открывает его карты. Когда готовы, жмите «ЗАВЕРШИТЬ ХОД»."],
+	"second_turn": ["Подсказка 3 / 3 · Карта и клетки", "Тап по любой клетке на поле показывает её эффект. Перетаскивайте карту пальцем или меняйте масштаб кнопками «+» и «−»."],
+	"first_lair": ["Подсказка · Логово чудища", "Вы остановились в логове чудища! Если уйдёте артефактом до нажатия «ЗАВЕРШИТЬ ХОД» — избежите пропуска ходов."],
+}
+
+func _on_draft_recommend_pressed() -> void:
+	if not _starter_choice or available_artifacts.is_empty():
+		return
+	var pick: String = available_artifacts[0]
+	for aid in NEWBIE_ARTIFACTS:
+		if aid in available_artifacts:
+			pick = aid
+			break
+	_modal_selected.emit(pick)
+
+# Может ли подсказка вообще появиться: не в автотесте и не в headless-прогонах без принудительного флага
+func _onboarding_possible() -> bool:
+	if is_auto_test or game_over:
+		return false
+	return DisplayServer.get_name() != "headless" or force_onboarding_in_tests
+
+func _onboarding_enabled() -> bool:
+	if not _onboarding_possible():
+		return false
+	var sess: Node = _session()
+	if sess == null:
+		return force_onboarding_in_tests
+	return not sess.onboarding_done
+
+func _onboarding_done() -> bool:
+	var sess: Node = _session()
+	return sess != null and sess.onboarding_done
+
+func _finish_onboarding() -> void:
+	var sess: Node = _session()
+	if sess != null:
+		sess.onboarding_done = true
+		sess.save_settings()
+
+func _reset_onboarding() -> void:
+	_close_onboarding()
+	_onboarding_seen.clear()
+	_onboarding_turn_key = ""
+	_onboarding_active_game = false
+	_onboarding_skipped = false
+	_human_turns_started = 0
+
+# Переключатель в настройках из паузы: выключили — убрать подсказки, включили — показывать заново
+func _onboarding_setting_changed(was_done: bool) -> void:
+	if was_done == _onboarding_done():
+		return
+	if was_done:
+		_reset_onboarding()
+	else:
+		_close_onboarding()
+		_onboarding_skipped = true
+
+# Вызывается при каждом обновлении интерфейса хода
+func _update_onboarding() -> void:
+	if players.size() < 2 or not _onboarding_possible() or players[current_turn].is_ai:
+		_close_onboarding()
+		return
+	var p: PlayerState = players[current_turn]
+	var post: bool = turn_phase == TurnPhase.POST_MOVE
+	var in_lair: bool = post and _monster_pending and not GameData.monster_at(p.step).is_empty()
+	if _onboarding_step == "first_lair" and not in_lair:
+		_close_onboarding() # уже ушёл из логова
+	if not post:
+		if p.skip_turns > 0:
+			return
+		var key: String = "%d:%d" % [turn_count, current_turn]
+		if key != _onboarding_turn_key:
+			_onboarding_turn_key = key
+			_human_turns_started += 1
+	if _onboarding_skipped:
+		return
+	# подсказка логова доживает до конца первой партии, даже если базовое обучение уже пройдено
+	if in_lair and not _onboarding_seen.has("first_lair") and (_onboarding_enabled() or _onboarding_active_game):
+		_show_onboarding("first_lair", ONBOARDING_STEPS["first_lair"][0], ONBOARDING_STEPS["first_lair"][1])
+		return
+	if not _onboarding_enabled():
+		return
+	var step: String = ""
+	if post:
+		step = "first_post_move"
+	elif _human_turns_started == 1:
+		step = "first_turn"
+	elif _human_turns_started == 2:
+		step = "second_turn"
+	if not step.is_empty():
+		_show_onboarding(step, ONBOARDING_STEPS[step][0], ONBOARDING_STEPS[step][1])
+
+# Плашка поверх области карты: не перекрывает шапку и нижнюю панель, нажатия мимо неё проходят на поле
+func _show_onboarding(step_id: String, title: String, body: String) -> void:
+	if _onboarding_seen.has(step_id):
+		return
+	_close_onboarding()
+	_onboarding_seen[step_id] = true
+	_onboarding_active_game = true
+	_onboarding_step = step_id
+
+	var root_box := Control.new()
+	root_box.name = "Onboarding"
+	root_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root_box.theme = UITheme.base_theme()
+	hud_layer.add_child(root_box)
+	var center := UITheme.CenterBox.new(Vector2(960, 900), false)
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root_box.add_child(center)
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UITheme.window_style())
+	center.add_child(panel)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 16)
+	panel.add_child(vb)
+	vb.add_child(UITheme.make_title(title))
+	var text := UITheme.make_label(body, 30, UITheme.PARCHMENT)
+	text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(text)
+	var ok := UITheme.make_button("Понятно", "gold", 32)
+	ok.pressed.connect(dismiss_onboarding)
+	vb.add_child(ok)
+	var skip := UITheme.make_button("Пропустить обучение", "stone", 26, 80.0)
+	skip.pressed.connect(skip_onboarding)
+	vb.add_child(skip)
+	_onboarding_popup = root_box
+	_layout_onboarding()
+
+# Держит плашку над картой и прячет её под окнами выбора и экраном победы
+func _layout_onboarding() -> void:
+	if _onboarding_popup == null:
+		return
+	var map: Rect2 = hud.get_map_container().get_global_rect()
+	_onboarding_popup.position = map.position + Vector2(20, 0)
+	_onboarding_popup.size = map.size - Vector2(40, 0)
+	_onboarding_popup.visible = not is_modal_open and not victory_overlay.visible
+
+func dismiss_onboarding() -> void:
+	var step: String = _onboarding_step
+	_close_onboarding()
+	if step == "second_turn":
+		_finish_onboarding()
+	_sync_turn_timer()
+
+func skip_onboarding() -> void:
+	_close_onboarding()
+	_onboarding_skipped = true
+	_finish_onboarding()
+	_sync_turn_timer()
+
+# Игрок пошёл дальше, не нажав кнопку: плашка убирается, последний шаг считается прочитанным
+func _leave_onboarding() -> void:
+	if _onboarding_step == "second_turn":
+		_finish_onboarding()
+	_close_onboarding()
+
+func _close_onboarding() -> void:
+	_onboarding_step = ""
+	if _onboarding_popup != null:
+		_onboarding_popup.queue_free()
+		_onboarding_popup = null
 
 # --- ПОДСКАЗКИ ПО КЛЕТКАМ ---
 const CELL_TAP_RADIUS: float = 38.0
@@ -3496,7 +3693,9 @@ func _timer_applies() -> bool:
 	return _turn_limit() > 0 and _game_started and not game_over and not is_auto_test \
 		and players.size() == 2 and not players[current_turn].is_ai
 
-func _timer_running() -> bool:
+func _should_tick_turn_timer() -> bool:
+	if _onboarding_popup != null: # пока игрок читает подсказку, время не идёт
+		return false
 	if not _timer_applies() or _turn_timed_out or _intro_active or overlay_layer.get_child_count() > 0:
 		return false
 	if DisplayServer.get_name() == "headless" and not force_timer_in_tests:
@@ -3512,7 +3711,7 @@ func _tick_turn_timer(real_dt: float) -> void:
 	var applies: bool = _timer_applies()
 	if applies:
 		_sync_turn_timer()
-	if _timer_running():
+	if _should_tick_turn_timer():
 		_turn_time_left -= real_dt
 		if _turn_time_left <= 0.0:
 			_on_turn_timeout()

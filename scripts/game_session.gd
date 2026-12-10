@@ -20,6 +20,7 @@ var mode: String = MODE_HOTSEAT
 var ai_difficulty: String = AI_EXPERIENCED
 var anim_speed: float = 1.0 # скорость анимаций: 1x или 2x
 var camera_follow: bool = true # камера следует за активным героем
+var onboarding_done: bool = false # подсказки первой партии пройдены или пропущены
 var turn_time_limit: int = 45 # лимит времени на ход человека, см. TURN_LIMITS
 
 func _ready() -> void:
@@ -63,6 +64,7 @@ func load_settings() -> void:
 		return
 	anim_speed = 2.0 if float(data.get("anim_speed", 1.0)) >= 2.0 else 1.0
 	camera_follow = bool(data.get("camera_follow", true))
+	onboarding_done = bool(data.get("onboarding_done", false))
 	var limit: int = int(data.get("turn_time_limit", 45))
 	turn_time_limit = limit if limit in TURN_LIMITS else 45
 	ai_difficulty = AI_NOVICE if str(data.get("ai_difficulty", "")) == AI_NOVICE else AI_EXPERIENCED
@@ -72,7 +74,7 @@ func save_settings() -> void:
 		return
 	var f := FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
 	if f != null:
-		f.store_string(JSON.stringify({"anim_speed": anim_speed, "camera_follow": camera_follow, "turn_time_limit": turn_time_limit, "ai_difficulty": ai_difficulty}))
+		f.store_string(JSON.stringify({"anim_speed": anim_speed, "camera_follow": camera_follow, "turn_time_limit": turn_time_limit, "ai_difficulty": ai_difficulty, "onboarding_done": onboarding_done}))
 
 # Скорость анимаций сразу применяется ко всему движку (Tween и таймеры)
 func apply_speed() -> void:
