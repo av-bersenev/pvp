@@ -111,6 +111,7 @@ func _run() -> void:
 	await _t_victory_screen()
 	await _t_ai_difficulty()
 	await _t_onboarding()
+	await _t_dungeon_only()
 	await _t_auto_skip()
 	await _t_poison_arrow()
 	await _t_cell_30()
@@ -396,19 +397,22 @@ func _t_stage3_artifacts() -> void:
 	print("== Книга заклинаний (из инвентаря)")
 	_setup(10, 80)
 	_give(0, "spellbook")
-	_check(p0.artifact_charges.get("spellbook", 0) == 2, "Книга выдаётся с 2 зарядами")
+	_check(p0.artifact_charges.get("spellbook", 0) == 3, "Книга выдаётся с 3 зарядами")
 	_check(board._artifact_block_reason(0, "spellbook").is_empty(), "Книгу можно сыграть из меню в свой ход")
 	await board._use_artifact(0, "spellbook")
-	_check(p0.advantage_next_roll and p0.artifact_charges["spellbook"] == 1 and "spellbook" in p0.artifacts, "применение: флаг включён, остаётся 1 заряд")
+	_check(p0.advantage_next_roll and p0.artifact_charges["spellbook"] == 2 and "spellbook" in p0.artifacts, "применение: флаг включён, остаётся 2 заряда")
 	_check(not board._artifact_block_reason(0, "spellbook").is_empty(), "повторно на тот же бросок нельзя")
 	_rolls([1, 5])
 	var r: int = await board._roll_dice_for(0, true)
 	_check(r == 5 and not p0.advantage_next_roll and board.test_rolls.is_empty(), "кинуто 2 кубика (1 и 5), берётся большее; флаг сброшен")
 	await board._use_artifact(0, "spellbook")
-	_check(not ("spellbook" in p0.artifacts) and not p0.artifact_charges.has("spellbook"), "второй заряд: книга исчерпана и ушла из руки")
+	_check(p0.artifact_charges["spellbook"] == 1 and "spellbook" in p0.artifacts, "второе применение: остаётся 1 заряд")
+	p0.advantage_next_roll = false
+	await board._use_artifact(0, "spellbook")
+	_check(not ("spellbook" in p0.artifacts) and not p0.artifact_charges.has("spellbook"), "третий заряд: книга исчерпана и ушла из руки")
 	_rolls([2, 3])
 	r = await board._roll_dice_for(0, true)
-	_check(r == 3, "второй заряд: лучший из 2 и 3 = 3")
+	_check(r == 3, "третий заряд: лучший из 2 и 3 = 3")
 	_setup(10, 80)
 	p0.advantage_next_roll = true
 	_rolls([1, 6, 2])
@@ -561,8 +565,8 @@ func _t_stage4_reactions() -> void:
 	print("== Окно выбора: все артефакты")
 	_setup(10, 80)
 	_choices(["pathfinder_boots"])
-	await board._grant_artifact_choice(0, "тест")
-	_check(board.last_modal_options.size() == GameData.ARTIFACTS.size(), "в окне выбора все %d артефактов" % GameData.ARTIFACTS.size())
+	await board._grant_artifact_choice(0, "тест", false, true)
+	_check(board.last_modal_options.size() == GameData.ARTIFACTS.size(), "в Подземелье в окне выбора все %d артефактов" % GameData.ARTIFACTS.size())
 	_check(GameData.ARTIFACTS.size() == 18, "в игре ровно 18 артефактов")
 	_check(GameData.HEROES.size() == 6, "в игре ровно 6 героев")
 
@@ -830,7 +834,7 @@ func _t_stage1_navigation() -> void:
 	_check(q0.step == 40 and q1.step == 12 and board.current_turn == 1 and board.turn_count == 17, "позиции, ход и счётчик восстановлены")
 	_check(q0.skip_turns == 2 and q0.dice_modifier == 1 and q0.hero_uses == 0, "пропуски, модификатор и заряды героя восстановлены")
 	_check(q1.shield_active and q1.fixed_roll == 4 and q1.artifacts == ["hero_shield"], "щит, число Мантии и артефакты восстановлены")
-	_check(q0.artifact_charges.get("spellbook", 0) == 2 and q0.artifacts == ["spellbook"], "заряды Книги заклинаний восстановлены")
+	_check(q0.artifact_charges.get("spellbook", 0) == 3 and q0.artifacts == ["spellbook"], "заряды Книги заклинаний восстановлены")
 	_check(q0.double_next_roll and not q0.advantage_next_roll and q1.advantage_next_roll and not q1.double_next_roll, "флаги «×2 бросок» и «2 кубика» восстановлены")
 	_check(board.available_artifacts.size() == pool_before and board.traps.size() == 1 and board.traps[0]["cell"] == 55 and board.traps[0]["kind"] == "skeleton" and board.traps[0]["owner"] == 1, "пул и ловушка восстановлены")
 	_check(q0.sprite.global_position == q0.route[40] + q0.offset, "фишка стоит на клетке сохранения")
@@ -1079,7 +1083,7 @@ func _t_player_info() -> void:
 	p1.fixed_roll = 4
 	board._spawn_trap(50, 1, "joker")
 	var info: Dictionary = board._player_info(1)
-	_check(info["artifacts"].size() == 2 and "заряды: 2" in info["artifacts"][0]["title"], "артефакты противника открыты, с зарядами")
+	_check(info["artifacts"].size() == 2 and "заряды: 3" in info["artifacts"][0]["title"], "артефакты противника открыты, с зарядами")
 	var text: String = " ".join(info["statuses"] + info["traps"])
 	_check("-1" in text and "Щит" in text and "будет 4" in text and "50" in text, "статусы и ловушки перечислены")
 	_check(info["step"] == 45 and info["distance"] == 5 and info["side"] == "Правая" and info["zone"] == "Подземелье", "клетка, дистанция, ветка и зона")
@@ -1466,7 +1470,7 @@ func _t_cell_30() -> void:
 			break
 		await process_frame
 	_check(board.is_modal_open, "на клетке 30 сначала открылось окно выбора артефакта")
-	board._modal_selected.emit("pathfinder_boots")
+	board._modal_selected.emit("spellbook") # клетка Горы: Сапоги здесь не предлагаются
 	for i in 2000:
 		if board.turn_phase == board.TurnPhase.POST_MOVE and not board.is_busy:
 			break
@@ -1481,9 +1485,9 @@ func _t_cell_30() -> void:
 			duel = i
 	_check(got >= 0 and duel > got, "в ленте сначала выдан артефакт, потом Между собойчик")
 	_check(board.turn_phase == board.TurnPhase.POST_MOVE and board.current_turn == 0, "после дуэли ход в POST_MOVE")
-	_check("pathfinder_boots" in p0.artifacts and board._artifact_block_reason(0, "pathfinder_boots").is_empty(), "полученный на 30 артефакт можно сразу применить")
-	await board._use_artifact(0, "pathfinder_boots")
-	_check(p0.dice_modifier == 1 and not ("pathfinder_boots" in p0.artifacts), "артефакт применён в этом же ходу до конца хода")
+	_check("spellbook" in p0.artifacts and board._artifact_block_reason(0, "spellbook").is_empty(), "полученный на 30 артефакт можно сразу применить")
+	await board._use_artifact(0, "spellbook")
+	_check(p0.advantage_next_roll and p0.artifact_charges.get("spellbook", 0) == 2, "артефакт применён в этом же ходу до конца хода")
 	_human(false)
 
 func _t_build_stamp() -> void:
@@ -2372,4 +2376,56 @@ func _t_onboarding() -> void:
 	board._reset_onboarding()
 	_human(false)
 	board.current_turn = 0
+	_setup(0, 0)
+
+# ---------------------------------------------------------------- этап 3.3: «Сокровища Подземелья»
+
+func _offered() -> Array:
+	return board.last_modal_options.map(func(o): return o["value"])
+
+func _no_dungeon_cards() -> bool:
+	return not ("pathfinder_boots" in _offered()) and not ("sorcery_curse" in _offered())
+
+func _both_dungeon_cards() -> bool:
+	return "pathfinder_boots" in _offered() and "sorcery_curse" in _offered()
+
+func _t_dungeon_only() -> void:
+	print("== Сокровища Подземелья (33+)")
+	var p0 = board.players[0]
+	_setup(0, 0)
+	_choices(["sword_of_honor"])
+	await board._grant_artifact_choice(0, "Стартовый артефакт", true)
+	_check(_offered().size() == 16 and _no_dungeon_cards(), "стартовый драфт: 16 карт без Сапог и Чар")
+	_choices(["pathfinder_boots"])
+	await board._grant_artifact_choice(1, "Стартовый артефакт", true)
+	_check(not ("pathfinder_boots" in board.players[1].artifacts), "карту не из окна получить нельзя")
+	board._starter_choice = false
+
+	var was_hero: String = board.players[1].hero_id
+	board.players[1].hero_id = "charlie"
+	for cell in [23, 30]:
+		_setup(cell - 2, 5)
+		_choices(["__cancel__"])
+		_rolls([2, 1]) # поединок на 30: +2 клетки, чтобы не дойти до Портала
+		await board._move_player_to(0, cell)
+		_check(not _offered().is_empty() and _no_dungeon_cards(), "клетка %d (Гора): подземных карт нет" % cell)
+	board.players[1].hero_id = was_hero
+	_setup(31, 5)
+	_choices(["sorcery_curse"])
+	await board._move_player_to(0, 35)
+	_check(_both_dungeon_cards() and "sorcery_curse" in p0.artifacts, "Портал 33 → 34: обе карты доступны")
+	for cell in [62, 80]:
+		_setup(cell - 2, 5)
+		_choices(["pathfinder_boots"])
+		await board._move_player_to(0, cell)
+		_check(_both_dungeon_cards(), "клетка %d (Подземелье): обе карты доступны" % cell)
+
+	# все карты Горы разобраны — страховка открывает остаток пула
+	_setup(0, 0)
+	board.available_artifacts.assign(["pathfinder_boots", "sorcery_curse"])
+	_check(board._artifact_pool(false).size() == 2, "пустой пул Горы: показываются оставшиеся")
+
+	for aid in ["pathfinder_boots", "sorcery_curse"]:
+		_check("dungeon" in board._artifact_card(aid, aid)["tags"], "карточка %s с меткой «Подземелье (33+)»" % aid)
+	_check(not ("dungeon" in board._artifact_card("spellbook", "x")["tags"]), "у обычной карты метки нет")
 	_setup(0, 0)

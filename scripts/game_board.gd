@@ -109,7 +109,7 @@ var draft_menu_button: Button # «← В главное меню» на экра
 var _in_draft: bool = false
 var draft_recommend_button: Button # «Рекомендуемый для новичка» на выборе стартового артефакта (тоже вне options)
 var _starter_choice: bool = false # открыт выбор стартового артефакта
-const NEWBIE_ARTIFACTS: Array[String] = ["pathfinder_boots", "sword_of_honor", "hero_shield", "double_dragon"]
+const NEWBIE_ARTIFACTS: Array[String] = ["sword_of_honor", "hero_shield", "double_dragon", "spellbook"]
 # --- подсказки первой партии ---
 var force_onboarding_in_tests: bool = false
 var _onboarding_popup: Control = null
@@ -458,7 +458,7 @@ func _build_dynamic_ui() -> void:
 # Данные карточки артефакта: иллюстрация, название, метки типа применения, описание, причина недоступности
 func _artifact_card(aid: String, title: String, note: String = "") -> Dictionary:
 	var a: Dictionary = GameData.ARTIFACTS[aid]
-	return {"title": title, "tags": UITheme.artifact_tags(a["use"]), "desc": a["desc"], "note": note, "icon": ArtAssets.artifact_icon(aid)}
+	return {"title": title, "tags": UITheme.artifact_tags(a["use"], a.get("dungeon_only", false)), "desc": a["desc"], "note": note, "icon": ArtAssets.artifact_icon(aid)}
 
 func _hero_card(hid: String) -> Dictionary:
 	var h: Dictionary = GameData.HEROES[hid]
@@ -745,7 +745,7 @@ func _run_draft(force_random: bool = false) -> void:
 	# 2. Выбор 1 стартового артефакта каждому игроку
 	for i in players.size():
 		if quick_random and not players[i].is_ai:
-			var aid: String = available_artifacts.pick_random()
+			var aid: String = _artifact_pool(false).pick_random()
 			available_artifacts.erase(aid)
 			_give_artifact(i, aid)
 			print("Старт: %s получил «%s»" % [players[i].display_name(), GameData.ARTIFACTS[aid]["name"]])
@@ -1132,15 +1132,26 @@ func _refresh_hero_slots() -> void:
 		if i == current_turn:
 			hud.set_avatar(texture, initial, _token_color(p))
 
-func _grant_artifact_choice(player_idx: int, title: String, starter: bool = false) -> void:
+# Артефакты, доступные для выбора: «подземные» открываются только с Портала и в Подземелье
+func _artifact_pool(allow_dungeon: bool) -> Array[String]:
+	var pool: Array[String] = []
+	for aid in available_artifacts:
+		if allow_dungeon or not bool(GameData.ARTIFACTS[aid].get("dungeon_only", false)):
+			pool.append(aid)
+	if pool.is_empty():
+		pool = available_artifacts.duplicate() # страховка: все карты Горы разобраны
+	return pool
+
+func _grant_artifact_choice(player_idx: int, title: String, starter: bool = false, allow_dungeon: bool = false) -> void:
 	# Пул не пополняется: взятый или сыгранный артефакт изъят до конца партии
 	if available_artifacts.is_empty():
 		_push_event("Свободных артефактов больше нет")
 		await get_tree().create_timer(0.8).timeout
 		return
 	
+	var pool: Array[String] = _artifact_pool(allow_dungeon)
 	var opts: Array = []
-	for aid in available_artifacts:
+	for aid in pool:
 		var a: Dictionary = GameData.ARTIFACTS[aid]
 		opts.append({"label": "%s\n%s" % [a["name"], a["desc"]], "value": aid, "card": _artifact_card(aid, a["name"])})
 	
@@ -1151,7 +1162,7 @@ func _grant_artifact_choice(player_idx: int, title: String, starter: bool = fals
 	var chosen = await _ask_modal(title, desc, opts, false, player_idx)
 	_starter_choice = false
 	draft_recommend_button.visible = false
-	if chosen != null and chosen in available_artifacts:
+	if chosen != null and chosen in pool:
 		available_artifacts.erase(chosen)
 		_give_artifact(player_idx, chosen)
 		var aname: String = GameData.ARTIFACTS[chosen]["name"]
@@ -1654,7 +1665,7 @@ func _move_player_to(player_idx: int, new_step: int, is_teleport: bool = false, 
 			p.sprite.global_position = p.route[GameData.PORTAL_TO] + p.offset
 			await p.actor.play_portal_in(p.route[GameData.PORTAL_TO])
 		p.step = GameData.PORTAL_TO
-		await _grant_artifact_choice(player_idx, "Портал %d → %d — Новый артефакт (%s)" % [GameData.PORTAL_FROM, GameData.PORTAL_TO, p.display_name()])
+		await _grant_artifact_choice(player_idx, "Портал %d → %d — Новый артефакт (%s)" % [GameData.PORTAL_FROM, GameData.PORTAL_TO, p.display_name()], false, true)
 		await _animate_walk(p, GameData.PORTAL_TO, new_step)
 	elif is_teleport:
 		_follow_move(p, new_step)
@@ -1831,7 +1842,7 @@ func _resolve_cell_effect(player_idx: int, chain_depth: int) -> void:
 		return
 	
 	if effect.get("artifact", false):
-		await _grant_artifact_choice(player_idx, "Клетка %d — Новый артефакт (%s)" % [p.step, p.display_name()])
+		await _grant_artifact_choice(player_idx, "Клетка %d — Новый артефакт (%s)" % [p.step, p.display_name()], false, p.step >= GameData.PORTAL_TO)
 	
 	if effect.has("skip"):
 		var amount: int = effect["skip"]
@@ -2961,11 +2972,12 @@ const ONBOARDING_STEPS: Dictionary = {
 }
 
 func _on_draft_recommend_pressed() -> void:
-	if not _starter_choice or available_artifacts.is_empty():
+	if not _starter_choice or last_modal_options.is_empty():
 		return
-	var pick: String = available_artifacts[0]
+	var shown: Array = last_modal_options.map(func(o): return o["value"])
+	var pick: String = shown[0]
 	for aid in NEWBIE_ARTIFACTS:
-		if aid in available_artifacts:
+		if aid in shown:
 			pick = aid
 			break
 	_modal_selected.emit(pick)
@@ -3520,7 +3532,7 @@ func _player_info(player_idx: int) -> Dictionary:
 	var arts: Array = []
 	for aid in p.artifacts:
 		var a: Dictionary = GameData.ARTIFACTS[aid]
-		arts.append({"id": aid, "title": _artifact_title(player_idx, aid), "tags": UITheme.artifact_tags(a["use"]), "desc": a["desc"]})
+		arts.append({"id": aid, "title": _artifact_title(player_idx, aid), "tags": UITheme.artifact_tags(a["use"], a.get("dungeon_only", false)), "desc": a["desc"]})
 	return {
 		"name": p.display_name(), "color": _token_color(p), "is_ai": p.is_ai,
 		"side": "Левая" if p.side == "left" else "Правая",

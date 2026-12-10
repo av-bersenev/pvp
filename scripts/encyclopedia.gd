@@ -112,7 +112,7 @@ func _build_artifacts() -> void:
 			var title: String = a["name"]
 			if a.has("charges"):
 				title += " (заряды: %d)" % a["charges"]
-			cards.append({"title": title, "tags": UITheme.artifact_tags(a["use"]), "desc": a["desc"], "icon": ArtAssets.artifact_icon(aid)})
+			cards.append({"title": title, "tags": UITheme.artifact_tags(a["use"], a.get("dungeon_only", false)), "desc": a["desc"], "icon": ArtAssets.artifact_icon(aid)})
 		_content.add_child(_grid(cards))
 
 func _build_field() -> void:
