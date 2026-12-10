@@ -105,6 +105,7 @@ var ai_difficulty: String = "experienced" # сложность бота: "novice
 var match_stats: Dictionary = _empty_match_stats() # счётчики партии по игрокам [0, 1] для экрана итогов
 var player_chip_boxes: Array[HFlowContainer] = []
 var pause_button: Button
+var results_button: Button # «Итоги»: снова открыть статистику законченной партии
 var draft_menu_button: Button # «← В главное меню» на экранах драфта (не входит в варианты выбора)
 var _in_draft: bool = false
 var start_mark: StartMark
@@ -333,6 +334,24 @@ func _build_game_hud() -> void:
 		sb.content_margin_top = 2
 		sb.content_margin_bottom = 2
 		auto_test_button.add_theme_stylebox_override(st, sb)
+	
+	results_button = UITheme.make_button(I18n.t("hud.results"), "gold", 20)
+	results_button.set_meta("i18n_key", "hud.results")
+	results_button.focus_mode = Control.FOCUS_NONE
+	results_button.visible = false
+	for st in ["normal", "hover", "pressed", "disabled"]:
+		var sb: StyleBoxFlat = results_button.get_theme_stylebox(st).duplicate()
+		sb.content_margin_top = 2
+		sb.content_margin_bottom = 2
+		results_button.add_theme_stylebox_override(st, sb)
+	overlay.add_child(results_button)
+	results_button.custom_minimum_size = Vector2.ZERO
+	results_button.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	results_button.offset_left = 36
+	results_button.offset_right = 204
+	results_button.offset_top = -134
+	results_button.offset_bottom = -100
+	results_button.pressed.connect(_on_results_pressed)
 
 # Поле переезжает в SubViewport внутри рамки HUD. Пути узлов в сцене остаются прежними.
 func _move_board_into_hud() -> void:
@@ -1117,6 +1136,9 @@ func _stop_auto_test() -> void:
 	var sess: Node = _session()
 	Engine.time_scale = sess.anim_speed if sess != null else 1.0
 	auto_test_button.text = I18n.t("dev.start")
+	# в окне после финиша автотеста статистика открывается сразу; прогонам без окна она не нужна
+	if game_over and DisplayServer.get_name() != "headless":
+		victory_overlay.visible = true
 	if not is_busy and not is_modal_open:
 		_prepare_turn_ui()
 
@@ -2702,7 +2724,9 @@ func _process(delta: float) -> void:
 	# отсчёт идёт в реальном времени, скорость анимаций 2x его не ускоряет
 	_tick_turn_timer(delta / maxf(Engine.time_scale, 0.001))
 	if pause_button != null:
-		pause_button.disabled = is_busy or is_modal_open or is_auto_test or game_over or (players.size() == 2 and players[current_turn].is_ai)
+		pause_button.disabled = _pause_blocked()
+	if results_button != null:
+		results_button.visible = game_over and not victory_overlay.visible and not is_auto_test and not is_modal_open
 	if world_animator != null:
 		world_animator.fast_mode = _fast_mode()
 	if players.size() < 2 or player_cards.size() < 2:
@@ -2977,8 +3001,29 @@ func _ai_finish_turn() -> void:
 	await _end_turn()
 
 # --- МЕНЮ ПАУЗЫ ---
+# Меню ≡ закрыто во время анимаций, окон и хода ИИ; после конца партии доступно всегда
+func _pause_blocked() -> bool:
+	var ai_turn: bool = not game_over and players.size() == 2 and players[current_turn].is_ai
+	return is_busy or is_modal_open or is_auto_test or victory_overlay.visible or ai_turn
+
+func _on_results_pressed() -> void:
+	if game_over and not is_busy and not is_modal_open:
+		victory_overlay.visible = true
+
+# Меню законченной партии
+func _finished_menu_options() -> Array:
+	return [
+		{"label": I18n.t("pause.summary"), "value": "summary", "gold": true},
+		{"label": I18n.t("menu.rules"), "value": "rules"},
+		{"label": I18n.t("menu.encyclopedia"), "value": "encyclopedia"},
+		{"label": I18n.t("menu.settings"), "value": "settings"},
+		{"label": I18n.t("victory.rematch"), "value": "restart"},
+		{"label": I18n.t("victory.menu"), "value": "menu"},
+		{"label": I18n.t("ui.close"), "value": "resume"},
+	]
+
 func _on_pause_pressed() -> void:
-	if is_busy or is_modal_open or game_over or is_auto_test or players[current_turn].is_ai:
+	if _pause_blocked():
 		return
 	while true:
 		var opts: Array = [
@@ -2989,8 +3034,13 @@ func _on_pause_pressed() -> void:
 			{"label": I18n.t("pause.restart"), "value": "restart"},
 			{"label": I18n.t("victory.menu"), "value": "menu"},
 		]
-		var choice: Variant = await _ask_modal(I18n.t("pause.title"), I18n.t("hud.turn_n") % _turn_number(), opts)
+		if game_over:
+			opts = _finished_menu_options()
+		var title: String = I18n.t("hud.over") if game_over else I18n.t("pause.title")
+		var choice: Variant = await _ask_modal(title, I18n.t("hud.turn_n") % _turn_number(), opts)
 		match choice:
+			"summary":
+				victory_overlay.visible = true
 			"rules":
 				await _show_overlay(RulesGuide.new())
 				continue
@@ -3005,14 +3055,14 @@ func _on_pause_pressed() -> void:
 				_onboarding_setting_changed(was_done)
 				continue
 			"restart":
-				if await _confirm_in_game(I18n.t("pause.restart_title"), I18n.t("pause.restart_text"), I18n.t("pause.restart")):
+				if game_over or await _confirm_in_game(I18n.t("pause.restart_title"), I18n.t("pause.restart_text"), I18n.t("pause.restart")):
 					if _save_enabled():
 						SaveManager.delete()
 					await start_new_game(false)
 					return
 				continue
 			"menu":
-				if _save_enabled():
+				if not game_over and _save_enabled():
 					_autosave()
 				var sess: Node = _session()
 				if sess != null:

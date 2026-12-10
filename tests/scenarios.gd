@@ -110,6 +110,7 @@ func _run() -> void:
 	await _t_hero_actor_and_fx()
 	await _t_world_animator()
 	await _t_victory_screen()
+	await _t_post_game_controls()
 	await _t_ai_difficulty()
 	await _t_onboarding()
 	await _t_dungeon_only()
@@ -2627,3 +2628,79 @@ func _inside_scroll(node: Node) -> bool:
 			return true
 		p = p.get_parent()
 	return false
+
+# ---------------------------------------------------------------- этапы 3.1 и 4.5: управление после конца партии
+
+func _t_post_game_controls() -> void:
+	print("== Меню ≡ и «Итоги» после конца партии")
+	var old_path: String = SaveManager.path
+	SaveManager.path = "user://test_autosave.json"
+	SaveManager.force_enabled = true
+	SaveManager.delete()
+	var old_started: bool = board._game_started
+	var old_safe: Vector4 = UITheme.safe_area_override
+	for mode in ["hotseat", "ai"]:
+		_setup(90, 40)
+		var ai_won: bool = mode == "ai"
+		var winner: int = 1 if ai_won else 0
+		board.game_mode = mode
+		board.players[1].is_ai = ai_won
+		board.current_turn = winner
+		board._game_started = true
+		board.game_over = true
+		_human(true)
+		board._show_victory(board.players[winner])
+		board.victory_overlay.visible = true
+		await _frames()
+		var who: String = "победил ИИ" if ai_won else "два игрока"
+		_check(board.pause_button.disabled and not board.results_button.visible, "%s: под экраном итогов ≡ и «Итоги» выключены" % who)
+		board.victory_overlay.visible = false # «Посмотреть поле»
+		await _frames()
+		_check(not board.pause_button.disabled and board.results_button.visible, "%s: после «Посмотреть поле» ≡ активна, «Итоги» видны" % who)
+		board.results_button.pressed.emit()
+		await _frames()
+		_check(board.victory_overlay.visible and not board.results_button.visible, "%s: «Итоги» снова открывают статистику" % who)
+		board.victory_overlay.visible = false
+		await _frames()
+		board._on_pause_pressed()
+		await _frames()
+		var values: Array = board.last_modal_options.map(func(o): return o["value"])
+		_check(board.is_modal_open and values == ["summary", "rules", "encyclopedia", "settings", "restart", "menu", "resume"] and not board.results_button.visible, "%s: меню законченной партии %s" % [who, str(values)])
+		board._modal_selected.emit("summary")
+		await _frames()
+		board._autosave()
+		_check(board.victory_overlay.visible and not board.is_modal_open and not SaveManager.exists(), "%s: «Итоги матча» открывают статистику, сохранения нет" % who)
+		board.victory_overlay.visible = false
+
+	# английский и безопасная зона
+	var session: Node = root.get_node("GameSession")
+	var old_language: String = session.language
+	session.set_language("en")
+	UITheme.safe_area_override = SAFE_TEST
+	call_group("safe_area", "refresh")
+	await _frames()
+	_check(board.results_button.text == "Results" and board.results_button.visible, "EN: кнопка «Results»")
+	var frame: Rect2 = board.hud.get_board_overlay().get_global_rect()
+	var rect: Rect2 = board.results_button.get_global_rect()
+	_check(frame.encloses(rect) and _inside_safe(rect, root.get_visible_rect().size) and not rect.intersects(board.auto_test_button.get_global_rect()), "«Results» внутри рамки и безопасной зоны (%s)" % str(rect))
+	board._on_pause_pressed()
+	await _frames()
+	_check(board.last_modal_options[0]["label"] == "Match Summary" and _russian_texts(board.modal_overlay).is_empty(), "EN: меню без кириллицы %s" % str(_russian_texts(board.modal_overlay)))
+	board._modal_selected.emit("summary")
+	await _frames()
+
+	UITheme.safe_area_override = old_safe
+	call_group("safe_area", "refresh")
+	session.language = old_language
+	TranslationServer.set_locale("ru")
+	board._on_language_changed("ru")
+	board.victory_overlay.visible = false
+	board.game_over = false
+	board.game_mode = "hotseat"
+	board.players[1].is_ai = false
+	board._game_started = old_started
+	SaveManager.delete()
+	SaveManager.force_enabled = false
+	SaveManager.path = old_path
+	_human(false)
+	_setup(0, 0)
