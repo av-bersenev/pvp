@@ -2672,6 +2672,26 @@ func _t_post_game_controls() -> void:
 		_check(board.victory_overlay.visible and not board.is_modal_open and not SaveManager.exists(), "%s: «Итоги матча» открывают статистику, сохранения нет" % who)
 		board.victory_overlay.visible = false
 
+	# сохранение ручной части партии не переживает победу под оконным автотестом
+	_setup(89, 40)
+	board._game_started = true
+	board.game_over = false
+	_human(false) # оконный автотест
+	SaveManager.write(board._serialize_state())
+	_check(SaveManager.exists() and board.is_auto_test, "перед финишем под автотестом сохранение есть")
+	await board._move_player_to(0, 90)
+	_check(board.game_over and not SaveManager.exists(), "победа под автотестом удаляет сохранение")
+	# выход в меню из законченной партии (меню ≡ и экран итогов вызывают _save_before_menu)
+	SaveManager.write(board._serialize_state())
+	board._save_before_menu()
+	_check(not SaveManager.exists(), "выход из законченной партии не оставляет «Продолжить»")
+	board.game_over = false
+	_human(true)
+	board._save_before_menu()
+	_check(SaveManager.exists(), "выход из идущей партии по-прежнему сохраняет её")
+	SaveManager.delete()
+	board.game_over = true
+
 	# английский и безопасная зона
 	var session: Node = root.get_node("GameSession")
 	var old_language: String = session.language

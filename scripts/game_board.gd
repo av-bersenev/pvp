@@ -681,7 +681,16 @@ func _timeout_choice(options: Array, use_grid: bool) -> Variant:
 func _is_cancel(val: Variant) -> bool:
 	return val == null or (val is String and val == "__cancel__")
 
+# Перед выходом в меню: законченную партию не оставляем в «Продолжить», идущую сохраняем
+func _save_before_menu() -> void:
+	if game_over:
+		SaveManager.delete()
+	elif _save_enabled():
+		_autosave()
+
+# «В главное меню» в драфте и на экране итогов (в драфте партия ещё не начата и не пишется)
 func _on_draft_menu_pressed() -> void:
+	_save_before_menu()
 	var sess: Node = _session()
 	if sess != null:
 		sess.go_to_menu()
@@ -1782,8 +1791,8 @@ func _move_player_to(player_idx: int, new_step: int, is_teleport: bool = false, 
 		highlight_layer.clear()
 		_close_player_info()
 		_show_victory(p)
-		if _save_enabled():
-			SaveManager.delete() # партия окончена — «Продолжить» больше не нужно
+		# и под автотестом: сохранение могло остаться от ручной части той же партии
+		SaveManager.delete() # партия окончена — «Продолжить» больше не нужно
 		print("ПОБЕДА: %s достиг клетки %d" % [p.display_name(), p.step])
 		return
 
@@ -3062,8 +3071,7 @@ func _on_pause_pressed() -> void:
 					return
 				continue
 			"menu":
-				if not game_over and _save_enabled():
-					_autosave()
+				_save_before_menu()
 				var sess: Node = _session()
 				if sess != null:
 					sess.go_to_menu()
