@@ -1107,6 +1107,9 @@ func _t_hero_actor_and_fx() -> void:
 	var ids: Array = GameData.HEROES.keys()
 	var all_ok: bool = true
 	var portraits: int = 0
+	var old_dir: String = ArtAssets.characters_dir
+	ArtAssets.characters_dir = "user://test_no_sheets/" # листов нет — проверяем медальон
+	ArtAssets.clear_hero_frames()
 	for hid in ids:
 		var a := HeroActor.new()
 		board.add_child(a)
@@ -1130,7 +1133,6 @@ func _t_hero_actor_and_fx() -> void:
 	sheet.fill(Color(0.2, 0.8, 0.3, 1))
 	sheet.save_png(dir + "hero_charlie_idle.png")
 	sheet.save_png(dir + "hero_charlie_hit.png")
-	var old_dir: String = ArtAssets.characters_dir
 	ArtAssets.characters_dir = dir
 	ArtAssets.clear_hero_frames()
 	var frames: SpriteFrames = ArtAssets.hero_frames("charlie")
@@ -1150,10 +1152,109 @@ func _t_hero_actor_and_fx() -> void:
 	DirAccess.remove_absolute(dir + "hero_charlie_idle.png")
 	DirAccess.remove_absolute(dir + "hero_charlie_hit.png")
 	DirAccess.remove_absolute(dir)
-	ArtAssets.characters_dir = old_dir
+	ArtAssets.characters_dir = "user://test_no_sheets/"
 	ArtAssets.clear_hero_frames()
 	a.configure("charlie", Color.BLUE, tex_token)
 	_check(not a.uses_sprites() and a.get_node("Body/Medal").visible, "лист исчез — снова медальон")
+
+	# настоящие листы героев из проекта
+	ArtAssets.characters_dir = old_dir
+	ArtAssets.clear_hero_frames()
+	for pair in [["charlie", ["idle", "action", "hit"]], ["jane", ["idle", "blink_out", "blink_in", "action", "cast", "hit"]],
+			["fatih", ["idle", "run_start", "run", "run_end", "action", "hit"]]]:
+		a.configure(pair[0], Color.BLUE, tex_token)
+		_check(a.uses_sprites() and pair[1].all(func(n): return spr.sprite_frames.has_animation(n)), "%s: спрайт с анимациями %s" % [pair[0], str(pair[1])])
+		var grounded: bool = true
+		var seen: Array = []
+		for anim in pair[1]:
+			spr.animation = anim
+			var row: int = spr.sprite_frames.get_meta("feet_" + anim, -1)
+			var feet: float = spr.position.y + (spr.offset.y + row) * HeroActor.SPRITE_SCALE
+			grounded = grounded and row > 0 and is_equal_approx(feet, HeroActor.FEET_Y)
+			seen.append("%s %d" % [anim, row])
+		_check(grounded and HeroActor.FEET_Y >= HeroActor.GROUND_Y, "%s: ступни всех анимаций внутри тени (низ фигуры в кадре: %s)" % [pair[0], ", ".join(seen)])
+
+	a.configure("charlie", Color.BLUE, tex_token)
+	_check(not a.has_blink_move(), "Чарли без листов телепорта ходит как раньше")
+	a.configure("jane", Color.BLUE, tex_token)
+	_check(a.has_blink_move() and not spr.sprite_frames.has_animation("run"), "Джейн перемещается дымовым телепортом, листа run нет")
+	_check(spr.sprite_frames.get_frame_count("action") == 16 and spr.sprite_frames.get_animation_speed("action") == 20.0
+		and spr.sprite_frames.get_frame_count("blink_out") == 9 and spr.sprite_frames.get_frame_count("blink_in") == 6, "печать 16 кадров (20 FPS), телепорт 9 + 6")
+	# настоящая анимация: дожидается конца листа и не зависает
+	a.fast_mode = false
+	Engine.time_scale = 40.0
+	await a.play_blink_out()
+	_check(not spr.visible and a.uses_sprites(), "после blink_out герой скрыт в дыму, режим спрайтов тот же")
+	await a.play_blink_in()
+	_check(spr.visible and spr.animation == "idle" and a.state == HeroActor.State.IDLE, "после blink_in герой снова виден в idle")
+	await a.play_blink_out()
+	a.reset_pose()
+	_check(spr.visible and spr.animation == "idle", "reset_pose возвращает скрытого героя")
+	Engine.time_scale = TEST_TIME_SCALE
+	_check(spr.sprite_frames.get_frame_count("cast") == 14 and spr.sprite_frames.get_frame_count("action") == 16, "Джейн: cast 14 кадров отдельно от action 16")
+	a.fast_mode = true
+	a.play_cast()
+	var cast_ok: bool = spr.animation == "cast"
+	a.play_action()
+	_check(cast_ok and spr.animation == "action", "play_cast играет cast, play_action — action")
+	a.configure("charlie", Color.BLUE, tex_token)
+	a.fast_mode = true
+	a.play_cast()
+	_check(spr.animation == "action", "у героя без cast play_cast = action")
+
+	# Фатих: трёхфазный полёт
+	a.configure("fatih", Color.BLUE, tex_token)
+	var sfr: SpriteFrames = spr.sprite_frames
+	_check(a.uses_sprites() and a.has_flight_move() and not a.has_blink_move(), "Фатих летает по маршруту (полёт, не телепорт)")
+	_check(sfr.get_frame_count("idle") == 12 and sfr.get_animation_speed("idle") == 8.0 and sfr.get_frame_count("run_start") == 5
+		and sfr.get_frame_count("run") == 6 and sfr.get_frame_count("run_end") == 6 and sfr.get_frame_count("action") == 4 and sfr.get_frame_count("hit") == 4,
+		"Фатих: idle 12 (8 FPS), взлёт 5, полёт 6, посадка 6, печать 4, удар 4")
+	_check(sfr.get_meta("feet_run") == sfr.get_meta("feet_idle") and sfr.get_meta("feet_run_start") == sfr.get_meta("feet_idle")
+		and sfr.get_meta("feet_run_end") == sfr.get_meta("feet_idle"), "полёт Фатиха не притянут к земле (feet_run = feet_idle)")
+	_check(not ArtAssets.hero_frames("charlie").has_animation("run_start"), "у Чарли полётных анимаций нет")
+	a.fast_mode = false
+	Engine.time_scale = 40.0
+	await a.play_run_start()
+	await a.play_run_end()
+	_check(spr.animation == "idle" and a.state == HeroActor.State.IDLE, "после посадки Фатих в idle")
+	Engine.time_scale = TEST_TIME_SCALE
+	a.fast_mode = true
+
+	var session: Node = root.get_node("GameSession")
+	var old_speed: float = session.anim_speed
+	session.anim_speed = 1.0
+	session.apply_speed()
+	var slow: float = Engine.time_scale
+	session.anim_speed = 2.0
+	session.apply_speed()
+	_check(is_equal_approx(slow, 0.8) and is_equal_approx(Engine.time_scale, 1.6), "темп: 1x = 0.8, 2x = 1.6")
+	session.anim_speed = old_speed
+	Engine.time_scale = TEST_TIME_SCALE
+
+	# перемещение Джейн по полю
+	_setup(10, 12)
+	var hero_was: String = p0.hero_id
+	p0.actor.configure("jane", Color.RED, tex_token)
+	board._sync_actors()
+	await board._animate_walk(p0, 10, 15)
+	var jane: AnimatedSprite2D = p0.actor.get_node("Body/Sprite")
+	_check(p0.sprite.global_position == p0.route[15] + p0.offset and jane.visible and jane.animation == "idle", "ход Джейн: сразу на финальной клетке, видна в idle")
+	var world_time: float = board.world_animator._time
+	board.force_cinematic = true
+	await board._animate_walk(p0, 15, 20)
+	await board._animate_jump(p0, 5)
+	_check(p0.sprite.global_position.is_equal_approx(p0.route[5] + p0.offset) and jane.visible and jane.animation == "idle", "то же с настоящей анимацией: ходьба и телепорт")
+	p0.actor.configure("fatih", Color.RED, tex_token)
+	board._sync_actors()
+	await board._animate_walk(p0, 5, 9)
+	_check(p0.sprite.global_position.is_equal_approx(p0.route[9] + p0.offset) and jane.animation == "idle" and p0.actor.state == HeroActor.State.IDLE,
+		"Фатих пролетает по маршруту и приземляется в idle")
+	board.force_cinematic = false
+	board.world_animator._time = world_time # атмосфера успела потикать, пока кино было включено
+	p0.actor.configure(hero_was, Color.RED, tex_token)
+	_setup(10, 12)
+	board._sync_actors()
+	await process_frame
 
 	# ауры
 	a.set_statuses(true, true, true, true, true)
@@ -1165,7 +1266,7 @@ func _t_hero_actor_and_fx() -> void:
 	# партия: актёры вместо фишек, статусы и парная раскладка
 	_setup(10, 12)
 	board._sync_actors()
-	_check(p0.actor != null and p1.actor != null and not p0.sprite.visible and p0.actor.shows_portrait(), "у игроков живые герои с портретами, старые фишки скрыты")
+	_check(p0.actor != null and p1.actor != null and not p0.sprite.visible and (p0.actor.uses_sprites() or p0.actor.shows_portrait()), "у игроков живые герои (спрайт или портрет), старые фишки скрыты")
 	p0.shield_active = true
 	p1.skip_turns = 1
 	p0.guard_active = true

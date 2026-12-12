@@ -1,15 +1,17 @@
 class_name HeroActor
 extends Node2D
 # Живой герой на поле. Точка (0, 0) — центр клетки. Два режима отрисовки:
-#  • покадровый: AnimatedSprite2D из листов assets/art/characters/hero_<id>_{idle,run,action,hit}.png
-#    (кадр 256×256, ступни на 90% высоты кадра ставятся в (0, 0));
+#  • покадровый: AnimatedSprite2D из листов assets/art/characters/hero_<id>_{idle,run,action,hit,blink_out,blink_in}.png
+#    (кадр 256×256, ступни на 90% высоты кадра ставятся на FEET_Y — внутрь наземной тени);
 #  • fallback: круглый медальон с портретом героя (на драфте — старая фишка) в цветном кольце игрока.
 # В обоих режимах работают дыхание, бег, действие, удар, ауры статусов и эффекты портала/телепорта.
 # fast_mode (headless, автотест) — все await-анимации возвращаются сразу.
 
 const MEDAL_R: float = 23.0 # радиус медальона (диаметр ~46 px)
 const MEDAL_Y: float = -12.0 # центр медальона над центром клетки
-const SPRITE_SCALE: float = 0.32 # 256 px кадра → ~80 px героя на карте
+const SPRITE_SCALE: float = 0.42 # 256 px кадра → ~108 px, видимая фигура ~92–96 px
+const GROUND_Y: float = 8.0 # центр наземной тени и цветного кольца
+const FEET_Y: float = GROUND_Y + 2.0 # ступни внутри тени и кольца, без «парения»
 const GOLD := Color("#F9D87E")
 const CIRCLE_SHADER: String = """
 shader_type canvas_item;
@@ -19,7 +21,7 @@ void fragment() {
 }
 """
 
-enum State { IDLE, RUN, ACTION, HIT }
+enum State { IDLE, RUN, ACTION, HIT, BLINK }
 
 var hero_id: String = ""
 var player_color: Color = Color.WHITE
@@ -72,10 +74,11 @@ func _init() -> void:
 	_anim.name = "Sprite"
 	_anim.centered = false
 	_anim.scale = Vector2(SPRITE_SCALE, SPRITE_SCALE)
-	_anim.position = Vector2(-ArtAssets.FRAME_SIZE / 2.0, -ArtAssets.FRAME_SIZE * 0.9) * SPRITE_SCALE
+	_anim.position = Vector2(-ArtAssets.FRAME_SIZE / 2.0 * SPRITE_SCALE, FEET_Y - ArtAssets.FRAME_SIZE * 0.9 * SPRITE_SCALE)
 	_anim.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_anim.visible = false
 	_anim.animation_finished.connect(_on_anim_finished)
+	_anim.animation_changed.connect(_align_feet)
 	_body.add_child(_anim)
 	_over = Over.new()
 	(_over as Over).actor = self
@@ -93,6 +96,7 @@ func configure(p_hero_id: String, p_color: Color, fallback_token: Texture2D) -> 
 		_medal.visible = false
 		_anim.play("idle")
 		_anim.flip_h = facing_left
+		_align_feet()
 	else:
 		_anim.visible = false
 		_anim.sprite_frames = null
@@ -107,10 +111,66 @@ func configure(p_hero_id: String, p_color: Color, fallback_token: Texture2D) -> 
 	queue_redraw()
 
 func uses_sprites() -> bool:
-	return _anim.visible
+	return _anim.sprite_frames != null # во время дымового телепорта спрайт скрыт, но режим тот же
+
+# Герой перемещается дымовым телепортом, а не бегом
+func has_blink_move() -> bool:
+	return uses_sprites() and _anim.sprite_frames.has_animation("blink_out") and _anim.sprite_frames.has_animation("blink_in")
+
+# Герой летит по маршруту: взлёт (run_start), полёт (run), посадка (run_end)
+func has_flight_move() -> bool:
+	return uses_sprites() and _anim.sprite_frames.has_animation("run") \
+		and _anim.sprite_frames.has_animation("run_start") and _anim.sprite_frames.has_animation("run_end")
+
+func play_run_start() -> void:
+	if fast_mode or not has_flight_move():
+		return
+	await _play_blink("run_start")
+
+# Посадка; после неё герой снова в покое
+func play_run_end() -> void:
+	if not fast_mode and has_flight_move():
+		await _play_blink("run_end")
+	play_idle()
+
+# Исчезновение в дыму; после него спрайт скрыт до play_blink_in
+func play_blink_out() -> void:
+	if fast_mode or not has_blink_move():
+		return
+	await _play_blink("blink_out")
+	_anim.visible = false
+
+func play_blink_in() -> void:
+	if not has_blink_move():
+		return
+	if not fast_mode:
+		_anim.visible = true
+		await _play_blink("blink_in")
+	_anim.visible = true
+	play_idle()
+
+# Ждёт конца листа. Опрос вместо сигнала: прерванная другой анимацией телепортация не должна вешать ход.
+func _play_blink(anim: String) -> void:
+	_kill_oneshot()
+	state = State.BLINK
+	_hold_hit = false
+	_anim.play(anim)
+	while is_inside_tree() and _anim.animation == anim and _anim.is_playing():
+		await get_tree().process_frame
 
 func shows_portrait() -> bool:
 	return _medal.visible and _medal.texture != null and ArtAssets.hero_portrait(hero_id) == _medal.texture
+
+# Листы художника не всегда выровнены на 90% высоты кадра: опускаем кадр на разницу,
+# чтобы ступни любой анимации стояли на FEET_Y. У выровненного листа поправка равна нулю.
+func _align_feet() -> void:
+	var key: String = "feet_" + _anim.animation
+	var row: int = _anim.sprite_frames.get_meta(key, -1) if _anim.sprite_frames != null else -1
+	_anim.offset.y = ArtAssets.FRAME_SIZE * 0.9 - row if row > 0 else 0.0
+
+# Есть лист бега; без него герой шагает подскоками
+func _has_run_anim() -> bool:
+	return uses_sprites() and _anim.sprite_frames.has_animation("run")
 
 func set_facing(left: bool) -> void:
 	facing_left = left
@@ -154,6 +214,15 @@ func play_run() -> void:
 	if uses_sprites() and _anim.sprite_frames.has_animation("run"):
 		_anim.play("run")
 
+# Применение артефакта / победа: лист cast, если он есть, иначе обычное действие
+func play_cast() -> void:
+	if not (uses_sprites() and _anim.sprite_frames.has_animation("cast")):
+		play_action()
+		return
+	_kill_oneshot()
+	state = State.ACTION
+	_anim.play("cast")
+
 func play_action() -> void:
 	_kill_oneshot()
 	state = State.ACTION
@@ -189,10 +258,10 @@ func play_hit(keep_stunned: bool = false) -> void:
 
 # Короткий прыжок на очередной клетке (вызывается на каждом шаге бега)
 func step_hop(duration: float = 0.16) -> void:
-	if fast_mode or uses_sprites():
-		return
+	if fast_mode or _has_run_anim():
+		return # покадровый бег прыжок не нужен
 	var tw := create_tween()
-	tw.tween_property(_body, "position:y", -9.0, duration * 0.5).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_body, "position:y", -6.0 if uses_sprites() else -9.0, duration * 0.5).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	tw.tween_property(_body, "position:y", 0.0, duration * 0.5).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 
 # Вспышка-круг на герое (поглощение, портал, дымок)
@@ -236,12 +305,18 @@ func play_portal_in(portal_pos: Vector2 = Vector2.ZERO) -> void:
 func play_teleport_out() -> void:
 	if fast_mode:
 		return
+	if has_blink_move():
+		await play_blink_out()
+		return
 	flash(Color("#E9DFFF"), 34.0, 0.25)
 	var tw := create_tween()
 	tw.tween_property(_body, "scale", Vector2(0.1, 1.4), 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	await tw.finished
 
 func play_teleport_in() -> void:
+	if has_blink_move():
+		await play_blink_in()
+		return
 	if fast_mode:
 		_body.scale = Vector2.ONE
 		return
@@ -256,6 +331,9 @@ func reset_pose() -> void:
 	_body.position = Vector2.ZERO
 	_body.rotation = 0.0
 	_body.scale = Vector2.ONE
+	if uses_sprites():
+		_anim.visible = true
+		play_idle()
 
 func _kill_oneshot() -> void:
 	if _oneshot != null and _oneshot.is_valid():
@@ -279,7 +357,7 @@ func _process(delta: float) -> void:
 		var k: float = sin(_time * 2.4) * 0.02 # дыхание
 		_body.scale = Vector2(1.0 - k, 1.0 + k)
 		_body.position.y = 0.0
-	elif state == State.RUN and not uses_sprites() and not fast_mode:
+	elif state == State.RUN and not _has_run_anim() and not fast_mode:
 		var b: float = absf(sin(_time * 14.0))
 		_body.scale = Vector2(1.0 + 0.06 * (1.0 - b), 1.0 - 0.06 * (1.0 - b))
 	if is_active or is_stunned or has_shield or has_guard or has_shadow or _flash_a > 0.0:
@@ -296,12 +374,13 @@ func center() -> Vector2:
 # --- отрисовка ---
 func _draw() -> void:
 	# тень и кольцо принадлежности игроку на земле
-	_draw_ellipse(Vector2(0, 8), Vector2(26, 10), Color(0, 0, 0, 0.35), true)
-	_draw_ellipse(Vector2(0, 8), Vector2(23, 8), Color(0.02, 0.03, 0.08, 0.75), false, 5.0)
-	_draw_ellipse(Vector2(0, 8), Vector2(23, 8), player_color, false, 3.0)
+	var ground := Vector2(0, GROUND_Y)
+	_draw_ellipse(ground, Vector2(28, 10.5), Color(0, 0, 0, 0.42), true)
+	_draw_ellipse(ground, Vector2(25, 8.5), Color(0.02, 0.03, 0.08, 0.75), false, 5.0)
+	_draw_ellipse(ground, Vector2(25, 8.5), player_color, false, 3.0)
 	if is_active:
 		var pulse: float = 0.5 + 0.5 * sin(_time * 4.0)
-		_draw_ellipse(Vector2(0, 8), Vector2(30 + 3 * pulse, 12 + 1.5 * pulse), Color(GOLD, 0.55 + 0.4 * pulse), false, 2.5)
+		_draw_ellipse(ground, Vector2(32 + 3 * pulse, 12.5 + 1.5 * pulse), Color(GOLD, 0.55 + 0.4 * pulse), false, 2.5)
 	if not uses_sprites() and _medal.visible:
 		# окантовка медальона цветом игрока
 		draw_arc(Vector2(0, MEDAL_Y), MEDAL_R + 1.5, 0.0, TAU, 40, Color(0.02, 0.03, 0.08), 5.0, true)
@@ -318,21 +397,24 @@ func _draw_ellipse(c: Vector2, r: Vector2, color: Color, filled: bool, width: fl
 		draw_polyline(pts, color, width, true)
 
 func _draw_over(o: Node2D) -> void:
-	var c := Vector2(0, MEDAL_Y if not uses_sprites() else -36.0)
+	var tall: bool = uses_sprites()
+	var c := Vector2(0, -42.0 if tall else MEDAL_Y)
+	var shield_r: float = 40.0 if tall else 34.0
+	var guard_r: float = 44.0 if tall else 38.0
 	if has_shadow:
 		for i in 4:
 			var a: float = _time * 1.3 + i * 1.6
 			o.draw_circle(c + Vector2(cos(a), sin(a * 0.8)) * 14.0, 14.0, Color(0.25, 0.12, 0.4, 0.28))
 	if has_shield:
-		o.draw_circle(c, 34.0, Color(0.3, 0.6, 1.0, 0.2))
-		o.draw_arc(c, 34.0, 0.0, TAU, 48, Color(0.55, 0.8, 1.0, 0.85), 2.5, true)
+		o.draw_circle(c, shield_r, Color(0.3, 0.6, 1.0, 0.2))
+		o.draw_arc(c, shield_r, 0.0, TAU, 48, Color(0.55, 0.8, 1.0, 0.85), 2.5, true)
 	if has_guard:
-		o.draw_arc(c, 38.0, deg_to_rad(-160), deg_to_rad(-20), 24, Color(GOLD, 0.95), 4.0, true)
+		o.draw_arc(c, guard_r, deg_to_rad(-160), deg_to_rad(-20), 24, Color(GOLD, 0.95), 4.0, true)
 		for k in 3:
 			var ang: float = deg_to_rad(-140 + k * 50)
-			o.draw_line(c + Vector2(cos(ang), sin(ang)) * 34.0, c + Vector2(cos(ang), sin(ang)) * 43.0, Color(GOLD, 0.95), 3.0)
+			o.draw_line(c + Vector2(cos(ang), sin(ang)) * (guard_r - 4.0), c + Vector2(cos(ang), sin(ang)) * (guard_r + 5.0), Color(GOLD, 0.95), 3.0)
 	if is_stunned:
-		var top := Vector2(0, c.y - 36.0)
+		var top := Vector2(0, c.y - (46.0 if tall else 36.0))
 		for i in 3:
 			var a: float = _time * 3.0 + i * TAU / 3.0
 			_draw_star(o, top + Vector2(cos(a) * 18.0, sin(a) * 5.0), 8.0, GOLD)

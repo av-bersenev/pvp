@@ -13,7 +13,14 @@ const HERO_ALIASES: Dictionary = {"skairon": ["skyron"], "false_richard": ["rich
 static var characters_dir: String = "res://assets/art/characters/" # тесты подменяют папку
 const FRAME_SIZE: int = 256
 const SHEET_ANIMS: Dictionary = { # анимация -> [FPS, цикл]
-	"idle": [5.5, true], "run": [11.0, true], "action": [9.5, false], "hit": [8.0, false]}
+	"idle": [5.5, true], "run": [11.0, true], "action": [9.5, false], "hit": [8.0, false],
+	"blink_out": [22.0, false], "blink_in": [20.0, false],
+	"cast": [16.0, false], "run_start": [16.0, false], "run_end": [18.0, false]}
+const LONG_IDLE_FRAMES: int = 10 # длинный покой (Фатих с перелистыванием страниц) играется бодрее
+const LONG_IDLE_FPS: float = 8.0
+const FLIGHT_ANIMS: Array = ["run_start", "run", "run_end"]
+const LONG_ACTION_FRAMES: int = 12 # длинное действие (печать Джейн) играется быстрее
+const LONG_ACTION_FPS: float = 20.0
 
 static var _cache: Dictionary = {} # путь -> Texture2D
 static var _frames_cache: Dictionary = {} # hero_id -> SpriteFrames или null
@@ -50,7 +57,21 @@ static func _load(path: String) -> Texture2D:
 	_cache[path] = load(path)
 	return _cache[path]
 
-# SpriteFrames героя из листов hero_<id>_{idle,run,action,hit}.png. Нет листа idle — null (рисуется медальон).
+# Строка кадра, на которой стоит фигура: самый нижний непрозрачный пиксель всей полосы
+# (по всем кадрам сразу, чтобы прыжки внутри анимации сохранялись). -1 — не удалось прочитать.
+static func _feet_row(tex: Texture2D) -> int:
+	var img: Image = tex.get_image()
+	if img == null:
+		return -1
+	if img.is_compressed():
+		img.decompress()
+	for y in range(mini(img.get_height(), FRAME_SIZE) - 1, -1, -1):
+		for x in img.get_width():
+			if img.get_pixel(x, y).a > 0.5:
+				return y + 1
+	return -1
+
+# SpriteFrames героя из листов hero_<id>_{idle,run,action,hit,blink_out,blink_in}.png. Нет листа idle — null (рисуется медальон).
 # Остальные анимации необязательны: без них герой остаётся в idle.
 static func hero_frames(hero_id: String) -> SpriteFrames:
 	var key: String = characters_dir + hero_id
@@ -73,7 +94,16 @@ static func hero_frames(hero_id: String) -> SpriteFrames:
 				at.atlas = tex
 				at.region = Rect2(i * FRAME_SIZE, 0, FRAME_SIZE, mini(FRAME_SIZE, tex.get_height()))
 				sf.add_frame(anim, at)
+			if anim == "action" and sf.get_frame_count(anim) >= LONG_ACTION_FRAMES:
+				sf.set_animation_speed(anim, LONG_ACTION_FPS)
+			if anim == "idle" and sf.get_frame_count(anim) >= LONG_IDLE_FRAMES:
+				sf.set_animation_speed(anim, LONG_IDLE_FPS)
+			sf.set_meta("feet_" + anim, _feet_row(tex))
 			ok = ok or anim == "idle"
+		# Полётный герой: взлёт, полёт и посадка не притягиваются к земле по парящим ботинкам, берём линию покоя
+		if sf.has_animation("run_start") and sf.has_animation("run_end") and sf.has_animation("run") and sf.has_meta("feet_idle"):
+			for fa in FLIGHT_ANIMS:
+				sf.set_meta("feet_" + fa, sf.get_meta("feet_idle"))
 		if ok:
 			frames = sf
 			break

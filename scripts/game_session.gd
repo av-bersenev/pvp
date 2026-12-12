@@ -18,6 +18,8 @@ const GAME_SCENE: String = "res://scenes/game_board.tscn"
 
 signal language_changed(lang: String)
 
+const BASE_ANIM_SCALE: float = 0.8 # темп «1x»: на 20% спокойнее, «2x» ровно вдвое быстрее
+
 const LANGUAGES: Array[String] = ["auto", "ru", "en"]
 
 var mode: String = MODE_HOTSEAT
@@ -105,4 +107,4 @@ func save_settings() -> void:
 
 # Скорость анимаций сразу применяется ко всему движку (Tween и таймеры)
 func apply_speed() -> void:
-	Engine.time_scale = anim_speed
+	Engine.time_scale = anim_speed * BASE_ANIM_SCALE

@@ -1,6 +1,7 @@
 extends Node2D
 
 const AUTO_TEST_SPEED: float = 3.0
+const SESSION_SCRIPT := preload("res://scripts/game_session.gd")
 const AUTO_TEST_HERO_CHANCE: float = 0.2 # шанс применить силу героя перед ходом в автотесте
 const MAX_CHAIN_DEPTH: int = 12
 
@@ -236,8 +237,8 @@ func _ready() -> void:
 	
 	# Прямой запуск сцены (тесты, F6) идёт без главного меню: режим по умолчанию — сразу драфт
 	var sess: Node = _session()
-	if sess != null and DisplayServer.get_name() != "headless":
-		sess.apply_speed()
+	if DisplayServer.get_name() != "headless":
+		_apply_anim_speed()
 	if sess != null and sess.mode == sess.MODE_AI:
 		game_mode = "ai"
 		ai_difficulty = sess.ai_difficulty
@@ -274,6 +275,14 @@ func _build_start_mark() -> void:
 	move_child(start_mark, $Players.get_index()) # поверх клеток и подсветки, под фишками
 	start_mark.global_position = path_p1_node.get_child(0).global_position
 	start_mark.refresh()
+
+# Темп анимаций из настроек (без менеджера сессии — базовый «1x»)
+func _apply_anim_speed() -> void:
+	var sess: Node = _session()
+	if sess != null:
+		sess.apply_speed()
+	else:
+		Engine.time_scale = SESSION_SCRIPT.BASE_ANIM_SCALE
 
 # Менеджер сессии (autoload). Может отсутствовать, если сцену запустили без проекта.
 func _session() -> Node:
@@ -1142,8 +1151,7 @@ func _run_auto_test() -> void:
 
 func _stop_auto_test() -> void:
 	is_auto_test = false
-	var sess: Node = _session()
-	Engine.time_scale = sess.anim_speed if sess != null else 1.0
+	_apply_anim_speed()
 	auto_test_button.text = I18n.t("dev.start")
 	# в окне после финиша автотеста статистика открывается сразу; прогонам без окна она не нужна
 	if game_over and DisplayServer.get_name() != "headless":
@@ -1352,7 +1360,7 @@ func _use_artifact(player_idx: int, aid: String, reactive: bool = false) -> bool
 	_log_event("used", player_idx, aid)
 	_count_stat("artifacts_used", player_idx)
 	_push_event(I18n.t("log.uses") % [p.display_name(), aname])
-	p.actor.play_action()
+	p.actor.play_cast()
 	if aid in ["diamond_arrow", "poison_arrow", "lords_mark"]:
 		_fx_projectile(player_idx, opp_idx, Color("#9FE870") if aid == "poison_arrow" else Color("#FFE27A"))
 	
@@ -1616,6 +1624,7 @@ func _roll_dice_for(player_idx: int, is_turn_roll: bool = false) -> int:
 					_count_stat("hero_powers", opp_idx)
 					_log_event("hero", opp_idx, "fatih")
 					_push_event(I18n.t("log.reroll") % result)
+					opp.actor.play_action()
 					print("Фатих заставил %s перебросить %d (ост. зарядов: %d)" % [p.display_name(), result, opp.hero_uses])
 					await get_tree().create_timer(0.7).timeout
 					continue
@@ -1784,7 +1793,7 @@ func _move_player_to(player_idx: int, new_step: int, is_teleport: bool = false, 
 	# Проверка победы
 	if p.step >= max_index:
 		game_over = true
-		p.actor.play_action()
+		p.actor.play_cast()
 		if not _fast_mode():
 			fx.fireworks(p.route[max_index])
 		_push_event(I18n.t("log.won") % p.display_name())
@@ -1847,7 +1856,13 @@ func _move_player_to(player_idx: int, new_step: int, is_teleport: bool = false, 
 func _animate_walk(p: PlayerState, from_step: int, to_step: int) -> void:
 	if from_step == to_step:
 		return
+	if p.actor.has_blink_move():
+		await _animate_blink(p, to_step)
+		return
 	var direction: int = 1 if to_step > from_step else -1
+	if p.actor.has_flight_move():
+		await _animate_flight(p, from_step, to_step, direction)
+		return
 	var tween := create_tween()
 	var prev: int = from_step
 	p.actor.play_run()
@@ -1857,6 +1872,41 @@ func _animate_walk(p: PlayerState, from_step: int, to_step: int) -> void:
 		prev = idx
 	await tween.finished
 	p.actor.play_idle()
+
+# Полёт по маршруту: взлёт, плавный пролёт по клеткам без подскоков и пыли, посадка
+func _animate_flight(p: PlayerState, from_step: int, to_step: int, direction: int) -> void:
+	if _fast_mode():
+		p.sprite.global_position = p.route[to_step] + p.offset
+		return
+	var first: Vector2 = p.route[from_step + direction]
+	if absf(first.x - p.route[from_step].x) > 0.5:
+		p.actor.set_facing(first.x < p.route[from_step].x)
+	await p.actor.play_run_start()
+	p.actor.play_run()
+	var tween := create_tween()
+	var prev: int = from_step
+	for idx in range(from_step + direction, to_step + direction, direction):
+		var a: Vector2 = p.route[prev]
+		var b: Vector2 = p.route[idx]
+		if absf(b.x - a.x) > 0.5:
+			tween.tween_callback(p.actor.set_facing.bind(b.x < a.x))
+		tween.tween_property(p.sprite, "global_position", b + p.offset, 0.16)
+		prev = idx
+	await tween.finished
+	await p.actor.play_run_end()
+
+# Дымовой телепорт: исчезнуть здесь, появиться сразу на финальной клетке
+func _animate_blink(p: PlayerState, to_step: int) -> void:
+	var to: Vector2 = p.route[to_step] + p.offset
+	if _fast_mode():
+		p.sprite.global_position = to
+		return
+	if absf(to.x - p.sprite.global_position.x) > 0.5:
+		p.actor.set_facing(to.x < p.sprite.global_position.x)
+	await p.actor.play_blink_out()
+	p.sprite.global_position = to
+	_sync_actors() # актёр скрыт и переезжает вместе с якорем; дым сразу вспыхивает на новой клетке
+	await p.actor.play_blink_in()
 
 # Один шаг: поворот по горизонтали, прыжок и облачко пыли под ногами
 func _walk_step_fx(p: PlayerState, from: Vector2, to: Vector2) -> void:
@@ -1872,6 +1922,9 @@ func _walk_step_fx(p: PlayerState, from: Vector2, to: Vector2) -> void:
 func _animate_jump(p: PlayerState, to_step: int) -> void:
 	if world_animator != null:
 		world_animator.trigger_nearby(p.sprite.global_position)
+	if p.actor.has_blink_move():
+		await _animate_blink(p, to_step) # чистый телепорт, без пролёта спрайта по экрану
+		return
 	await p.actor.play_teleport_out()
 	var tween := create_tween()
 	tween.tween_property(p.sprite, "global_position", p.route[to_step] + p.offset, 0.35) \

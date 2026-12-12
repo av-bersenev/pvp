@@ -18,7 +18,7 @@
 ### Как упаковываем в игру (`tools/pack_spritesheet.gd`)
 - Вырезаем кадры по альфе, **выравниваем ступни/основание на единую базовую линию (`90%` высоты по центру X)** (убирает AI-дрожание!) и склеиваем в **горизонтальную полоску PNG 32-bit RGBA** (`N × frame_size`) для `AnimatedSprite2D` в Godot.
 - **Строго НЕ GIF и НЕ MP4/WebM**, **строго БЕЗ текста, цифр, рамок и падающих теней на полу** (мягкую тень и синее/красное кольцо игрока рисует Godot).
-- **Ракурс героев:** чиби-пропорции (голова ~40–45% высоты), **3/4 вправо** (Godot зеркалит через `flip_h`, когда маршрут поворачивает влево).
+- **Ракурс и пропорции героев:** **героические пропорции в полный рост (не чиби!)**, толстый тёмный контур в стиле портретов и карты, ракурс **вправо / 3/4 вправо** (Godot зеркалит через `flip_h`, когда маршрут поворачивает влево). Эталон утверждён на спрайтах Чарли и Джейн (`2026-12-11`).
 
 ### Архитектура Z-слоёв сцены (`scenes/game_board.tscn`)
 1. `Z = 0` — `WorldMap` (`assets/PvP_Map.png`)
@@ -105,16 +105,16 @@
 - **Ограничения:** строго **БЕЗ** текста, букв, цифр, рамок и падающих теней на полу (тень и кольцо игрока рисует движок). Исходники можно сдавать в `1024×1024` / `512×512`; ниже указан целевой размер 1 кадра в игре.
 
 ### Блок 1 — 6 героев на поле (`24` файла · целевой кадр `256×256` PNG RGBA)
-Общее: чиби-пропорции, ракурс строго `3/4` вправо (влево отзеркаливается кодом).
+Общее: **героические пропорции в полный рост (не чиби!)**, ракурс вправо / `3/4` вправо (влево отзеркаливается кодом).
 Набор на каждого героя (`4` файла):
 - `*_idle` — `4 кадра` (`2×2`), цикл, `5–6 FPS`: покой / дыхание.
 - `*_run` — `6 кадров` (`3×2`; допустимо `4` кадра `2×2`), цикл, `10–12 FPS`: бег вправо.
 - `*_action` — `4 кадра` (`2×2`), без цикла, `9–10 FPS`: применение силы / артефакта / победный жест.
 - `*_hit` — `4 кадра` (`2×2`; допустимо `3`), без цикла, `8 FPS`: получение удара → последний кадр: поза оглушения.
 
-1. **Чарли (пилот):** `hero_charlie_idle_grid.png`, `hero_charlie_run_grid.png`, `hero_charlie_action_grid.png`, `hero_charlie_hit_grid.png`
-2. **Джейн:** `hero_jane_idle_grid.png`, `hero_jane_run_grid.png`, `hero_jane_action_grid.png`, `hero_jane_hit_grid.png`
-3. **Фатих:** `hero_fatih_idle_grid.png`, `hero_fatih_run_grid.png`, `hero_fatih_action_grid.png`, `hero_fatih_hit_grid.png`
+1. **Чарли (пилот — 3/4 готово):** `hero_charlie_idle` [x], `hero_charlie_run` [ ], `hero_charlie_action` [x], `hero_charlie_hit` [x]
+2. **Джейн (готово!):** `hero_jane_idle` (4 к.) [x], `hero_jane_blink_out` (9 к.) + `hero_jane_blink_in` (6 к., дымовой телепорт из `smoke_slam_final`) [x], `hero_jane_action` (16 к., печать + тень) [x], `hero_jane_cast` (14 к., рунический круг из `summon_glow`) [x], `hero_jane_hit` (4 к.) [x]
+3. **Фатих (готово!):** `hero_fatih_idle` (12 к., перелистывание страниц) [x], `hero_fatih_run_start` (5 к.) + `hero_fatih_run` (6 к.) + `hero_fatih_run_end` (6 к., 3-фазный полёт) [x], `hero_fatih_action` (4 к., печать) [x], `hero_fatih_hit` (4 к.) [x]
 4. **Чак Кроули:** `hero_chuck_idle_grid.png`, `hero_chuck_run_grid.png`, `hero_chuck_action_grid.png`, `hero_chuck_hit_grid.png`
 5. **Скайрон:** `hero_skairon_idle_grid.png`, `hero_skairon_run_grid.png`, `hero_skairon_action_grid.png`, `hero_skairon_hit_grid.png`
 6. **Лжеричард VII:** `hero_richard_idle_grid.png`, `hero_richard_run_grid.png`, `hero_richard_action_grid.png`, `hero_richard_hit_grid.png`

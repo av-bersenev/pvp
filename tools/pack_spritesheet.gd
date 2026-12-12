@@ -2,10 +2,16 @@ extends SceneTree
 # Упаковщик спрайт-листов: собирает кадры в горизонтальную полоску PNG RGBA (N*W × H).
 # Запуск:
 #   godot --headless --path . --script res://tools/pack_spritesheet.gd -- --input=<png|папка> --output=<out.png> \
-#       [--grid=2x2] [--frames=N] [--size=256x256] [--align=bottom|center] [--key-bg]
+#       [--grid=2x2] [--frames=N] [--range=from..to] [--indices=0,2,5] [--size=256x256] [--align=bottom|center] [--key-bg]
+#       [--lock --match=<готовая полоска> [--ref=0]]
 #   --input   PNG с сеткой кадров либо папка с пронумерованными PNG (кадры по возрастанию имени)
 #   --grid    колонки×строки сетки (по умолчанию 2x2; для папки не нужен)
 #   --frames  взять первые N кадров
+#   --range   взять кадры from..to включительно (с нуля); масштаб при этом считается по всей сетке
+#   --indices взять перечисленные кадры сетки (с нуля) в этом порядке — например, без кадров-дублей
+#   --lock    кадры сетки уже совмещены между собой: не обрезать и не центрировать каждый по отдельности,
+#             а применить ко всем одно преобразование. Кадр --ref подгоняется под первый кадр полоски --match:
+#             та же высота фигуры, та же линия и середина ступней. Масштаб и позиция совпадают у всех нарезок.
 #   --size    размер одного кадра на выходе (по умолчанию 256x256)
 #   --align   bottom — ступни на 90% высоты кадра по центру X, поля 6% (по умолчанию); center — по центру (вихри, полёт)
 #   --uniform-scale  единый масштаб для всех кадров листа (по макс. ширине/высоте содержимого); включён по умолчанию
@@ -48,20 +54,44 @@ func _run() -> void:
 		printerr("Кадры не найдены: " + str(args["input"]))
 		quit(1)
 		return
-	if args.has("frames"):
-		frames = frames.slice(0, clampi(int(args["frames"]), 1, frames.size()))
-	var uniform: bool = (align == "bottom" and not args.has("no-uniform-scale")) or args.has("uniform-scale")
-	var boxes: Array[Rect2i] = []
 	for img in frames:
 		img.convert(Image.FORMAT_RGBA8)
 		if key_bg:
 			_key_out(img)
+	var lock: Dictionary = {}
+	if args.has("lock"):
+		var model: Image = Image.load_from_file(str(args.get("match", "")))
+		var ref: int = int(args.get("ref", "0"))
+		if model == null or ref < 0 or ref >= frames.size():
+			printerr("--lock требует --match=<полоска> и --ref в пределах сетки")
+			quit(2)
+			return
+		model.convert(Image.FORMAT_RGBA8)
+		lock = _lock_transform(frames[ref], model.get_region(Rect2i(Vector2i.ZERO, frame_size)))
+	var all_frames: Array[Image] = frames
+	if args.has("range"):
+		var ends: PackedStringArray = str(args["range"]).split("..")
+		frames = frames.slice(clampi(int(ends[0]), 0, frames.size() - 1), clampi(int(ends[ends.size() - 1]), 0, frames.size() - 1) + 1)
+	if args.has("indices"):
+		var picked: Array[Image] = []
+		for text in str(args["indices"]).split(","):
+			if not text.is_valid_int() or int(text) < 0 or int(text) >= all_frames.size():
+				printerr("--indices: нет кадра «%s» (в сетке %d)" % [text, all_frames.size()])
+				quit(2)
+				return
+			picked.append(all_frames[int(text)])
+		frames = picked
+	if args.has("frames"):
+		frames = frames.slice(0, clampi(int(args["frames"]), 1, frames.size()))
+	var uniform: bool = (align == "bottom" and not args.has("no-uniform-scale")) or args.has("uniform-scale")
+	var boxes: Array[Rect2i] = []
+	for img in all_frames:
 		boxes.append(img.get_used_rect())
 	var shared_k: float = _shared_scale(boxes, frame_size, align) if uniform else 0.0
 	var strip: Image = Image.create(frame_size.x * frames.size(), frame_size.y, false, Image.FORMAT_RGBA8)
 	strip.fill(Color(0, 0, 0, 0))
 	for i in frames.size():
-		var placed: Image = _place(frames[i], frame_size, align, shared_k)
+		var placed: Image = _place(frames[i], frame_size, align, shared_k) if lock.is_empty() else _place_locked(frames[i], frame_size, lock)
 		strip.blit_rect(placed, Rect2i(Vector2i.ZERO, frame_size), Vector2i(i * frame_size.x, 0))
 	var out_path: String = str(args["output"])
 	var err: int = strip.save_png(out_path)
@@ -150,4 +180,49 @@ func _place(img: Image, size: Vector2i, align: String, shared_k: float = 0.0) ->
 	var x: int = (size.x - nw) / 2
 	var y: int = roundi(size.y * FEET) - nh if align == "bottom" else (size.y - nh) / 2
 	out.blend_rect(content, Rect2i(Vector2i.ZERO, Vector2i(nw, nh)), Vector2i(x, y))
+	return out
+
+# --- режим --lock ---
+# Рамка по плотным пикселям (прозрачная дымка не в счёт)
+func _solid_box(img: Image, from_y: int = 0) -> Rect2i:
+	var lo := Vector2i(img.get_width(), img.get_height())
+	var hi := Vector2i(-1, -1)
+	for y in range(from_y, img.get_height()):
+		for x in img.get_width():
+			if img.get_pixel(x, y).a > 0.5:
+				lo = Vector2i(mini(lo.x, x), mini(lo.y, y))
+				hi = Vector2i(maxi(hi.x, x), maxi(hi.y, y))
+	return Rect2i(lo, hi - lo + Vector2i.ONE) if hi.x >= 0 else Rect2i()
+
+# Опорная точка фигуры: середина обуви по X (нижние 8% роста) и нижний край по Y
+func _feet_point(img: Image, box: Rect2i) -> Vector2:
+	var boots: Rect2i = _solid_box(img, box.end.y - maxi(1, roundi(box.size.y * 0.08)))
+	return Vector2(boots.position.x + boots.size.x / 2.0, box.end.y)
+
+func _lock_transform(ref: Image, model: Image) -> Dictionary:
+	var ref_box: Rect2i = _solid_box(ref)
+	var model_box: Rect2i = _solid_box(model)
+	return {"k": float(model_box.size.y) / ref_box.size.y, "from": _feet_point(ref, ref_box), "to": _feet_point(model, model_box)}
+
+# Уменьшает весь кадр сетки и ставит опорную точку на место. Цвет умножается на альфу до сжатия,
+# иначе цвет почти прозрачных пикселей даёт кайму вокруг дыма.
+func _place_locked(img: Image, size: Vector2i, lock: Dictionary) -> Image:
+	var k: float = lock["k"]
+	var scaled: Image = img.duplicate()
+	scaled.premultiply_alpha()
+	scaled.resize(maxi(1, roundi(img.get_width() * k)), maxi(1, roundi(img.get_height() * k)), Image.INTERPOLATE_LANCZOS)
+	for y in scaled.get_height():
+		for x in scaled.get_width():
+			var c: Color = scaled.get_pixel(x, y)
+			if c.a > 0.004:
+				scaled.set_pixel(x, y, Color(minf(c.r / c.a, 1.0), minf(c.g / c.a, 1.0), minf(c.b / c.a, 1.0), c.a))
+			else:
+				scaled.set_pixel(x, y, Color(0, 0, 0, 0))
+	var out: Image = Image.create(size.x, size.y, false, Image.FORMAT_RGBA8)
+	out.fill(Color(0, 0, 0, 0))
+	var at: Vector2i = Vector2i((lock["to"] - lock["from"] * k).round())
+	out.blit_rect(scaled, Rect2i(Vector2i.ZERO, scaled.get_size()), at)
+	var used: Rect2i = _solid_box(scaled)
+	if used.size.x > 0 and not Rect2i(Vector2i.ZERO, size).encloses(Rect2i(used.position + at, used.size)):
+		printerr("Внимание: содержимое кадра не помещается в %s: %s" % [str(size), str(Rect2i(used.position + at, used.size))])
 	return out
