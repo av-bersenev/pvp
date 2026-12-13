@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dnxnsqgoeq6kf"
-path="res://.godot/imported/PvP_Mountain_Refined.png-f7fc1f018c275ea0fb753ad5ba96c9ce.ctex"
+uid="uid://c0n0splxi2vrd"
+path="res://.godot/imported/icon_152.png-8b48f644a78b13c60509e607999ab584.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/PvP_Mountain_Refined.png"
-dest_files=["res://.godot/imported/PvP_Mountain_Refined.png-f7fc1f018c275ea0fb753ad5ba96c9ce.ctex"]
+source_file="res://assets/art/ui/ios/icon_152.png"
+dest_files=["res://.godot/imported/icon_152.png-8b48f644a78b13c60509e607999ab584.ctex"]
 
 [params]
 

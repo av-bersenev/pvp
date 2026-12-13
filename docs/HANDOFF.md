@@ -4,6 +4,33 @@
 
 ---
 
+## 2026-12-13 — Чистка старых карт, iOS-экспорт, pinch-to-zoom
+
+- **ID задачи:** `2026-12-13-01`
+- **Статус git:** не закоммичено, вместе с `2026-12-11-02…04` и `2026-12-12-01` (неотслеживаемые: `assets/art/characters/`, `assets/art/ui/ios/`, `export_presets.cfg`, `tools/build_ios_assets.gd`)
+- **Notion:** не трогали
+- **Изменённые файлы:**
+  - удалены `assets/board.png`, `PvP_Dungeon_*`, `PvP_Mountain_Refined`, `PvP_Mountain_Cells_Upright` (с `.import`) и `tools/place_cells.py`
+  - `tools/build_ios_assets.gd` + `assets/art/ui/ios/` — 13 иконок RGB8 без альфы и `launch_logo.png` (512×512 RGBA)
+  - `export_presets.cfg` — пресет iOS; `.gitignore` — `build/`; `project.godot` — `config/name="PvP"`
+  - `scripts/game_board.gd` — pinch-to-zoom, `_dev_tools_enabled()`, кнопка автотеста скрыта в Release
+  - `tests/scenarios.gd` — `_t_ios_readiness`
+  - `docs/UI.md`, `CLAUDE.md`, `scripts/build_info.gd`
+- **Проверки:**
+  - `--import` — без ошибок
+  - `tests/scenarios.gd` — `603 / 603`, провалено `0`
+  - `tests/autorun.gd --games=25` — `25 / 25`, `SCRIPT ERROR: 0`
+  - `tests/autorun.gd --games=10 --ai` — `10 / 10`, `SCRIPT ERROR: 0`
+- **Решения там, где спецификация молчала:**
+  - Имена опций пресета взяты из строк бинарника Godot 4.7.2 (в нём нет `portrait=` и `use_launch_screen_storyboard`; ориентация берётся из `project.godot`, `orientation=1` уже стоит). Добавлены `icon_114` и `icon_1024` под ключи `notification_114x114` / `icons/icon_1024x1024`; `application/min_ios_version="13.0"`.
+  - `_build_game_hud()` в коде нет: видимость кнопки задана рядом с её стилем в HUD.
+  - `tools/stamp_build.sh` не запустился (git блокирует неподписанная лицензия Xcode: `sudo xcodebuild -license`), штамп выставлен вручную `2026.12.13-9e4cc3`.
+- **Для ручной проверки / замечания:**
+  - Пинч проверен только синтетическими событиями, на iPhone 12 посмотрите живьём.
+  - Перед экспортом примите лицензию Xcode; значения `export_method_*` в пресете — дефолты Godot, в Xcode выберите свой Personal Team.
+
+---
+
 ## 2026-12-12 — Анимации Фатиха (полёт) и cast Джейн
 
 - **ID задачи:** `2026-12-12-01`
@@ -232,30 +259,4 @@
 - **Для ручной проверки / замечания:** эффект патча на винрейт не измерен — нужен прогон `--games=500`; боты берут Сапоги и Чары на Портале почти в каждой партии (25 из 25 в прогоне на 25 партий).
 
 ---
-
-## 2026-12-10 — Онбординг новичка и кнопка «Рекомендуемый» на стартовом артефакте
-
-- **ID задачи:** `2026-12-10-02`
-- **Статус git:** не закоммичено
-- **Notion:** не трогали
-- **Изменённые файлы:**
-  - `scripts/game_board.gd` — кнопка `draft_recommend_button`, подсказки первой партии, пауза таймера (`_timer_running` переименован в `_should_tick_turn_timer`)
-  - `scripts/game_session.gd` — `onboarding_done` в настройках
-  - `scripts/settings_panel.gd` — «Подсказки для новичков: вкл./выкл.»
-  - `tests/scenarios.gd` — `_t_onboarding`
-  - `docs/UI.md`, `CLAUDE.md`, `scripts/build_info.gd`
-- **Проверки:**
-  - `--import` — без ошибок
-  - `tests/scenarios.gd` — `486 / 486`, `SCRIPT ERROR: 0`
-  - `tests/autorun.gd --games=25` — `25 / 25`, нарушений `0`, `SCRIPT ERROR: 0`
-  - `tests/autorun.gd --games=10 --ai` — `10 / 10`, нарушений `0`, `SCRIPT ERROR: 0`
-- **Скриншот** (1080×2340): `assets/incoming/preview_onboarding.png`
-- **Решения сверх ТЗ:**
-  - если игрок не нажал «Понятно», а просто пошёл дальше, плашка убирается; для 3 / 3 это тоже завершает обучение (иначе подсказки повторялись бы каждую партию);
-  - плашка прячется под окнами выбора и экраном победы, подсказка логова убирается после выхода из логова;
-  - выключение подсказок в настройках из паузы убирает их сразу, включение показывает шаги заново;
-  - «Рекомендуемый» виден и при выключенных подсказках (приписка в подзаголовке — только при включённых).
-- **Для ручной проверки / замечания к ТЗ:**
-  - в «2 игрока» счётчик ходов людей общий: 2 / 3 видит первый игрок, 3 / 3 — второй на своём первом ходу;
-  - у кого уже есть настройки без `onboarding_done`, увидят подсказки один раз (дефолт `false` по ТЗ).
 

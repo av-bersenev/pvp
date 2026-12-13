@@ -150,6 +150,9 @@ var _cam_tween: Tween
 var _intro_active: bool = false
 var modal_picks_cells: bool = false # открыто окно выбора клетки на карте (обзор разрешён)
 var _dragging: bool = false
+var _touches: Dictionary = {} # индекс касания -> позиция (жест двумя пальцами)
+var _pinch_dist: float = 0.0
+var _pinch_mid: Vector2 = Vector2.ZERO
 var finish_marker: Node2D
 var _intro_id: int = 0
 var force_cinematic: bool = false # тест анимаций камеры без окна: не пропускать их в headless
@@ -343,7 +346,8 @@ func _build_game_hud() -> void:
 		sb.content_margin_top = 2
 		sb.content_margin_bottom = 2
 		auto_test_button.add_theme_stylebox_override(st, sb)
-	
+	auto_test_button.visible = _dev_tools_enabled()
+
 	results_button = UITheme.make_button(I18n.t("hud.results"), "gold", 20)
 	results_button.set_meta("i18n_key", "hud.results")
 	results_button.focus_mode = Control.FOCUS_NONE
@@ -1083,8 +1087,12 @@ func _on_roll_button_pressed() -> void:
 		return
 	await _execute_turn()
 
+# Служебные кнопки (автотест) есть в редакторе и Debug-сборках, в Release скрыты
+func _dev_tools_enabled() -> bool:
+	return OS.is_debug_build() or OS.has_feature("editor")
+
 func _on_auto_test_button_pressed() -> void:
-	if is_modal_open:
+	if not _dev_tools_enabled() or is_modal_open:
 		return
 	if is_auto_test:
 		_stop_auto_test()
@@ -2505,6 +2513,23 @@ func _cycle_view() -> void:
 func _on_map_input(event: InputEvent) -> void:
 	if _intro_active or camera == null:
 		return
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			_touches[event.index] = event.position
+			if _touches.size() == 2:
+				_pinch_start()
+		else:
+			_touches.erase(event.index)
+			if _touches.size() < 2:
+				_pinch_dist = 0.0
+		return
+	if event is InputEventScreenDrag:
+		_touches[event.index] = event.position
+		if _touches.size() == 2 and _pinch_dist > 10.0:
+			_pinch_update()
+		return
+	if _touches.size() >= 2 and (event is InputEventMouseButton or event is InputEventMouseMotion):
+		return # эмулированная мышь не мешает жесту двумя пальцами
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
 			_press_pos = event.position
@@ -2525,6 +2550,35 @@ func _on_map_input(event: InputEvent) -> void:
 		if view_mode != ZONE_FREE:
 			view_mode = ZONE_FREE
 			_update_view_buttons()
+
+func _pinch_points() -> Array:
+	var pts: Array = _touches.values()
+	return [pts[0].distance_to(pts[1]), (pts[0] + pts[1]) / 2.0]
+
+func _pinch_start() -> void:
+	var pp: Array = _pinch_points()
+	_pinch_dist = pp[0]
+	_pinch_mid = pp[1]
+	_dragging = false
+	_press_moved = true # отпускание пальцев после жеста — не тап по клетке
+
+func _pinch_update() -> void:
+	var pp: Array = _pinch_points()
+	var d: float = pp[0]
+	var mid: Vector2 = pp[1]
+	if _cam_tween != null and _cam_tween.is_valid():
+		_cam_tween.kill()
+	var z0: float = camera.zoom.x
+	var z: float = clampf(z0 * d / _pinch_dist, _fit_zoom(), _fit_zoom() * START_ZOOM)
+	var pos: Vector2 = camera.position - (mid - _pinch_mid) / z0
+	camera.zoom = Vector2(z, z)
+	camera.position = _clamped_center(pos, _zone_rect(ZONE_ALL), z)
+	_pinch_dist = d
+	_pinch_mid = mid
+	_press_moved = true
+	if view_mode != ZONE_FREE:
+		view_mode = ZONE_FREE
+		_update_view_buttons()
 
 # Во время выбора в модальном окне обзор прячет окно, пока игрок не вернётся к выбору
 func _peek_modal() -> void:

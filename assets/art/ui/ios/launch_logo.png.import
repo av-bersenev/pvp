@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://caq8m00l3xoi4"
-path="res://.godot/imported/PvP_Mountain_Cells_Upright.png-110d036c0cce0d058afa9f7c93049fe2.ctex"
+uid="uid://bqlko4y23p23m"
+path="res://.godot/imported/launch_logo.png-5cea4f161956a8b2e1ded860a740efff.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/PvP_Mountain_Cells_Upright.png"
-dest_files=["res://.godot/imported/PvP_Mountain_Cells_Upright.png-110d036c0cce0d058afa9f7c93049fe2.ctex"]
+source_file="res://assets/art/ui/ios/launch_logo.png"
+dest_files=["res://.godot/imported/launch_logo.png-5cea4f161956a8b2e1ded860a740efff.ctex"]
 
 [params]
 

@@ -111,6 +111,7 @@ func _run() -> void:
 	await _t_world_animator()
 	await _t_victory_screen()
 	await _t_post_game_controls()
+	await _t_ios_readiness()
 	await _t_ai_difficulty()
 	await _t_onboarding()
 	await _t_dungeon_only()
@@ -2731,6 +2732,96 @@ func _inside_scroll(node: Node) -> bool:
 	return false
 
 # ---------------------------------------------------------------- этапы 3.1 и 4.5: управление после конца партии
+
+func _t_ios_readiness() -> void:
+	print("== iOS-готовность: чистка карт, export_presets.cfg, pinch-to-zoom")
+	var gone: Array = ["assets/board.png", "assets/PvP_Dungeon_Map_4074x2576.png", "assets/PvP_Dungeon_Cells_4074x2576.png",
+		"assets/PvP_Mountain_Refined.png", "assets/PvP_Mountain_Cells_Upright.png", "tools/place_cells.py"]
+	var left: Array = gone.filter(func(f): return FileAccess.file_exists("res://" + f) or FileAccess.file_exists("res://" + f + ".import"))
+	_check(left.is_empty(), "старые карты и place_cells.py удалены %s" % str(left))
+	_check(FileAccess.file_exists("res://assets/PvP_Map.png") and FileAccess.file_exists("res://assets/PvP_Cells.png"), "актуальные карты на месте")
+
+	var cfg := ConfigFile.new()
+	_check(cfg.load("res://export_presets.cfg") == OK, "export_presets.cfg читается ConfigFile")
+	_check(cfg.get_value("preset.0", "platform", "") == "iOS", "пресет iOS")
+	_check(str(cfg.get_value("preset.0", "exclude_filter", "")).contains("assets/incoming/*")
+		and str(cfg.get_value("preset.0", "include_filter", "")).contains("assets/fonts/OFL.txt"), "фильтры экспорта: без incoming, с лицензией шрифта")
+	_check(cfg.get_value("preset.0.options", "application/bundle_identifier", "") == "com.pvpboard.portaltothepit"
+		and cfg.get_value("preset.0.options", "application/export_project_only", false) == true, "bundle id и экспорт только проекта")
+	var bad: Array = []
+	var seen: int = 0
+	for key in cfg.get_section_keys("preset.0.options"):
+		var v = cfg.get_value("preset.0.options", key)
+		if v is String and v.begins_with("res://assets/art/ui/ios/"):
+			seen += 1
+			var img: Image = Image.load_from_file(ProjectSettings.globalize_path(v))
+			if img == null:
+				bad.append(key + " (нет файла)")
+			elif key.begins_with("icons/") and img.detect_alpha() != Image.ALPHA_NONE and img.get_format() != Image.FORMAT_RGB8:
+				bad.append(key + " (альфа)")
+			elif key.begins_with("icons/") and img.get_format() != Image.FORMAT_RGB8:
+				bad.append(key + " (не RGB8)")
+	_check(seen >= 12 and bad.is_empty(), "картинки пресета есть, иконки без альфа-канала (%d шт.) %s" % [seen, str(bad)])
+
+	# pinch-to-zoom
+	_setup(10, 12)
+	await process_frame
+	board._camera_to(board.camera.position, board._fit_zoom() * 2.0, 0.0)
+	board.view_mode = board.ZONE_ALL
+	var z0: float = board.camera.zoom.x
+	var tap: Vector2 = board.board_viewport.get_canvas_transform() * (p0.route[10] + p0.offset)
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	press.position = tap
+	board._on_map_input(press)
+	var centre: Vector2 = Vector2(540, 900)
+	for i in 2:
+		var t := InputEventScreenTouch.new()
+		t.index = i
+		t.pressed = true
+		t.position = centre + Vector2(-60 if i == 0 else 60, 0)
+		board._on_map_input(t)
+	_check(board._touches.size() == 2 and board._pinch_dist > 100.0, "два касания включают жест")
+	var spread := func(half: float):
+		for i in 2:
+			var d := InputEventScreenDrag.new()
+			d.index = i
+			d.position = centre + Vector2(-half if i == 0 else half, 0)
+			board._on_map_input(d)
+	spread.call(120.0)
+	var z1: float = board.camera.zoom.x
+	_check(z1 > z0 and board.view_mode == board.ZONE_FREE, "раздвижение пальцев приближает карту")
+	spread.call(30.0)
+	_check(board.camera.zoom.x < z1, "сведение пальцев отдаляет")
+	spread.call(1.0)
+	spread.call(2000.0)
+	spread.call(1.0)
+	spread.call(2.0)
+	var lo: float = board._fit_zoom()
+	var hi: float = board._fit_zoom() * board.START_ZOOM
+	_check(board.camera.zoom.x >= lo - 0.0001 and board.camera.zoom.x <= hi + 0.0001, "зум остаётся в границах")
+	# эмулированная мышь во время жеста игнорируется
+	var pos_before: Vector2 = board.camera.position
+	var motion := InputEventMouseMotion.new()
+	motion.position = tap + Vector2(200, 0)
+	motion.relative = Vector2(200, 0)
+	motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+	board._on_map_input(motion)
+	_check(board.camera.position == pos_before, "эмулированная мышь не двигает камеру во время жеста")
+	for i in 2:
+		var t := InputEventScreenTouch.new()
+		t.index = i
+		t.pressed = false
+		board._on_map_input(t)
+	var rel := InputEventMouseButton.new()
+	rel.button_index = MOUSE_BUTTON_LEFT
+	rel.pressed = false
+	rel.position = tap
+	board._on_map_input(rel)
+	_check(board._touches.is_empty() and board._pinch_dist == 0.0 and board._cell_popover == null, "после жеста подсказка клетки не открывается")
+	board._camera_to(board._zone_rect(board.ZONE_ALL).get_center(), board._fit_zoom(), 0.0)
+	_check(board._dev_tools_enabled() and board.auto_test_button.visible, "в Debug-сборке кнопка автотеста видна")
 
 func _t_post_game_controls() -> void:
 	print("== Меню ≡ и «Итоги» после конца партии")

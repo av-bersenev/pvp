@@ -4,3 +4,4 @@
 autorun.log
 .DS_Store
 assets/incoming/
+build/

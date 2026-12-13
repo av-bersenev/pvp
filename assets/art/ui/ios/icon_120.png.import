@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://blpsrkplojhv0"
-path="res://.godot/imported/PvP_Dungeon_Cells_4074x2576.png-6cf357a49001f9bd1b06d31ea2df8e90.ctex"
+uid="uid://cqdocqltudi5e"
+path="res://.godot/imported/icon_120.png-17594da791122c65ef30b08fba50a4a7.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/PvP_Dungeon_Cells_4074x2576.png"
-dest_files=["res://.godot/imported/PvP_Dungeon_Cells_4074x2576.png-6cf357a49001f9bd1b06d31ea2df8e90.ctex"]
+source_file="res://assets/art/ui/ios/icon_120.png"
+dest_files=["res://.godot/imported/icon_120.png-17594da791122c65ef30b08fba50a4a7.ctex"]
 
 [params]
 
