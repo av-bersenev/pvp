@@ -15,7 +15,7 @@ const MONSTER_NODES: Dictionary = {"spider": "Spider", "ash_born": "AshBorn", "a
 # size — сторона спрайта в мире. float — амплитуда парения. emote — тап-пасхалка у миньонов (npc_*).
 # Позиции сняты с PvP_Map.png (центры слотов); подгоняются правкой этой таблицы.
 const WORLD_SLOTS: Dictionary = {
-	"volcano_plume": {"file": "obj_volcano_plume_idle.png", "kind": "anim", "frame": Vector2i(512, 384), "fps": 5.0, "loop": true, "pos": Vector2(539, 150), "size": 300.0},
+	"volcano_plume": {"file": "obj_volcano_plume_idle.png", "kind": "anim", "frame": Vector2i(256, 192), "fps": 8.0, "loop": true, "pos": Vector2(539, 150), "size": 300.0},
 	"mountain_troll": {"file": "npc_mountain_troll_idle.png", "kind": "anim", "frame": Vector2i(256, 256), "fps": 5.0, "loop": true, "pos": Vector2(655, 405), "size": 96.0, "emote": "!"},
 	"bat_small": {"file": "npc_bat_small_idle.png", "kind": "anim", "frame": Vector2i(192, 192), "fps": 8.0, "loop": true, "pos": Vector2(300, 150), "size": 64.0, "emote": "?"},
 	"gargoyle": {"file": "npc_gargoyle_idle.png", "kind": "anim", "frame": Vector2i(256, 256), "fps": 7.0, "loop": true, "pos": Vector2(800, 175), "size": 84.0, "emote": "!"},

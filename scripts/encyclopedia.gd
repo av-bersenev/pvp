@@ -77,7 +77,7 @@ func _select_tab(i: int) -> void:
 
 func _grid(cards: Array) -> GridContainer:
 	var g := GridContainer.new()
-	g.columns = 2
+	g.columns = 1
 	g.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	g.add_theme_constant_override("h_separation", 16)
 	g.add_theme_constant_override("v_separation", 16)

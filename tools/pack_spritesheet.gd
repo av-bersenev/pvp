@@ -2,8 +2,8 @@ extends SceneTree
 # Упаковщик спрайт-листов: собирает кадры в горизонтальную полоску PNG RGBA (N*W × H).
 # Запуск:
 #   godot --headless --path . --script res://tools/pack_spritesheet.gd -- --input=<png|папка> --output=<out.png> \
-#       [--grid=2x2] [--frames=N] [--range=from..to] [--indices=0,2,5] [--size=256x256] [--align=bottom|center] [--key-bg]
-#       [--lock --match=<готовая полоска> [--ref=0]]
+#       [--grid=2x2] [--frames=N] [--range=from..to] [--indices=0,2,5] [--size=256x256] [--align=bottom|center] [--key-bg] [--raw]
+#       [--lock --match=<готовая полоска> [--ref=0] [--offset-y=N] [--scale-mul=K]]
 #   --input   PNG с сеткой кадров либо папка с пронумерованными PNG (кадры по возрастанию имени)
 #   --grid    колонки×строки сетки (по умолчанию 2x2; для папки не нужен)
 #   --frames  взять первые N кадров
@@ -12,11 +12,15 @@ extends SceneTree
 #   --lock    кадры сетки уже совмещены между собой: не обрезать и не центрировать каждый по отдельности,
 #             а применить ко всем одно преобразование. Кадр --ref подгоняется под первый кадр полоски --match:
 #             та же высота фигуры, та же линия и середина ступней. Масштаб и позиция совпадают у всех нарезок.
+#   --offset-y  (с --lock) сдвинуть все кадры вниз на N px: прыжок не упирается в верх кадра, ступни потом выравнивает игра (feet_*)
+#   --scale-mul (с --lock) фигура в K раз меньше, чем в --match: высокий замах не вылезает за кадр
 #   --size    размер одного кадра на выходе (по умолчанию 256x256)
 #   --align   bottom — ступни на 90% высоты кадра по центру X, поля 6% (по умолчанию); center — по центру (вихри, полёт)
 #   --uniform-scale  единый масштаб для всех кадров листа (по макс. ширине/высоте содержимого); включён по умолчанию
 #             для align=bottom, отключается --no-uniform-scale (присевший кадр не раздувается до размера остальных)
 #   --key-bg  вырезать однотонный фон по цвету угловых пикселей (flood-fill)
+#   --raw     кадры сетки берутся целиком, без обрезки и выравнивания (уже совмещены художником), и только
+#             масштабируются до --size (чудища 384×384, кратер вулкана 512×384 → 256×192)
 # Код выхода 0 — файл записан.
 
 const MARGIN: float = 0.06
@@ -68,6 +72,8 @@ func _run() -> void:
 			return
 		model.convert(Image.FORMAT_RGBA8)
 		lock = _lock_transform(frames[ref], model.get_region(Rect2i(Vector2i.ZERO, frame_size)))
+		lock["to"] += Vector2(0.0, float(args.get("offset-y", "0")))
+		lock["k"] *= float(args.get("scale-mul", "1"))
 	var all_frames: Array[Image] = frames
 	if args.has("range"):
 		var ends: PackedStringArray = str(args["range"]).split("..")
@@ -91,7 +97,7 @@ func _run() -> void:
 	var strip: Image = Image.create(frame_size.x * frames.size(), frame_size.y, false, Image.FORMAT_RGBA8)
 	strip.fill(Color(0, 0, 0, 0))
 	for i in frames.size():
-		var placed: Image = _place(frames[i], frame_size, align, shared_k) if lock.is_empty() else _place_locked(frames[i], frame_size, lock)
+		var placed: Image = _place_raw(frames[i], frame_size) if args.has("raw") else (_place(frames[i], frame_size, align, shared_k) if lock.is_empty() else _place_locked(frames[i], frame_size, lock))
 		strip.blit_rect(placed, Rect2i(Vector2i.ZERO, frame_size), Vector2i(i * frame_size.x, 0))
 	var out_path: String = str(args["output"])
 	var err: int = strip.save_png(out_path)
@@ -180,6 +186,19 @@ func _place(img: Image, size: Vector2i, align: String, shared_k: float = 0.0) ->
 	var x: int = (size.x - nw) / 2
 	var y: int = roundi(size.y * FEET) - nh if align == "bottom" else (size.y - nh) / 2
 	out.blend_rect(content, Rect2i(Vector2i.ZERO, Vector2i(nw, nh)), Vector2i(x, y))
+	return out
+
+# --raw: весь кадр сетки целиком, масштаб до размера кадра (цвет умножается на альфу, как в --lock)
+func _place_raw(img: Image, size: Vector2i) -> Image:
+	var out: Image = img.duplicate()
+	if out.get_size() == size:
+		return out
+	out.premultiply_alpha()
+	out.resize(size.x, size.y, Image.INTERPOLATE_LANCZOS)
+	for y in out.get_height():
+		for x in out.get_width():
+			var c: Color = out.get_pixel(x, y)
+			out.set_pixel(x, y, Color(minf(c.r / c.a, 1.0), minf(c.g / c.a, 1.0), minf(c.b / c.a, 1.0), c.a) if c.a > 0.004 else Color(0, 0, 0, 0))
 	return out
 
 # --- режим --lock ---

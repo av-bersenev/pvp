@@ -192,14 +192,14 @@ func set_turn_timer(seconds_left: float, total: float, visible: bool) -> void:
 func _build_turn_timer() -> void:
 	var banner: Control = _turn_label.get_parent()
 	_timer_label = Label.new()
-	_timer_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_timer_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_timer_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_timer_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_timer_label.visible = false
 	banner.add_child(_timer_label)
 	_timer_label.set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
-	_timer_label.offset_left = -224
-	_timer_label.offset_right = -140
+	_timer_label.offset_left = -234
+	_timer_label.offset_right = -150
 	_timer_bar = ColorRect.new()
 	_timer_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_timer_bar.visible = false
@@ -248,3 +248,8 @@ func _apply_safe_area() -> void:
 # Для общей группы "safe_area"
 func refresh() -> void:
 	_apply_safe_area()
+
+## Кнопки «+» / «−» нужны только на карте; на диораме они спрятаны
+func set_zoom_visible(on: bool) -> void:
+	%ZoomInButton.visible = on
+	%ZoomOutButton.visible = on

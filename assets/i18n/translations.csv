@@ -49,16 +49,12 @@ hud.turn_n,Ход %d,Turn %d
 rules.1.title,1. Цель и поле,1. Goal and board
 rules.1.subtitle,Дойти до клетки 90,Reach cell 90
 rules.1.desc,"Побеждает тот, кто первым достигнет клетки 90 (кубок). Точное число на кубике не нужно: достаточно дойти или перешагнуть.
-
 У каждого игрока своя личная ветка — клетки 0–31 (левая и правая, эффекты у них разные, герои на них не пересекаются). Дальше ветки сходятся в общий трек: клетки 32–90. Дистанции способностей считаются только на общем треке.","The first to reach cell 90 (the cup) wins. No exact roll is needed: reaching or passing it is enough.
-
 Each player has a personal branch — cells 0–31 (left and right, with different effects; heroes never meet there). Then the branches join into the shared track: cells 32–90. Ability distances count only on the shared track."
 rules.2.title,2. Портал 33 → 34,2. Portal 33 → 34
 rules.2.subtitle,Из Горы в Подземелье,From the Mountain into the Pit
 rules.2.desc,"Портал срабатывает, когда герой проходит мимо клетки 33 или останавливается на ней при движении вперёд.
-
 Герой доходит до 33, переносится на 34 и сразу выбирает 1 артефакт, затем дошагивает оставшиеся шаги. Шаг на клетку 33 считается, а сам перенос бесплатный.","The portal triggers when a hero passes cell 33 or stops on it while moving forward.
-
 The hero reaches 33, is carried to 34, immediately picks 1 artifact, then walks the remaining steps. The step onto cell 33 counts, the transfer itself is free."
 rules.3.title,3. Порядок хода,3. Turn order
 rules.3.subtitle,Что происходит по очереди,"What happens, step by step"
@@ -76,16 +72,12 @@ rules.3.desc,"1. Пропуск хода: если он есть, счётчик
 rules.4.title,4. Особые клетки и чудища,4. Special cells and monsters
 rules.4.subtitle,"Эффект только там, где остановился",Effects apply only where you stop
 rules.4.desc,"Эффект срабатывает на клетке остановки, а не при пролёте. Бывают: телепорты, пропуск хода, отбрасывание противника на 4 клетки назад, поединок на кубиках и награда-артефакт.
-
 В логове чудища (клетки 44–47, 66–69, 81–86) нападение происходит при каждой остановке: герой пропускает 2 или 3 хода. Тап по любой клетке на поле покажет её эффект.","An effect triggers on the cell where you stop, not when passing over it. There are teleports, skipped turns, pushing the opponent back 4 cells, dice duels and artifact rewards.
-
 In a monster lair (cells 44–47, 66–69, 81–86) the monster attacks on every stop: the hero skips 2 or 3 turns. Tap any cell on the board to see its effect."
 rules.5.title,5. Реакции и Щит героя,5. Reactions and Hero's Shield
 rules.5.subtitle,Ответ в чужой ход,Answering on the opponent's turn
 rules.5.desc,"Окно ответа появляется, только если у вас есть подходящая карта. Четыре повода: соперник собирается бросить кубик; соперник разыгрывает артефакт; соперник применяет способность героя; ваш герой остановился в логове чудища.
-
 Щит героя можно включить заранее в свой ход: он сам отразит ближайшую атаку без окна ответа. Отражённое действие отменяется, а потраченная карта или заряд не возвращаются.","A reaction window appears only if you hold a suitable card. Four triggers: the opponent is about to roll; the opponent plays an artifact; the opponent uses a hero ability; your hero stops in a monster lair.
-
 Hero's Shield can be raised in advance on your turn: it will block the next attack by itself, with no window. A blocked action is cancelled, and the spent card or charge is not returned."
 ui.back,Назад,Back
 ui.next,Далее,Next
@@ -291,18 +283,14 @@ chip.shield,Щит,Shield
 chip.double,×2 бросок,×2 roll
 chip.two_dice,2 кубика,2 dice
 intro.card,"%s
-
 %s
 «%s»
 %s
-
 Стартовый артефакт:
 %s","%s
-
 %s
 “%s”
 %s
-
 Starting artifact:
 %s"
 ai.skips,ИИ пропускает ход,AI skips a turn
@@ -465,3 +453,6 @@ monster.ash_born.name,Рождённый в пепле,Ash-Born
 monster.abyss_king.name,Король Бездны,King of the Abyss
 pause.summary,Итоги матча,Match Summary
 hud.results,Итоги,Results
+cell.start_short,СТАРТ,START
+hud.map_view,Карта,Map
+hud.diorama_view,Диорама,Diorama

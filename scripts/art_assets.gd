@@ -15,7 +15,8 @@ const FRAME_SIZE: int = 256
 const SHEET_ANIMS: Dictionary = { # анимация -> [FPS, цикл]
 	"idle": [5.5, true], "run": [11.0, true], "action": [9.5, false], "hit": [8.0, false],
 	"blink_out": [22.0, false], "blink_in": [20.0, false],
-	"cast": [16.0, false], "run_start": [16.0, false], "run_end": [18.0, false]}
+	"cast": [16.0, false], "run_start": [16.0, false], "run_end": [18.0, false],
+	"leap": [12.0, false]} # leap — прыжок Лжеричарда VII с ударом меча в землю
 const LONG_IDLE_FRAMES: int = 10 # длинный покой (Фатих с перелистыванием страниц) играется бодрее
 const LONG_IDLE_FPS: float = 8.0
 const FLIGHT_ANIMS: Array = ["run_start", "run", "run_end"]
@@ -28,6 +29,8 @@ static var _frames_cache: Dictionary = {} # hero_id -> SpriteFrames или null
 static var monsters_dir: String = "res://assets/art/monsters/"
 const MONSTER_FRAME: int = 384
 const MONSTER_ANIMS: Dictionary = {"idle": [5.5, true], "attack": [10.0, false]}
+const MONSTER_FPS: Dictionary = { # своя скорость листов у каждого чудища (иначе MONSTER_ANIMS)
+	"spider": {"idle": 7.5, "attack": 8.0}, "ash_born": {"idle": 7.5, "attack": 12.0}, "abyss_king": {"idle": 5.5, "attack": 8.0}}
 static var _monster_frames_cache: Dictionary = {}
 # Объекты и миньоны карты (Волна А3): assets/art/world/<файл>.png; тесты подменяют папку
 static var world_dir: String = "res://assets/art/world/"
@@ -59,14 +62,16 @@ static func _load(path: String) -> Texture2D:
 
 # Строка кадра, на которой стоит фигура: самый нижний непрозрачный пиксель всей полосы
 # (по всем кадрам сразу, чтобы прыжки внутри анимации сохранялись). -1 — не удалось прочитать.
-static func _feet_row(tex: Texture2D) -> int:
+# first_frame_only — только по первому кадру (прыжок leap: ледяные брызги удара ниже ступней не в счёт).
+static func _feet_row(tex: Texture2D, first_frame_only: bool = false) -> int:
 	var img: Image = tex.get_image()
 	if img == null:
 		return -1
 	if img.is_compressed():
 		img.decompress()
+	var w: int = mini(img.get_width(), FRAME_SIZE) if first_frame_only else img.get_width()
 	for y in range(mini(img.get_height(), FRAME_SIZE) - 1, -1, -1):
-		for x in img.get_width():
+		for x in w:
 			if img.get_pixel(x, y).a > 0.5:
 				return y + 1
 	return -1
@@ -98,7 +103,7 @@ static func hero_frames(hero_id: String) -> SpriteFrames:
 				sf.set_animation_speed(anim, LONG_ACTION_FPS)
 			if anim == "idle" and sf.get_frame_count(anim) >= LONG_IDLE_FRAMES:
 				sf.set_animation_speed(anim, LONG_IDLE_FPS)
-			sf.set_meta("feet_" + anim, _feet_row(tex))
+			sf.set_meta("feet_" + anim, _feet_row(tex, anim == "leap"))
 			ok = ok or anim == "idle"
 		# Полётный герой: взлёт, полёт и посадка не притягиваются к земле по парящим ботинкам, берём линию покоя
 		if sf.has_animation("run_start") and sf.has_animation("run_end") and sf.has_animation("run") and sf.has_meta("feet_idle"):
@@ -136,7 +141,7 @@ static func monster_frames(monster_id: String) -> SpriteFrames:
 			if tex == null or tex.get_width() < MONSTER_FRAME:
 				continue
 			sf.add_animation(anim)
-			sf.set_animation_speed(anim, MONSTER_ANIMS[anim][0])
+			sf.set_animation_speed(anim, MONSTER_FPS.get(monster_id, {}).get(anim, MONSTER_ANIMS[anim][0]))
 			sf.set_animation_loop(anim, MONSTER_ANIMS[anim][1])
 			for i in tex.get_width() / MONSTER_FRAME:
 				var at := AtlasTexture.new()
@@ -164,3 +169,28 @@ static func world_texture(file_name: String) -> Texture2D:
 
 static func clear_world_cache() -> void:
 	_world_cache.clear()
+
+# Призванный скелет Скайрона (assets/art/world/npc_skeleton_shadow_{spawn,idle,despawn}.png, кадр 256×256).
+# Нет листа idle — null (ловушка рисуется значком).
+const SKELETON_ANIMS: Dictionary = {"spawn": [14.0, false], "idle": [6.0, true], "despawn": [14.0, false]}
+static func skeleton_frames() -> SpriteFrames:
+	var key: String = world_dir + "#skeleton"
+	if _world_cache.has(key):
+		return _world_cache[key]
+	var sf := SpriteFrames.new()
+	sf.remove_animation("default")
+	for anim in SKELETON_ANIMS:
+		var tex: Texture2D = world_texture("npc_skeleton_shadow_%s.png" % anim)
+		if tex == null or tex.get_width() < FRAME_SIZE:
+			continue
+		sf.add_animation(anim)
+		sf.set_animation_speed(anim, SKELETON_ANIMS[anim][0])
+		sf.set_animation_loop(anim, SKELETON_ANIMS[anim][1])
+		for i in tex.get_width() / FRAME_SIZE:
+			var at := AtlasTexture.new()
+			at.atlas = tex
+			at.region = Rect2(i * FRAME_SIZE, 0, FRAME_SIZE, mini(FRAME_SIZE, tex.get_height()))
+			sf.add_frame(anim, at)
+	var out: SpriteFrames = sf if sf.has_animation("idle") else null
+	_world_cache[key] = out
+	return out

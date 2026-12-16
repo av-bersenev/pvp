@@ -32,7 +32,7 @@ static var _emoji: SystemFont
 static var _theme: Theme
 static var _art_materials: Dictionary = {} # радиус скругления -> ShaderMaterial
 
-const CARD_ICON_SIZE := 112.0
+const CARD_ICON_SIZE := 152.0
 
 # Встроенный шрифт PT Serif (SIL OFL 1.1, assets/fonts/OFL.txt)
 const FONT_REGULAR_PATH := "res://assets/fonts/PTSerif-Regular.ttf"
@@ -200,7 +200,7 @@ static func card_style(disabled: bool = false) -> StyleBoxFlat:
 	return box(c, GOLD_DARK, 2, 12, Vector4(18, 14, 18, 14))
 
 # Кнопка: kind = "gold" (главная), "stone" (обычная), "view" (переключатель обзора)
-static func style_button(b: Button, kind: String = "stone", font_size: int = 28) -> void:
+static func style_button(b: Button, kind: String = "stone", font_size: int = 34) -> void:
 	var normal: StyleBoxFlat
 	var hover: StyleBoxFlat
 	var pressed: StyleBoxFlat
@@ -256,7 +256,7 @@ static func make_label(text: String, size: int, color: Color, wrap: bool = true)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return l
 
-static func make_chip(text: String, color: Color, size: int = 20, font_color: Color = Color.WHITE) -> PanelContainer:
+static func make_chip(text: String, color: Color, size: int = 24, font_color: Color = Color.WHITE) -> PanelContainer:
 	var p := PanelContainer.new()
 	p.add_theme_stylebox_override("panel", chip_style(color))
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -279,7 +279,7 @@ static func artifact_tags(use: Array, dungeon_only: bool = false) -> Array:
 # interactive = false — информационная карточка без кнопки (энциклопедия, памятка)
 static func make_card(card: Dictionary, disabled: bool, interactive: bool = true) -> PanelContainer:
 	var root := PanelContainer.new()
-	root.custom_minimum_size = Vector2(0, 200)
+	root.custom_minimum_size = Vector2(0, 220)
 	root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	root.add_theme_stylebox_override("panel", card_style(disabled))
 	var v := VBoxContainer.new()
@@ -300,10 +300,10 @@ static func make_card(card: Dictionary, disabled: bool, interactive: bool = true
 		head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		row.add_child(head)
-	head.add_child(make_label(card.get("title", ""), 30, INK))
+	head.add_child(make_label(card.get("title", ""), 38, INK))
 	var sub: String = card.get("subtitle", "")
 	if not sub.is_empty():
-		head.add_child(make_label(sub, 22, GOLD_DARK))
+		head.add_child(make_label(sub, 28, GOLD_DARK))
 	var tags: Array = card.get("tags", [])
 	if not tags.is_empty():
 		var flow := HFlowContainer.new()
@@ -316,13 +316,13 @@ static func make_card(card: Dictionary, disabled: bool, interactive: bool = true
 		head.add_child(flow)
 	var desc: String = card.get("desc", "")
 	if not desc.is_empty():
-		v.add_child(make_label(desc, 23, INK))
+		v.add_child(make_label(desc, 30, INK))
 	var hint: String = card.get("hint", "")
 	if not hint.is_empty():
-		v.add_child(make_label(hint, 21, Color("#2F6B3A")))
+		v.add_child(make_label(hint, 26, Color("#2F6B3A")))
 	var note: String = card.get("note", "")
 	if not note.is_empty():
-		v.add_child(make_label(note, 21, Color("#8A2F2F")))
+		v.add_child(make_label(note, 26, Color("#8A2F2F")))
 	if not interactive:
 		return root
 	var btn := Button.new()

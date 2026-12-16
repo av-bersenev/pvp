@@ -17,16 +17,21 @@ const PIP_POS: Dictionary = {
 
 var fast_mode: bool = false
 var _live: int = 0 # число показанных, ещё не убранных панелей
+const SPIN_TIME := 0.65
+const HOLD_TURN := 1.35
+const HOLD_DUEL := 1.6
+var _skip: bool = false # тап, Space или Enter во время удержания результата закрывает панель сразу
 
 class Die extends Control:
+	const SIDE := 164.0
 	var value: int = 1
 	var accent: Color = Color.WHITE
 	var glow: float = 0.0 # золотое свечение победителя
 	var dim: float = 0.0 # затухание проигравшего
 	func _init() -> void:
-		custom_minimum_size = Vector2(120, 120)
-		size = Vector2(120, 120)
-		pivot_offset = Vector2(60, 60)
+		custom_minimum_size = Vector2(SIDE, SIDE)
+		size = Vector2(SIDE, SIDE)
+		pivot_offset = Vector2(SIDE, SIDE) / 2.0
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 	func set_value(v: int) -> void:
 		value = clampi(v, 1, 6)
@@ -41,20 +46,36 @@ class Die extends Control:
 	func _draw() -> void:
 		var body := StyleBoxFlat.new()
 		body.bg_color = Color("#0B253F").lerp(Color("#1A3E66"), 0.4)
-		body.set_corner_radius_all(22)
-		body.set_border_width_all(5)
+		body.set_corner_radius_all(30)
+		body.set_border_width_all(7)
 		body.border_color = GOLD if glow > 0.0 else accent
 		body.shadow_color = Color(GOLD, 0.8 * glow) if glow > 0.0 else Color(0, 0, 0, 0.5)
-		body.shadow_size = int(18 * glow) + 8
-		draw_style_box(body, Rect2(Vector2.ZERO, Vector2(120, 120)))
+		body.shadow_size = int(24 * glow) + 10
+		draw_style_box(body, Rect2(Vector2.ZERO, Vector2(SIDE, SIDE)))
 		var pip_color := Color("#F9D87E") if glow > 0.0 else Color("#E8F0FF")
 		for u in PIP_POS[value]:
-			draw_circle(Vector2(60, 60) + u * 30.0, 10.0, pip_color)
+			draw_circle(Vector2(SIDE, SIDE) / 2.0 + u * 41.0, 13.5, pip_color)
 	const GOLD := Color("#F9D87E")
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_preset(Control.PRESET_FULL_RECT)
+
+func _input(event: InputEvent) -> void:
+	if (event is InputEventMouseButton and event.pressed) or (event is InputEventScreenTouch and event.pressed) \
+			or (event is InputEventKey and event.pressed and event.keycode in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER]):
+		_skip = true
+
+# Удержание результата; тап или клавиша досрочно прерывают его (с защитой 0.2 с от случайного двойного тапа)
+func _hold(seconds: float) -> void:
+	_skip = false
+	var t: float = 0.0
+	while t < seconds and is_inside_tree():
+		await get_tree().process_frame
+		t += get_process_delta_time()
+		if _skip and t >= 0.2:
+			break
+		_skip = _skip and t >= 0.2
 
 func is_idle() -> bool:
 	return _live == 0
@@ -76,7 +97,7 @@ func show_turn_roll(player_name: String, accent_color: Color, rolls: Array, raw:
 	var tw_in := create_tween()
 	panel.modulate.a = 0.0
 	tw_in.tween_property(panel, "modulate:a", 1.0, 0.12)
-	await _spin(dice, rolls, 0.45)
+	await _spin(dice, rolls, SPIN_TIME)
 	if rolls.size() == 2:
 		var best: int = 0 if rolls[0] >= rolls[1] else 1
 		dice[best].set_glow(1.0)
@@ -89,7 +110,7 @@ func show_turn_roll(player_name: String, accent_color: Color, rolls: Array, raw:
 		parts.append("(%+d)" % modifier)
 	badge.text = "%s  = %d" % ["  ".join(parts), final_val] if not parts.is_empty() else ("= %d" % final_val if final_val != raw else "")
 	badge.add_theme_color_override("font_color", GOLD if doubled else (Color("#7BD389") if modifier > 0 else (Color("#F28B82") if modifier < 0 else GOLD)))
-	await get_tree().create_timer(0.5).timeout
+	await _hold(HOLD_TURN)
 	await _fade_out(panel)
 
 # Поединок: два кубика друг напротив друга
@@ -107,14 +128,14 @@ func show_duel_roll(name_a: String, color_a: Color, roll_a: int, name_b: String,
 	db.accent = color_b
 	var vs := Label.new()
 	vs.text = "VS"
-	vs.add_theme_font_size_override("font_size", 32)
+	vs.add_theme_font_size_override("font_size", 42)
 	vs.add_theme_color_override("font_color", GOLD)
 	row.add_child(da)
 	row.add_child(vs)
 	row.add_child(db)
 	panel.modulate.a = 0.0
 	create_tween().tween_property(panel, "modulate:a", 1.0, 0.12)
-	await _spin([da, db], [roll_a, roll_b], 0.45)
+	await _spin([da, db], [roll_a, roll_b], SPIN_TIME)
 	var badge: Label = panel.get_meta("badge")
 	if is_tie:
 		badge.text = I18n.t("dice.tie")
@@ -125,7 +146,7 @@ func show_duel_roll(name_a: String, color_a: Color, roll_a: int, name_b: String,
 		(db if a_wins else da).set_dim(1.0)
 		badge.text = I18n.t("dice.wins") % (name_a if a_wins else name_b)
 		badge.add_theme_color_override("font_color", GOLD)
-	await get_tree().create_timer(0.55).timeout
+	await _hold(HOLD_DUEL)
 	await _fade_out(panel)
 
 func _make_panel(title: String, accent: Color) -> Control:
@@ -142,7 +163,7 @@ func _make_panel(title: String, accent: Color) -> Control:
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_theme_constant_override("separation", 8)
 	panel.add_child(box)
-	var name_label := UITheme.make_label(title, 26, accent.lerp(Color.WHITE, 0.4), false)
+	var name_label := UITheme.make_label(title, 34, accent.lerp(Color.WHITE, 0.4), false)
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(name_label)
 	var row := HBoxContainer.new()
@@ -150,9 +171,9 @@ func _make_panel(title: String, accent: Color) -> Control:
 	row.add_theme_constant_override("separation", 20)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(row)
-	var badge := UITheme.make_label("", 34, GOLD, false)
+	var badge := UITheme.make_label("", 46, GOLD, false)
 	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	badge.custom_minimum_size.y = 44
+	badge.custom_minimum_size.y = 60
 	box.add_child(badge)
 	panel.set_meta("row", row)
 	panel.set_meta("badge", badge)

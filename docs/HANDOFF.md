@@ -4,6 +4,106 @@
 
 ---
 
+## 2026-12-16 — Волны А1–А3: герои 6/6, чудища 3/3, скелет Скайрона, кратер вулкана, слой символов
+
+- **ID задачи:** `2026-12-16-01`
+- **Статус git:** не закоммичено (вместе с задачами `2026-12-13-01`…`2026-12-14-01`); новые неотслеживаемые: `assets/PvP_Symbols.png`, листы `assets/art/characters/hero_{chuck,skairon,richard}_*`, `assets/art/monsters/monster_*_{idle,attack}.png`, `assets/art/world/`
+- **Notion:** не трогали
+- **Изменённые файлы:**
+  - `assets/art/characters/` — Чак `idle 4 / run 6 / action 12 / hit 4`, Скайрон `idle 16 / action 16 / hit 4 / run_start·run·run_end 8+8+8`, Ричард `idle 16 / action 12 / hit 4 / leap 7`
+  - `assets/art/monsters/` — `spider 10+4`, `ashborn 10+10`, `abyss_king 4+4` (кадр 384, как нарисовано)
+  - `assets/art/world/` — `npc_skeleton_shadow_{spawn 8, idle 5, despawn 8}.png`, `obj_volcano_plume_idle.png` (16 × `256×192`, 891 КБ вместо 13 МБ)
+  - `assets/PvP_Symbols.png` — копия `PvP_Symbols_2048x2979_v2.png` без пересжатия
+  - `tools/pack_spritesheet.gd` — `--raw`, `--offset-y`, `--scale-mul`
+  - `scripts/art_assets.gd` — `leap` в `SHEET_ANIMS`, `MONSTER_FPS`, `skeleton_frames()`, ступни `leap` по первому кадру
+  - `scripts/hero_actor.gd` — `has_leap_move()`, `play_leap(land_time)`, `is_leaping()`, `set_leap_lift()`, состояние `LEAP`
+  - `scripts/game_board.gd` — `_animate_leap` + `_route_point` (ходьба и телепорты Ричарда), живые скелеты в `_spawn_trap` / `_remove_trap`, `SymbolsOverlay`
+  - `scripts/diorama_stage.gd` — чудища `AnimatedSprite2D` (`idle`, `attack` на `lunge`), посадка по нижней строке кадра, скелеты `_sync_skeletons`
+  - `scripts/world_animator.gd` — слот `volcano_plume`: кадр `256×192`, 8 FPS
+  - `tests/scenarios.gd` — `_t_wave_all` (28 проверок), поправлены 3 старые проверки под реальные листы чудищ
+  - `docs/UI.md`, `docs/ART_AND_AUDIO.md`, `CLAUDE.md`, `scripts/build_info.gd`
+- **Проверки:**
+  - `--import` — без ошибок
+  - `tests/scenarios.gd` — `675 / 675`, провалено `0`
+  - `tests/autorun.gd --games=25` — `25 / 25`, `SCRIPT ERROR: 0`
+  - `tests/autorun.gd --games=10 --ai` — `10 / 10`, `SCRIPT ERROR: 0`
+  - Все листы в `characters/`, `monsters/`, `world/` не шире `4096 px` (проверяется в `_t_wave_all`)
+- **Решения там, где спецификация молчала:**
+  - Прыжок Ричарда идёт по самому маршруту (якорь по дробному индексу), дуга — подъём тела актёра: иначе диорама, считающая позицию по ближайшему отрезку маршрута, дёргалась бы. Приземление через `0.55 + 0.03·клеток` (до `0.70 с`), взлёт после приседа (30%).
+  - `action` Ричарда (`800×800`, меч высоко над головой) упакован фигурой `0.8` от `idle` и опущен на 16 px: при размере `idle` клинок вылезал за кадр на 74 px. `leap` опущен на 14 px — ступни выравнивает `feet_leap` (по первому кадру, брызги льда не в счёт).
+  - Остальные листы Чака, Скайрона и Ричарда упакованы через `--lock` к их `idle`: размер фигуры не прыгает между анимациями.
+  - Кадры: Скайрон `run_start 0,2,4,6,9,11,13,15`, `run 16..30 через 2`, `run_end 32,34,36,38,40,43,45,47`; паук idle каждый 6-й из 60; пепельный idle `0,7,14,22,29,36,43,50,58,65`, атака `0,3,5,6,7,9,11,12,13,15`; скелет spawn `0..14 через 2`, idle `15..19`, despawn `20,22,23,25,26,28,29,31`; вулкан каждый 3-й из 48.
+  - Позиция и размер слота вулкана (`539,150`, `300`) оставлены: на превью лавовое озеро ложится точно в кратер карты.
+  - Скелет: на карте `0.32` (ступни чуть правее и позади центра клетки), на диораме `1.0` слева позади овала; Джокер остаётся значком.
+- **Для ручной проверки / замечания:**
+  - Превью: `assets/incoming/preview_wave_all_{map,volcano,dungeon,dio_spider,dio_ash,dio_abyss,dio_leap,dio_crows}.png`; старые `preview_diorama_*` удалены.
+  - В `idle`-кадрах скелета у художника полупрозрачный дым вокруг фигуры — на жёлтой полке он виден буроватой дымкой.
+  - Кадры атаки паука сильно различаются масштабом (рывок на зрителя) — так нарисовано.
+  - `dice_gold` / `dice_ink` не трогали (следующее ТЗ `2026-12-16-02`).
+
+---
+
+## 2026-12-14 — Диорама только на время хода и 4 визуальных фикса
+
+- **ID задачи:** `2026-12-14-01`
+- **Статус git:** не закоммичено, вместе с предыдущими задачами (неотслеживаемые: `assets/art/characters/`, `assets/art/diorama/`, `assets/art/ui/ios/`, `export_presets.cfg`, `scripts/diorama_stage.gd`, `tools/build_ios_assets.gd`)
+- **Notion:** не трогали
+- **Изменённые файлы:**
+  - `scripts/game_board.gd` — кнопка «Карта/Диорама» и `_diorama_pref` убраны; `_begin_diorama_action(focus_idx)` / `_end_diorama_action()` со счётчиком `_diorama_depth` и вуалью 0.18 с; `_execute_turn`, `_move_player_to` и атака чудища в `_end_turn` стали обёртками; карта в покое (`_prepare_turn_ui`, `start_new_game`); зум и сдвиг заблокированы на время хода; цвет имени в карточке игрока светлее (`lerp(WHITE, 0.35)`)
+  - `scripts/diorama_stage.gd` — полка после всех плиток фона, `focus_player`, чудища на `0.15` высоты с контактной тенью, `HERO_LIFT = 20`
+  - `scripts/hero_actor.gd` — `show_ground_ring` (на диораме кольца нет)
+  - `scripts/ui/GameHUD.gd` — таймер по центру `-234..-150`, отступ от «Ход N»
+  - `tests/scenarios.gd` — `_t_diorama` под автоматический режим (ход, артефакт на соперника, пропуск хода, порядок узлов); тест атаки чудища ранее переведён на `force_cinematic`
+  - `docs/UI.md`, `CLAUDE.md`, `scripts/build_info.gd`
+- **Проверки:**
+  - `--import` — без ошибок
+  - `tests/scenarios.gd` — `647 / 647`, провалено `0`
+  - `tests/autorun.gd --games=25` — `25 / 25`, `SCRIPT ERROR: 0`
+  - `tests/autorun.gd --games=10 --ai` — `10 / 10`, `SCRIPT ERROR: 0`
+- **Решения там, где спецификация молчала:**
+  - Ключи `hud.map_view` / `hud.diorama_view` оставлены в CSV неиспользуемыми.
+  - Диорама включается в `_execute_turn` сразу при броске (не на пропуске хода), в `_move_player_to` (фокус на двигаемом игроке) и при атаке чудища в конце хода; `_ask_board_choice` по-прежнему временно открывает карту.
+  - Таймер в шапке центрирован в своей зоне вместо левого выравнивания.
+- **Для ручной проверки / замечания:**
+  - Превью `assets/incoming/preview_diorama_{mountain,shared,lair,ash,abyss}.png` сняты с принудительно включённой диорамой (в покое игра показывает карту).
+  - Тест движения соперника проверяет артефакт на общем треке; ветка Горы соперника отдельным тестом не покрыта (скрыта правилом «на Горе виден активный герой»).
+  - Переход карта ↔ диорама сейчас вуалью 0.18 с без плавного пролёта камеры.
+
+---
+
+## 2026-12-14 — Крупный UI, читаемый темп, 2.5D диорама (вертикальный срез)
+
+- **ID задачи:** `2026-12-13-02`
+- **Статус git:** не закоммичено, вместе с `2026-12-11-02…04`, `2026-12-12-01`, `2026-12-13-01` (неотслеживаемые: `assets/art/characters/`, `assets/art/diorama/`, `assets/art/ui/ios/`, `export_presets.cfg`, `scripts/diorama_stage.gd`, `tools/build_ios_assets.gd`)
+- **Notion:** не трогали
+- **Изменённые файлы:**
+  - `scripts/diorama_stage.gd` (новый) — `DioramaStage`: параллакс-фон, полка, клетки 0..90, герои, чудища, `RouteStrip`
+  - `scripts/game_board.gd` — монтирование диорамы, кнопка «Карта»/«Диорама», автопереключение на карту при выборе клетки, `_wait_readable`, плашка события 32 px, `_dev_tools_enabled`
+  - `scripts/ui_theme.gd`, `scripts/encyclopedia.gd` — крупные шрифты и карточки, колонка 1
+  - `scripts/dice_overlay.gd` — кубик 164 px, длиннее вращение и удержание, пропуск тапом
+  - `scripts/ui/GameHUD.gd` — `set_zoom_visible`
+  - `assets/i18n/translations.csv` — `hud.map_view`, `hud.diorama_view`, `cell.start_short`
+  - `tests/scenarios.gd` — `_t_ui_v2`, `_t_diorama`; в тесте атаки чудища включён `force_cinematic`
+  - `docs/UI.md`, `CLAUDE.md`, `scripts/build_info.gd`
+- **Проверки:**
+  - `--import` — без ошибок
+  - `tests/scenarios.gd` — `638 / 638`, провалено `0`
+  - `tests/autorun.gd --games=25` — `25 / 25`, `SCRIPT ERROR: 0`
+  - `tests/autorun.gd --games=10 --ai` — `10 / 10`, `SCRIPT ERROR: 0`
+- **Решения там, где спецификация молчала:**
+  - Финиш — по длине маршрута (клетка 90), а не 87 из ТЗ; клетка 33 — портал.
+  - В headless по умолчанию остаётся карта (чтобы не ломать 603 старых теста), в окне диорама включается сама.
+  - Герои на диораме — те же `HeroActor`: положение берётся из якоря `p.sprite` по ближайшему отрезку маршрута, поэтому работают все анимации и `_animate_*` без переписывания. `HERO_SCALE_MUL = 3.0` подобран по скриншоту (фигура ~230 ед. сцены).
+  - Паузы `create_timer(0.6…1.0)` заменены на `_wait_readable`; текст для расчёта длины берётся из последнего `_push_event`. В `_fast_mode()` они мгновенны, поэтому тест «партия занята на время атаки» идёт с `force_cinematic`.
+  - Pinch-to-zoom на диораме отключён (там зум фиксирован), на карте работает как раньше.
+- **Для ручной проверки / замечания:**
+  - Эффекты `CombatFX`, дым Джейн и искры Фатиха рисуются на карте и в диораме не видны (срез); анимации героев играют.
+  - Выпад чудища — простой сдвиг спрайта. Проверьте ощущение темпа пауз на iPhone.
+  - Переименование `config/name` в `PvP` (прошлая задача) меняет папку `user://` на `PvP`: старые настройки Mac остаются в `pvp`.
+  - Скриншоты: `assets/incoming/preview_diorama_*.png`.
+
+---
+
 ## 2026-12-13 — Чистка старых карт, iOS-экспорт, pinch-to-zoom
 
 - **ID задачи:** `2026-12-13-01`
@@ -178,85 +278,6 @@
 - **Для ручной проверки / замечания:**
   - в меню законченной партии по ТЗ нет пункта «закрыть»: вернуться на поле можно через «Итоги матча» → «Посмотреть поле». Возможно, стоит добавить отдельный пункт;
   - `project.godot` изменён не этой задачей (похоже, пересохранён редактором: пропала строка `locale/fallback="en"` — это значение по умолчанию), оставлен как есть.
-
----
-
-## 2026-12-10 — Локализация RU + EN («PvP: Portal to the Pit»)
-
-- **ID задачи:** `2026-12-10-05`
-- **Статус git:** не закоммичено (новые: `assets/i18n/`, `scripts/i18n.gd`, `scripts/i18n.gd.uid` — добавить в коммит)
-- **Notion:** не трогали
-- **Изменённые файлы:**
-  - `assets/i18n/translations.csv` (+ `.import`, `translations.{ru,en}.translation`) — все тексты интерфейса, глоссарий из задачи
-  - `scripts/i18n.gd` — `I18n.t`, множественное число, имя игрока
-  - `project.godot` — `[internationalization]`, fallback `en`
-  - `scripts/game_session.gd`, `settings_panel.gd` — настройка языка и переключатель
-  - `scripts/game_board.gd`, `ui/GameHUD.gd`, `scenes/ui/GameHUD.tscn` — тексты, обновление на лету, подпись `StartMark` на клетке 0
-  - `scripts/main_menu.gd`, `rules_guide.gd`, `encyclopedia.gd`, `save_manager.gd`, `dice_overlay.gd`, `ui_theme.gd`, `game_data.gd` — тексты через `I18n`
-  - `scripts/bot_ai.gd` — разбор заголовков окон на любом языке
-  - `tests/scenarios.gd` — `_t_localization`, RU зафиксирован в начале прогона
-  - `docs/UI.md`, `CLAUDE.md`, `scripts/build_info.gd`
-- **Проверки:**
-  - `--import` — без ошибок
-  - `tests/scenarios.gd` — `548 / 548`, `SCRIPT ERROR: 0`
-  - `tests/autorun.gd --games=25` — `25 / 25`, нарушений `0`, `SCRIPT ERROR: 0`
-  - `tests/autorun.gd --games=10 --ai` — `10 / 10`, нарушений `0`, `SCRIPT ERROR: 0`
-- **Скриншоты** (1080×1920): `assets/incoming/preview_en_{menu,draft,board,victory}.png`
-- **Решения там, где спецификация молчала:**
-  - кегль `START` / `СТАРТ` уменьшается ниже 22, пока надпись не помещается в кружок (на 22–26 она выходила за край);
-  - внутренний `base_name` («Синий Л») и формат сохранения не менялись, переводится только отображение;
-  - `print()`-логи остались на русском;
-  - уже записанные события ленты после смены языка остаются на прежнем.
-- **Для ручной проверки / замечания:**
-  - переключить язык из меню паузы посреди партии и против ИИ;
-  - прочитать EN-тексты глазами: строки вне глоссария переведены мной;
-  - язык «auto» на iOS / Android проверить на устройстве.
-
----
-
-## 2026-12-10 — Встроенный шрифт PT Serif вместо системного
-
-- **ID задачи:** `2026-12-10-04`
-- **Статус git:** не закоммичено (`assets/fonts/` — неотслеживаемая папка, добавить в коммит)
-- **Notion:** не трогали
-- **Изменённые файлы:**
-  - `scripts/ui_theme.gd` — `FontVariation` поверх PT Serif с подстановками для символов и эмодзи
-  - `tools/build_hud_theme.gd`, `assets/ui/hud_theme.tres` — то же в теме HUD
-  - `scripts/highlight_layer.gd` — подписи подсветки клеток тоже PT Serif (были на шрифте движка)
-  - `tests/scenarios.gd` — `_t_bundled_font`
-  - `docs/UI.md`, `CLAUDE.md`, `scripts/build_info.gd`
-- **Проверки:**
-  - `--import` — без ошибок; `build_hud_theme.gd` — `OK`
-  - `tests/scenarios.gd` — `506 / 506`, `SCRIPT ERROR: 0`
-  - `tests/autorun.gd --games=25` — `25 / 25`, нарушений `0`, `SCRIPT ERROR: 0`
-  - `tests/autorun.gd --games=10 --ai` — `10 / 10`, нарушений `0`, `SCRIPT ERROR: 0`
-- **Скриншоты** (1080×1920): `assets/incoming/preview_font_{menu,hud,victory}.png`
-- **Вёрстка:** правки не понадобились, адаптивные проверки 16:9 / 19.5:9 / 20:9 прошли.
-- **Для ручной проверки / замечания:**
-  - стрелки, ▲ ▼ ♥ и 🎲 проверены только на macOS; на iOS и Android нужна проверка на устройстве;
-  - `OFL.txt` — не ресурс Godot и по умолчанию в экспорт не попадает: при настройке экспорта добавить `assets/fonts/OFL.txt` в include filter или показать лицензию в игре.
-
----
-
-## 2026-12-10 — Баланс: «Сокровища Подземелья (33+)» и 3 заряда Книги заклинаний
-
-- **ID задачи:** `2026-12-10-03`
-- **Статус git:** не закоммичено
-- **Notion:** не трогали
-- **Изменённые файлы:**
-  - `scripts/game_data.gd` — `dungeon_only` у Сапог и Чар, Книга — 3 заряда, описания
-  - `scripts/game_board.gd` — `_artifact_pool()`, `allow_dungeon` у выбора артефакта, случайный драфт, «Рекомендуемый»
-  - `scripts/ui_theme.gd`, `scripts/encyclopedia.gd` — метка «Подземелье (33+)»
-  - `tests/scenarios.gd` — `_t_dungeon_only`, обновлены проверки зарядов и клетки 30
-  - `docs/RULES.md`, `docs/ARTIFACTS.md`, `docs/UI.md`, `CLAUDE.md`, `scripts/build_info.gd`
-- **Проверки:**
-  - `--import` — без ошибок
-  - `tests/scenarios.gd` — `498 / 498`, `SCRIPT ERROR: 0`
-  - `tests/autorun.gd --games=25` — `25 / 25`, нарушений `0`, `SCRIPT ERROR: 0`
-  - `tests/autorun.gd --games=10 --ai` — `10 / 10`, нарушений `0`, `SCRIPT ERROR: 0`
-  - `tests/autorun.gd --games=10 --ai --novice` — `10 / 10`, нарушений `0`, `SCRIPT ERROR: 0`
-- **Решения сверх ТЗ:** пул проверяется по клетке героя в момент выбора (поединок на клетке 30 может перенести за Портал — там открываются уже подземные карты); «Рекомендуемый» берёт только из показанных в окне; восстановленные старые сейвы сохраняют свои заряды Книги.
-- **Для ручной проверки / замечания:** эффект патча на винрейт не измерен — нужен прогон `--games=500`; боты берут Сапоги и Чары на Портале почти в каждой партии (25 из 25 в прогоне на 25 партий).
 
 ---
 

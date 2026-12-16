@@ -94,7 +94,7 @@ var modal_desc: Label
 var modal_art: TextureRect # картинка в шапке окна (атакующее чудище), обычно скрыта
 var modal_list_container: VBoxContainer
 var modal_grid_container: GridContainer
-var modal_card_grid: GridContainer # 2 колонки карточек (артефакты, герои)
+var modal_card_grid: GridContainer # 1 колонка карточек (артефакты, герои)
 var modal_footer: VBoxContainer # кнопки под карточками («Закрыть», «Пропустить»), вне прокрутки
 var victory_overlay: ColorRect
 var victory_title: Label
@@ -133,6 +133,7 @@ var _game_started: bool = false # драфт и вступление завер�
 var _card_sig: Array[String] = ["", ""]
 var _card_active: Array[int] = [-1, -1]
 var skeleton_markers_root: Node2D
+const SKELETON_MAP_SCALE: float = 0.32 # кадр скелета 256 → ~82 единицы карты, фигура чуть ниже героя
 var hud_layer: CanvasLayer # поверх модального окна, чтобы обзор работал и во время выбора
 var view_buttons: Dictionary = {} # зона -> Button
 var player_cards: Array[Label] = []
@@ -150,6 +151,15 @@ var _cam_tween: Tween
 var _intro_active: bool = false
 var modal_picks_cells: bool = false # открыто окно выбора клетки на карте (обзор разрешён)
 var _dragging: bool = false
+var diorama_stage: DioramaStage
+var diorama_mode: bool = false
+var route_strip: DioramaStage.RouteStrip
+var _diorama_depth: int = 0 # вложенность действий хода: диорама держится, пока не закончится вся цепочка
+var _diorama_focus: Array[int] = []
+var _diorama_fade: ColorRect
+var _wait_skip: bool = false
+var _waiting_readable: bool = false
+var _unread_event: String = ""
 var _touches: Dictionary = {} # индекс касания -> позиция (жест двумя пальцами)
 var _pinch_dist: float = 0.0
 var _pinch_mid: Vector2 = Vector2.ZERO
@@ -164,6 +174,8 @@ var traps: Array = [] # [{cell: int, owner: int, node: Node2D}]
 var turn_phase: int = TurnPhase.PRE_ROLL
 var recent_events: Array[Dictionary] = [] # лента событий: {turn: int, text: String}
 var highlight_layer: BoardHighlights
+var symbols_overlay: Sprite2D # SymbolsOverlay (assets/PvP_Symbols.png)
+const SYMBOLS_PATH: String = "res://assets/PvP_Symbols.png"
 var last_board_highlights: Array = [] # подсветка последнего выбора на карте (для тестов)
 var end_turn_highlighted: bool = false # кнопка «ЗАВЕРШИТЬ ХОД» выделена: действий нет
 var force_timer_in_tests: bool = false
@@ -222,6 +234,7 @@ func _ready() -> void:
 	_build_start_mark()
 	_move_board_into_hud()
 	_mount_world_animator()
+	_mount_diorama()
 	hud.apply_language()
 	auto_test_button.text = I18n.t("dev.autotest")
 	if _session() != null:
@@ -321,17 +334,18 @@ func _build_game_hud() -> void:
 	status_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	status_label.offset_left = 36
 	status_label.offset_right = -36
-	status_label.offset_top = -94
+	status_label.offset_top = -104
+	status_label.custom_minimum_size = Vector2(0, 84)
 	status_label.offset_bottom = -20
 	status_label.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	status_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	status_label.mouse_filter = Control.MOUSE_FILTER_STOP
-	status_label.autowrap_mode = TextServer.AUTOWRAP_OFF
-	status_label.clip_text = true
-	status_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	status_label.clip_text = false
+	status_label.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 	status_label.gui_input.connect(_on_status_input)
-	status_label.add_theme_font_size_override("font_size", 26)
-	status_label.add_theme_stylebox_override("normal", UITheme.box(Color("#0B2547"), Color("#E6B34A"), 2, 10, Vector4(14, 4, 96, 4)))
+	status_label.add_theme_font_size_override("font_size", 32)
+	status_label.add_theme_stylebox_override("normal", UITheme.box(Color("#0B2547"), Color("#E6B34A"), 3, 12, Vector4(18, 8, 110, 8)))
 	
 	auto_test_button.reparent(overlay, false)
 	auto_test_button.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
@@ -380,6 +394,102 @@ func _move_board_into_hud() -> void:
 	board_viewport.size_changed.connect(_on_board_resized)
 	hud.get_map_container().gui_input.connect(_on_map_input)
 
+# --- ДИОРАМА (2.5D вид матча) ---
+# Стоит в том же SubViewport далеко от карты; кнопка «Карта» / «Диорама» переключает камеру. В headless по умолчанию карта.
+func _mount_diorama() -> void:
+	diorama_stage = DioramaStage.new()
+	diorama_stage.name = "DioramaStage"
+	board_viewport.add_child(diorama_stage)
+	var players_node: Node = board_viewport.get_node_or_null("Players")
+	if players_node != null:
+		board_viewport.move_child(diorama_stage, players_node.get_index()) # герои рисуются поверх полки
+	diorama_stage.setup(self, Vector2(board_viewport.size))
+	var overlay: Control = hud.get_board_overlay()
+	route_strip = DioramaStage.RouteStrip.new()
+	route_strip.stage = diorama_stage
+	route_strip.visible = false
+	overlay.add_child(route_strip)
+	route_strip.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	route_strip.offset_left = 36
+	route_strip.offset_right = -36
+	route_strip.offset_top = 134
+	route_strip.offset_bottom = 176
+	_diorama_fade = ColorRect.new()
+	_diorama_fade.color = Color("#0B2547")
+	_diorama_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_diorama_fade.modulate.a = 0.0
+	overlay.add_child(_diorama_fade)
+	_diorama_fade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_refresh_diorama_ui()
+
+func _set_diorama(on: bool, _remember: bool = true) -> void:
+	if diorama_stage == null:
+		return
+	diorama_mode = on
+	diorama_stage.activate(on)
+	if not on:
+		for p in players:
+			if p.actor != null and is_instance_valid(p.actor):
+				p.actor.visible = true
+		_layout_tokens(1.0)
+		if view_mode != ZONE_FREE and players.size() == 2:
+			_view_zone(view_mode, Vector2.INF, 0.0)
+	_refresh_diorama_ui()
+	_sync_actors()
+
+func _refresh_diorama_ui() -> void:
+	if route_strip == null:
+		return
+	route_strip.visible = diorama_mode
+	hud.set_zoom_visible(not diorama_mode)
+
+# Диорама включается автоматически только на время хода и связанных событий; в покое всегда карта.
+# focus_idx — чью ветку и позицию показывать (по умолчанию тот, чей ход). Вложенные вызовы держат диораму до конца цепочки.
+func _begin_diorama_action(focus_idx: int = -1) -> void:
+	_diorama_depth += 1
+	_diorama_focus.append(focus_idx if focus_idx >= 0 else current_turn)
+	if diorama_stage == null:
+		return
+	diorama_stage.focus_player = _diorama_focus.back()
+	diorama_stage.follow()
+	if _fast_mode() or players.size() < 2:
+		return
+	if not diorama_mode:
+		await _diorama_switch(true)
+
+func _end_diorama_action() -> void:
+	_diorama_depth = maxi(0, _diorama_depth - 1)
+	if not _diorama_focus.is_empty():
+		_diorama_focus.pop_back()
+	if diorama_stage == null:
+		return
+	diorama_stage.focus_player = _diorama_focus.back() if not _diorama_focus.is_empty() else -1
+	if _diorama_depth == 0 and diorama_mode:
+		await _diorama_switch(false)
+
+# Короткий кроссфейд через тёмную вуаль (0.18 с), без рывка камеры
+func _diorama_switch(on: bool) -> void:
+	if _fast_mode() or _diorama_fade == null or not is_inside_tree():
+		_set_diorama(on, false)
+		return
+	var tw := create_tween()
+	tw.tween_property(_diorama_fade, "modulate:a", 0.85, 0.09)
+	await tw.finished
+	_set_diorama(on, false)
+	create_tween().tween_property(_diorama_fade, "modulate:a", 0.0, 0.09)
+
+func _on_stage_tap(local_pos: Vector2) -> void:
+	var world: Vector2 = board_viewport.get_canvas_transform().affine_inverse() * local_pos
+	var hit: Dictionary = diorama_stage.hit_test(world)
+	if hit.is_empty():
+		return
+	if hit["kind"] == "hero":
+		_show_player_info(hit["idx"])
+		return
+	if is_busy or is_auto_test:
+		return
+	_show_cell_popover(_cell_info(hit["idx"], hit["lane"]), hud.get_map_container().global_position + local_pos)
+
 # Живая карта между WorldMap и WorldCellsLayer: MapAmbientFX под чудищами, MapProps над ними
 func _mount_world_animator() -> void:
 	var lairs: Node2D = board_viewport.get_node_or_null("DungeonMonsters")
@@ -393,6 +503,8 @@ func _mount_world_animator() -> void:
 	world_animator.set_routes(_build_route(path_p1_node).slice(0, 32), shared)
 
 func _on_board_resized() -> void:
+	if diorama_stage != null:
+		diorama_stage.relayout(Vector2(board_viewport.size))
 	if view_mode == ZONE_FREE:
 		_camera_to(_clamped_center(camera.position, _zone_rect(ZONE_ALL), camera.zoom.x), camera.zoom.x, 0.0)
 	elif players.size() == 2:
@@ -401,7 +513,7 @@ func _on_board_resized() -> void:
 		_camera_to(_zone_rect(ZONE_ALL).get_center(), _fit_zoom(), 0.0)
 
 func _zoom_by(factor: float) -> void:
-	if _intro_active:
+	if _intro_active or diorama_mode:
 		return
 	var z: float = clampf(camera.zoom.x * factor, _fit_zoom(), _fit_zoom() * START_ZOOM)
 	_camera_to(_clamped_center(camera.position, _zone_rect(ZONE_ALL), z), z, 0.2)
@@ -417,10 +529,21 @@ func _on_settings_pressed() -> void:
 
 # --- СОЗДАНИЕ МОДАЛЬНОГО ОКНА ---
 func _build_dynamic_ui() -> void:
+	# слой символов клеток и стрелок телепортов: 1:1 поверх PvP_Cells.png, под подсветкой и героями
+	var cells_layer: Sprite2D = $WorldCellsLayer
+	symbols_overlay = Sprite2D.new()
+	symbols_overlay.name = "SymbolsOverlay"
+	symbols_overlay.centered = cells_layer.centered
+	symbols_overlay.position = cells_layer.position
+	symbols_overlay.scale = cells_layer.scale
+	symbols_overlay.texture = load(SYMBOLS_PATH) if ResourceLoader.exists(SYMBOLS_PATH) else null
+	symbols_overlay.visible = symbols_overlay.texture != null
+	add_child(symbols_overlay)
+	move_child(symbols_overlay, cells_layer.get_index() + 1)
 	highlight_layer = BoardHighlights.new()
 	highlight_layer.name = "HighlightLayer"
 	add_child(highlight_layer)
-	move_child(highlight_layer, $WorldCellsLayer.get_index() + 1) # над кружками клеток, под значками и фишками
+	move_child(highlight_layer, symbols_overlay.get_index() + 1) # над кружками и символами клеток, под значками и фишками
 	skeleton_markers_root = Node2D.new()
 	skeleton_markers_root.name = "SkeletonMarkers"
 	add_child(skeleton_markers_root)
@@ -448,7 +571,7 @@ func _build_dynamic_ui() -> void:
 	modal_title = Label.new()
 	modal_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	modal_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	modal_title.add_theme_font_size_override("font_size", 36)
+	modal_title.add_theme_font_size_override("font_size", 40)
 	modal_title.add_theme_color_override("font_color", UITheme.GOLD_LIGHT)
 	modal_title.add_theme_stylebox_override("normal", UITheme.title_style())
 	vbox.add_child(modal_title)
@@ -478,7 +601,7 @@ func _build_dynamic_ui() -> void:
 	modal_desc = Label.new()
 	modal_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	modal_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	modal_desc.add_theme_font_size_override("font_size", 25)
+	modal_desc.add_theme_font_size_override("font_size", 31)
 	modal_desc.add_theme_color_override("font_color", UITheme.PARCHMENT)
 	vbox.add_child(modal_desc)
 	
@@ -498,7 +621,7 @@ func _build_dynamic_ui() -> void:
 	content_holder.add_child(modal_list_container)
 	
 	modal_card_grid = GridContainer.new()
-	modal_card_grid.columns = 2
+	modal_card_grid.columns = 1
 	modal_card_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	modal_card_grid.add_theme_constant_override("h_separation", 16)
 	modal_card_grid.add_theme_constant_override("v_separation", 16)
@@ -561,7 +684,7 @@ func _bot_answer(title: String, desc: String, options: Array, use_grid: bool, wh
 func _ai_pause() -> void:
 	if _fast_mode():
 		return
-	await get_tree().create_timer(randf_range(0.6, 0.9)).timeout
+	await _wait_readable(randf_range(0.6, 0.9), status_label.text)
 
 # Объявить выбор ИИ в статусе и выдержать паузу, чтобы игрок успел заметить действие
 func _ai_announce_choice(title: String, options: Array, value: Variant) -> void:
@@ -734,6 +857,10 @@ func _count_stat(key: String, player_idx: int) -> void:
 
 # --- НОВАЯ ПАРТИЯ И ДРАФТ ---
 func start_new_game(auto_draft: bool = false) -> void:
+	_diorama_depth = 0
+	_diorama_focus.clear()
+	if diorama_mode:
+		_set_diorama(false, false)
 	game_over = false
 	_game_started = false
 	victory_overlay.visible = false
@@ -862,13 +989,26 @@ func _sync_actors() -> void:
 		fx.fast_mode = fast
 	if dice_overlay != null:
 		dice_overlay.fast_mode = fast
+	if diorama_mode and diorama_stage != null:
+		diorama_stage.refresh()
+		if route_strip != null:
+			route_strip.queue_redraw()
 	for i in players.size():
 		var p: PlayerState = players[i]
 		if p.actor == null or not is_instance_valid(p.actor):
 			continue
 		p.actor.fast_mode = fast
-		p.actor.global_position = p.sprite.global_position + p.sprite.offset * p.sprite.scale
-		p.actor.set_pair_offset(Vector2.ZERO, p.sprite.scale.x / _token_scale.x, true)
+		if diorama_mode and diorama_stage != null:
+			var st: Dictionary = diorama_stage.actor_state(i)
+			p.actor.show_ground_ring = false
+			p.actor.visible = st["visible"]
+			p.actor.global_position = st["pos"] - Vector2(0.0, HeroActor.FEET_Y * DioramaStage.HERO_SCALE_MUL)
+			p.actor.set_pair_offset(Vector2.ZERO, DioramaStage.HERO_SCALE_MUL, true)
+			p.actor.set_facing(st["facing_left"])
+		else:
+			p.actor.show_ground_ring = true
+			p.actor.global_position = p.sprite.global_position + p.sprite.offset * p.sprite.scale
+			p.actor.set_pair_offset(Vector2.ZERO, p.sprite.scale.x / _token_scale.x, true)
 		p.actor.set_statuses(p.shield_active, p.skip_turns > 0, p.guard_active, p.shadow_active,
 			i == current_turn and not game_over and not _in_draft)
 
@@ -886,6 +1026,10 @@ func _build_route(branch_node: Node2D) -> Array[Vector2]:
 	return route
 
 func _prepare_turn_ui() -> void:
+	if _diorama_depth == 0 and not _turn_executing and diorama_mode:
+		_set_diorama(false, false) # в покое всегда карта
+	if diorama_stage != null:
+		diorama_stage.follow()
 	if game_over:
 		hud.set_roll_mode(false)
 		hud.set_roll_text(I18n.t("hud.again"))
@@ -951,6 +1095,7 @@ func _on_language_changed(_lang: String) -> void:
 		if node.has_meta("i18n_key"):
 			node.set("text", I18n.t(node.get_meta("i18n_key")))
 	auto_test_button.text = I18n.t("dev.stop" if is_auto_test else "dev.autotest")
+	_refresh_diorama_ui()
 	start_mark.refresh()
 	_close_player_info()
 	_close_cell_popover()
@@ -1034,7 +1179,9 @@ func _end_turn() -> void:
 		_monster_pending = false
 		var monster_id: String = GameData.monster_at(players[current_turn].step)
 		if not monster_id.is_empty():
+			await _begin_diorama_action(current_turn)
 			await _monster_attack(current_turn, monster_id)
+			await _end_diorama_action()
 	var opp: PlayerState = players[1 - current_turn]
 	opp.guard_active = false
 	turn_phase = TurnPhase.PRE_ROLL
@@ -1267,7 +1414,7 @@ func _grant_artifact_choice(player_idx: int, title: String, starter: bool = fals
 	# Пул не пополняется: взятый или сыгранный артефакт изъят до конца партии
 	if available_artifacts.is_empty():
 		_push_event(I18n.t("log.pool_empty"))
-		await get_tree().create_timer(0.8).timeout
+		await _wait_readable(0.8, _take_event_text())
 		return
 	
 	var pool: Array[String] = _artifact_pool(allow_dungeon)
@@ -1289,7 +1436,7 @@ func _grant_artifact_choice(player_idx: int, title: String, starter: bool = fals
 		var aname: String = GameData.artifact_name(chosen)
 		_push_event(I18n.t("log.got") % [players[player_idx].display_name(), aname])
 		print("Артефакт: %s выбрал «%s»" % [players[player_idx].display_name(), aname])
-		await get_tree().create_timer(0.7).timeout
+		await _wait_readable(0.7, _take_event_text())
 
 # Сыграть артефакт. Возвращает true, если артефакт разыгран (даже если его отменили реакцией).
 func _use_artifact(player_idx: int, aid: String, reactive: bool = false) -> bool:
@@ -1381,70 +1528,70 @@ func _use_artifact(player_idx: int, aid: String, reactive: bool = false) -> bool
 		"diamond_arrow":
 			opp.actor.play_hit()
 			_push_event(I18n.t("log.art_back") % [aname, opp.display_name(), chosen_val])
-			await get_tree().create_timer(0.7).timeout
+			await _wait_readable(0.7, _take_event_text())
 			await _move_player_to(opp_idx, opp.step - int(chosen_val))
 		"sword_of_honor":
 			_push_event(I18n.t("log.art_fwd") % [aname, p.display_name(), chosen_val])
-			await get_tree().create_timer(0.7).timeout
+			await _wait_readable(0.7, _take_event_text())
 			await _move_player_to(player_idx, p.step + int(chosen_val))
 		"lords_mark":
 			var delta: int = int(chosen_val)
 			_push_event(I18n.t("log.art_shift") % [aname, opp.display_name(), delta])
-			await get_tree().create_timer(0.7).timeout
+			await _wait_readable(0.7, _take_event_text())
 			await _move_player_to(opp_idx, opp.step + delta)
 		"portal_scroll":
 			var delta: int = int(chosen_val)
 			_push_event(I18n.t("log.art_shift") % [aname, p.display_name(), delta])
-			await get_tree().create_timer(0.7).timeout
+			await _wait_readable(0.7, _take_event_text())
 			await _move_player_to(player_idx, p.step + delta)
 		"poison_arrow":
 			opp.actor.play_hit(true)
 			opp.skip_turns += 1
 			_push_event(I18n.t("log.art_poison") % [aname, p.display_name(), opp.display_name()])
-			await get_tree().create_timer(0.8).timeout
+			await _wait_readable(0.8, _take_event_text())
 			await _move_player_to(player_idx, p.step + 3)
 		"pathfinder_boots":
 			p.dice_modifier += 1
 			_push_event(I18n.t("log.art_plus") % [aname, p.display_name()])
-			await get_tree().create_timer(0.9).timeout
+			await _wait_readable(0.9, _take_event_text())
 		"sorcery_curse":
 			opp.dice_modifier -= 1
 			_push_event(I18n.t("log.art_minus") % [aname, opp.display_name()])
-			await get_tree().create_timer(0.9).timeout
+			await _wait_readable(0.9, _take_event_text())
 		"crown_of_power":
 			opp.skip_turns += 2
 			_push_event(I18n.t("log.art_skip2") % [aname, opp.display_name()])
-			await get_tree().create_timer(0.9).timeout
+			await _wait_readable(0.9, _take_event_text())
 		"silence_sphere":
 			turn_cancelled = true
 			_push_event(I18n.t("log.art_cancel") % [aname, opp.display_name()])
-			await get_tree().create_timer(0.9).timeout
+			await _wait_readable(0.9, _take_event_text())
 		"hero_shield":
 			p.shield_active = true
 			_push_event(I18n.t("log.art_shield") % [aname, p.display_name()])
-			await get_tree().create_timer(0.9).timeout
+			await _wait_readable(0.9, _take_event_text())
 		"fortune_mantle":
 			p.fixed_roll = int(chosen_val)
 			_push_event(I18n.t("log.art_fixed") % [aname, p.fixed_roll])
-			await get_tree().create_timer(0.8).timeout
+			await _wait_readable(0.8, _take_event_text())
 		"double_dragon":
 			p.double_next_roll = true
 			_push_event(I18n.t("log.art_double") % [aname, p.display_name()])
-			await get_tree().create_timer(0.8).timeout
+			await _wait_readable(0.8, _take_event_text())
 		"spellbook":
 			p.advantage_next_roll = true
 			_push_event(I18n.t("log.art_advantage") % [aname, p.display_name()])
-			await get_tree().create_timer(0.8).timeout
+			await _wait_readable(0.8, _take_event_text())
 		"dream_scepter":
 			opp.skip_turns += 3
 			_push_event(I18n.t("log.art_skip3") % [aname, opp.display_name()])
-			await get_tree().create_timer(0.9).timeout
+			await _wait_readable(0.9, _take_event_text())
 		"joker_trap":
 			for c in picked_cells:
 				_spawn_trap(c, player_idx, "joker")
 			_push_event(I18n.t("log.art_traps") % [aname, picked_cells[0], picked_cells[1]])
 			print("Ловушки Джокера: клетки %s" % [str(picked_cells)])
-			await get_tree().create_timer(0.9).timeout
+			await _wait_readable(0.9, _take_event_text())
 		"chief_talisman":
 			var mid: String = GameData.monster_near(opp.step)
 			if not mid.is_empty():
@@ -1452,7 +1599,7 @@ func _use_artifact(player_idx: int, aid: String, reactive: bool = false) -> bool
 				opp.skip_turns += int(m["skip"])
 				_push_event(I18n.t("log.art_talisman") % [aname, GameData.monster_name(mid), opp.display_name(), m["skip"]])
 				print("Талисман вождя: %s +%d пропуск(а) от «%s»" % [opp.display_name(), m["skip"], m["name"]])
-				await get_tree().create_timer(0.9).timeout
+				await _wait_readable(0.9, _take_event_text())
 	return true
 
 # --- СИЛЫ ГЕРОЕВ (МОЖНО В СВОЙ И В ЧУЖОЙ ХОД) ---
@@ -1504,7 +1651,7 @@ func _activate_hero_power(player_idx: int) -> void:
 			p.guard_active = true
 			_push_event(I18n.t("log.guard") % p.display_name())
 			print("Сила Чарли активирована на клетке %d" % p.step)
-			await get_tree().create_timer(1.0).timeout
+			await _wait_readable(1.0, _take_event_text())
 
 		"jane":
 			p.hero_uses -= 1
@@ -1513,7 +1660,7 @@ func _activate_hero_power(player_idx: int) -> void:
 			p.shadow_active = true
 			_push_event(I18n.t("log.shadow_set") % [p.display_name(), opp.display_name()])
 			print("Сила Джейн активирована (цель: %s)" % opp.display_name())
-			await get_tree().create_timer(1.0).timeout
+			await _wait_readable(1.0, _take_event_text())
 
 		"chuck":
 			var diff: int = opp.step - p.step
@@ -1526,7 +1673,7 @@ func _activate_hero_power(player_idx: int) -> void:
 			if not _fast_mode():
 				fx.ring(p.route[p.step], Color("#E5483A"), 70.0, 0.55)
 			opp.actor.play_hit()
-			await get_tree().create_timer(0.8).timeout
+			await _wait_readable(0.8, _take_event_text())
 			await _move_player_to(opp_idx, target_step)
 
 		"skairon":
@@ -1545,7 +1692,7 @@ func _activate_hero_power(player_idx: int) -> void:
 				_spawn_trap(c, player_idx, "skeleton")
 			_push_event(I18n.t("log.skeletons") % [picked_cells[0], picked_cells[1]])
 			print("Сила Скайрона: скелеты на клетках %s" % [str(picked_cells)])
-			await get_tree().create_timer(1.0).timeout
+			await _wait_readable(1.0, _take_event_text())
 
 		"false_richard":
 			p.hero_uses -= 1
@@ -1559,11 +1706,18 @@ func _has_trap_at(cell_idx: int) -> bool:
 			return true
 	return false
 
-# Сработавший скелет исчезает с поля
+# Сработавший скелет исчезает с поля: живой скелет уходит в дым (despawn), в fast_mode узел удаляется сразу
 func _remove_trap(trap: Dictionary) -> void:
 	traps.erase(trap)
-	if is_instance_valid(trap["node"]):
-		trap["node"].queue_free()
+	var node: Node = trap["node"]
+	if not is_instance_valid(node):
+		return
+	var a: AnimatedSprite2D = node.get_meta("anim") if node.has_meta("anim") else null
+	if a != null and not _fast_mode() and a.sprite_frames.has_animation("despawn"):
+		a.play("despawn")
+		a.animation_finished.connect(node.queue_free)
+		return
+	node.queue_free()
 
 func _clear_traps() -> void:
 	for trap in traps:
@@ -1634,14 +1788,25 @@ func _roll_dice_for(player_idx: int, is_turn_roll: bool = false) -> int:
 					_push_event(I18n.t("log.reroll") % result)
 					opp.actor.play_action()
 					print("Фатих заставил %s перебросить %d (ост. зарядов: %d)" % [p.display_name(), result, opp.hero_uses])
-					await get_tree().create_timer(0.7).timeout
+					await _wait_readable(0.7, _take_event_text())
 					continue
 
 		return result
 	return 1
 
+# Ход целиком идёт на диораме (бросок, движение, событие клетки); пропуск хода — на карте
 func _execute_turn() -> void:
+	var skipping: bool = players[current_turn].skip_turns > 0
+	if not skipping:
+		await _begin_diorama_action(current_turn)
+	await _execute_turn_body()
+	if not skipping:
+		await _end_diorama_action()
+
+func _execute_turn_body() -> void:
 	var idx: int = current_turn
+	if diorama_stage != null:
+		diorama_stage.follow()
 	var p: PlayerState = players[idx]
 	_leave_onboarding()
 	is_busy = true
@@ -1669,7 +1834,7 @@ func _execute_turn() -> void:
 		turn_cancelled = false
 		_push_event(I18n.t("log.silence") % p.display_name())
 		print("Сфера безмолвия: ход %s отменён" % p.display_name())
-		await get_tree().create_timer(0.6).timeout
+		await _wait_readable(0.6, _take_event_text())
 		p.fixed_roll = 0
 		p.double_next_roll = false
 		p.advantage_next_roll = false
@@ -1688,7 +1853,7 @@ func _execute_turn() -> void:
 	else:
 		# 0 шагов: герой стоит на месте, эффект клетки повторно не срабатывает
 		_push_event(I18n.t("log.rolled0") % p.display_name())
-		await get_tree().create_timer(0.7).timeout
+		await _wait_readable(0.7, _take_event_text())
 
 	if game_over:
 		_turn_executing = false
@@ -1743,6 +1908,13 @@ func _resolve_destination(player_idx: int, new_step: int, is_teleport: bool = fa
 	return {"step": new_step, "via_portal": via_portal, "blocked": blocked}
 
 func _move_player_to(player_idx: int, new_step: int, is_teleport: bool = false, chain_depth: int = 0) -> void:
+	if game_over or chain_depth > MAX_CHAIN_DEPTH:
+		return
+	await _begin_diorama_action(player_idx)
+	await _move_player_body(player_idx, new_step, is_teleport, chain_depth)
+	await _end_diorama_action()
+
+func _move_player_body(player_idx: int, new_step: int, is_teleport: bool = false, chain_depth: int = 0) -> void:
 	if game_over or chain_depth > MAX_CHAIN_DEPTH:
 		return
 
@@ -1820,7 +1992,7 @@ func _move_player_to(player_idx: int, new_step: int, is_teleport: bool = false, 
 		_push_event(I18n.t("log.shadow_move") % [opp.display_name(), shadow_dest])
 		print("Джейн переносится вслед за %s на клетку %d" % [p.display_name(), shadow_dest])
 		opp.actor.flash(Color("#3A1F5C"), 40.0, 0.45)
-		await get_tree().create_timer(0.6).timeout
+		await _wait_readable(0.6, _take_event_text())
 		await _move_player_to(opp_idx, shadow_dest, true, chain_depth + 1)
 		if game_over:
 			return
@@ -1837,11 +2009,11 @@ func _move_player_to(player_idx: int, new_step: int, is_teleport: bool = false, 
 				p.skip_turns += 2
 				_push_event(I18n.t("log.joker") % [p.step, p.display_name()])
 				print("Ловушка Джокера на %d: %s +2 пропуска" % [p.step, p.display_name()])
-				await get_tree().create_timer(0.8).timeout
+				await _wait_readable(0.8, _take_event_text())
 				break # герой остаётся на клетке: эффекты клетки и чудища ниже тоже срабатывают
 			_push_event(I18n.t("log.skeleton") % [p.step, p.display_name()])
 			print("Скелет-ловушка на %d отбросил %s на -2" % [p.step, p.display_name()])
-			await get_tree().create_timer(0.75).timeout
+			await _wait_readable(0.75, _take_event_text())
 			await _move_player_to(player_idx, p.step - 2, false, chain_depth + 1)
 			return
 
@@ -1866,6 +2038,9 @@ func _animate_walk(p: PlayerState, from_step: int, to_step: int) -> void:
 		return
 	if p.actor.has_blink_move():
 		await _animate_blink(p, to_step)
+		return
+	if p.actor.has_leap_move():
+		await _animate_leap(p, from_step, to_step)
 		return
 	var direction: int = 1 if to_step > from_step else -1
 	if p.actor.has_flight_move():
@@ -1903,6 +2078,42 @@ func _animate_flight(p: PlayerState, from_step: int, to_step: int, direction: in
 	await tween.finished
 	await p.actor.play_run_end()
 
+# Героический прыжок (Лжеричард VII): дуга над маршрутом прямо к целевой клетке, удар меча — в миг приземления.
+# Якорь скользит по самому маршруту (дробный индекс), поэтому карта и диорама показывают один и тот же прыжок;
+# высоту дуги даёт подъём тела актёра, тень остаётся на земле.
+func _animate_leap(p: PlayerState, from_step: int, to_step: int) -> void:
+	var to: Vector2 = p.route[to_step] + p.offset
+	if _fast_mode() or from_step == to_step:
+		p.sprite.global_position = to
+		return
+	var cells: int = absi(to_step - from_step)
+	var land: float = clampf(0.55 + 0.03 * cells, 0.55, 0.70) # миг приземления = кадр удара
+	var take_off: float = land * 0.3 # присед перед прыжком (кадры 0–1)
+	var peak: float = minf(16.0 + 3.0 * cells, 46.0)
+	if absf(to.x - p.sprite.global_position.x) > 0.5:
+		p.actor.set_facing(to.x < p.sprite.global_position.x)
+	p.actor.play_leap(land)
+	var tween := create_tween()
+	tween.tween_interval(take_off)
+	tween.tween_method(func(u: float):
+		p.sprite.global_position = _route_point(p, lerpf(float(from_step), float(to_step), u)) + p.offset
+		p.actor.set_leap_lift(4.0 * peak * u * (1.0 - u)), 0.0, 1.0, land - take_off)
+	await tween.finished
+	p.sprite.global_position = to
+	p.actor.set_leap_lift(0.0)
+	fx.ring(p.route[to_step], Color("#8FE3FF"), 60.0, 0.45) # ледяной удар меча
+	_shake_camera(4.0)
+	var guard: int = 0
+	while p.actor.is_leaping() and guard < 120: # дожидаемся кадра «на колене»
+		guard += 1
+		await get_tree().process_frame
+
+# Точка маршрута по дробному индексу (между соседними клетками — по прямой)
+func _route_point(p: PlayerState, f: float) -> Vector2:
+	var i: int = clampi(floori(f), 0, p.route.size() - 1)
+	var j: int = mini(i + 1, p.route.size() - 1)
+	return p.route[i].lerp(p.route[j], f - float(i))
+
 # Дымовой телепорт: исчезнуть здесь, появиться сразу на финальной клетке
 func _animate_blink(p: PlayerState, to_step: int) -> void:
 	var to: Vector2 = p.route[to_step] + p.offset
@@ -1933,6 +2144,9 @@ func _animate_jump(p: PlayerState, to_step: int) -> void:
 	if p.actor.has_blink_move():
 		await _animate_blink(p, to_step) # чистый телепорт, без пролёта спрайта по экрану
 		return
+	if p.actor.has_leap_move():
+		await _animate_leap(p, p.step, to_step)
+		return
 	await p.actor.play_teleport_out()
 	var tween := create_tween()
 	tween.tween_property(p.sprite, "global_position", p.route[to_step] + p.offset, 0.35) \
@@ -1959,6 +2173,10 @@ func _fx_projectile(from_idx: int, to_idx: int, color: Color) -> void:
 func _fx_monster_lunge(monster_id: String, target_pos: Vector2) -> void:
 	if _fast_mode() or world_animator == null:
 		return
+	if diorama_mode and diorama_stage != null:
+		var dir: float = -1.0 if players[current_turn].step < GameData.MONSTERS[monster_id]["min"] else 1.0
+		await diorama_stage.lunge(monster_id, dir)
+		return
 	await world_animator.play_monster_attack(monster_id, target_pos)
 
 # Атака чудища по остановившемуся герою. Реакции: Щит героя (отражает), Аркан пустоты (на противника).
@@ -1974,7 +2192,7 @@ func _monster_attack(player_idx: int, monster_id: String) -> void:
 	if reaction == "negated":
 		_push_event(I18n.t("log.monster_blocked") % GameData.monster_name(monster_id))
 		p.actor.flash(Color("#6FB7FF"), 44.0, 0.5)
-		await get_tree().create_timer(0.9).timeout
+		await _wait_readable(0.9, _take_event_text())
 		return
 	if reaction == "redirected":
 		if not _fast_mode():
@@ -1984,7 +2202,7 @@ func _monster_attack(player_idx: int, monster_id: String) -> void:
 		opp.skip_turns += skip
 		_push_event(I18n.t("log.lasso") % [GameData.monster_name(monster_id), opp.display_name(), skip])
 		print("Аркан пустоты: «%s» перенаправлен на %s (+%d пропуск(а))" % [m["name"], opp.display_name(), skip])
-		await get_tree().create_timer(0.9).timeout
+		await _wait_readable(0.9, _take_event_text())
 		return
 
 	_count_stat("monster_hits", player_idx)
@@ -1993,7 +2211,7 @@ func _monster_attack(player_idx: int, monster_id: String) -> void:
 	_shake_camera()
 	_push_event(I18n.t("log.monster_hit") % [p.step, GameData.monster_name(monster_id), p.display_name(), skip])
 	print("Чудище «%s» (клетка %d): %s +%d пропуск(а)" % [m["name"], p.step, p.display_name(), skip])
-	await get_tree().create_timer(0.9).timeout
+	await _wait_readable(0.9, _take_event_text())
 
 func _get_cell_effect(p: PlayerState) -> Dictionary:
 	if p.step <= 31:
@@ -2015,14 +2233,14 @@ func _resolve_cell_effect(player_idx: int, chain_depth: int) -> void:
 		p.skip_turns += amount
 		_push_event(I18n.t("log.cell_skip") % [p.step, p.display_name(), amount])
 		print("Клетка %d: %s +%d пропуск(а)" % [p.step, p.display_name(), amount])
-		await get_tree().create_timer(0.9).timeout
+		await _wait_readable(0.9, _take_event_text())
 		return
 	
 	if effect.has("teleport"):
 		var dest: int = effect["teleport"]
 		_push_event(I18n.t("log.cell_tp") % [p.step, p.display_name(), dest])
 		print("Переход: %s (%d -> %d)" % [p.display_name(), p.step, dest])
-		await get_tree().create_timer(0.75).timeout
+		await _wait_readable(0.75, _take_event_text())
 		await _move_player_to(player_idx, dest, true, chain_depth + 1)
 		return
 	
@@ -2034,7 +2252,7 @@ func _resolve_cell_effect(player_idx: int, chain_depth: int) -> void:
 			world_animator.trigger_nearby(opp.route[opp.step])
 		_push_event(I18n.t("log.cell_push") % [p.step, opp.display_name(), steps_back])
 		print("Отбрасывание: %s (кл. %d) толкает %s на -%d" % [p.display_name(), p.step, opp.display_name(), steps_back])
-		await get_tree().create_timer(0.8).timeout
+		await _wait_readable(0.8, _take_event_text())
 		await _move_player_to(opp_idx, opp.step - steps_back, false, chain_depth + 1)
 		return
 	
@@ -2053,7 +2271,7 @@ func _run_duel(initiator_idx: int, is_richard_duel: bool = false, chain_depth: i
 	
 	_push_event(I18n.t("log.duel_roll") % title)
 	print("=== %s (инициатор: %s) ===" % [title, p_a.display_name()])
-	await get_tree().create_timer(0.7).timeout
+	await _wait_readable(0.7, _take_event_text())
 	
 	var roll_a: int = await _roll_dice_for(initiator_idx)
 	var roll_b: int = await _roll_dice_for(opp_idx)
@@ -2062,7 +2280,7 @@ func _run_duel(initiator_idx: int, is_richard_duel: bool = false, chain_depth: i
 	while roll_a == roll_b:
 		_push_event(I18n.t("log.duel_tie") % [title, roll_a, roll_b])
 		print("  Ничья %d : %d — переброс" % [roll_a, roll_b])
-		await get_tree().create_timer(0.75).timeout
+		await _wait_readable(0.75, _take_event_text())
 		roll_a = await _roll_dice_for(initiator_idx)
 		roll_b = await _roll_dice_for(opp_idx)
 		await _show_duel_dice(p_a, roll_a, p_b, roll_b, I18n.t("duel.faith") if is_richard_duel else I18n.t("duel.clash"))
@@ -2081,7 +2299,7 @@ func _run_duel(initiator_idx: int, is_richard_duel: bool = false, chain_depth: i
 	
 	_push_event("%s %s (%d) > %s (%d)" % [title, winner.display_name(), winner_roll, loser.display_name(), loser_roll])
 	print("  Итог: %s (+%d) победил %s (-%d)" % [winner.display_name(), win_move, loser.display_name(), lose_move])
-	await get_tree().create_timer(0.95).timeout
+	await _wait_readable(0.95, _take_event_text())
 	
 	await _move_player_to(winner_idx, winner.step + win_move, false, chain_depth + 1)
 	if game_over:
@@ -2154,6 +2372,25 @@ func _spawn_trap(cell_idx: int, owner_idx: int, kind: String) -> void:
 	var marker := Node2D.new()
 	marker.global_position = opp.route[cell_idx]
 	marker.z_index = 1
+
+	var skel: SpriteFrames = ArtAssets.skeleton_frames() if kind == "skeleton" else null
+	if skel != null: # живой скелет из фиолетового дыма вместо значка
+		var a := AnimatedSprite2D.new()
+		a.name = "Skeleton"
+		a.sprite_frames = skel
+		a.centered = false
+		a.scale = Vector2.ONE * SKELETON_MAP_SCALE
+		a.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		# ступни (90% кадра) чуть позади и правее центра клетки: герой, наступивший на клетку, стоит перед ним
+		a.position = Vector2(14.0 - ArtAssets.FRAME_SIZE * 0.5 * SKELETON_MAP_SCALE, -6.0 - ArtAssets.FRAME_SIZE * 0.9 * SKELETON_MAP_SCALE)
+		var spawning: bool = not _fast_mode() and skel.has_animation("spawn")
+		a.play("spawn" if spawning else "idle")
+		a.animation_finished.connect(func(): if a.animation == "spawn": a.play("idle"))
+		marker.add_child(a)
+		marker.set_meta("anim", a)
+		skeleton_markers_root.add_child(marker)
+		traps.append({"cell": cell_idx, "owner": owner_idx, "kind": kind, "node": marker})
+		return
 
 	var trap_tex: Texture2D = ArtAssets.world_texture("trap_skeleton.png" if kind == "skeleton" else "trap_joker.png")
 	if trap_tex != null: # картинка Волны А3 вместо кружка с буквами
@@ -2295,7 +2532,7 @@ func _artifact_negated(actor_idx: int, aid: String) -> bool:
 		victim.shield_active = false
 		_push_event(I18n.t("log.shield_art") % aname)
 		print("Щит героя (%s) отразил артефакт «%s»" % [victim.display_name(), aname])
-		await get_tree().create_timer(0.8).timeout
+		await _wait_readable(0.8, _take_event_text())
 		return true
 
 	var opts: Array = []
@@ -2312,7 +2549,7 @@ func _artifact_negated(actor_idx: int, aid: String) -> bool:
 	if ans == "black_king_rod" or ans == "hero_shield":
 		_consume_artifact(victim_idx, ans)
 		_push_event(I18n.t("log.cancelled") % [GameData.artifact_name(ans), aname])
-		await get_tree().create_timer(0.8).timeout
+		await _wait_readable(0.8, _take_event_text())
 		return true
 	return false
 
@@ -2326,7 +2563,7 @@ func _hero_negated(hero_owner_idx: int) -> bool:
 		victim.shield_active = false
 		_push_event(I18n.t("log.shield_art") % ability)
 		print("Щит героя (%s) отразил способность «%s»" % [victim.display_name(), ability])
-		await get_tree().create_timer(0.8).timeout
+		await _wait_readable(0.8, _take_event_text())
 		return true
 	if not ("hero_shield" in victim.artifacts):
 		return false
@@ -2340,7 +2577,7 @@ func _hero_negated(hero_owner_idx: int) -> bool:
 	if ans == "hero_shield":
 		_consume_artifact(victim_idx, "hero_shield")
 		_push_event(I18n.t("log.shield_art") % ability)
-		await get_tree().create_timer(0.8).timeout
+		await _wait_readable(0.8, _take_event_text())
 		return true
 	return false
 
@@ -2409,6 +2646,32 @@ func _stat(key: String) -> void:
 # В автотесте и в headless (tests/) все анимации камеры и паузы вступления пропускаются
 func _fast_mode() -> bool:
 	return not force_cinematic and (is_auto_test or DisplayServer.get_name() == "headless")
+
+# --- ЧИТАЕМЫЕ ПАУЗЫ ---
+# Пауза после события. С текстом длится не меньше clamp(1.4 + 0.022 * длина, 1.6, 2.8) с, чтобы сообщение успели прочитать.
+# Тап, клик, Space или Enter завершают её сразу (первые 0.2 с — защита от двойного тапа). В _fast_mode() не ждёт.
+func _wait_readable(seconds: float, text: String = "") -> void:
+	if _fast_mode():
+		return
+	var need: float = seconds
+	if not text.is_empty():
+		need = maxf(seconds, clampf(1.4 + float(text.length()) * 0.022, 1.6, 2.8))
+	_wait_skip = false
+	_waiting_readable = true
+	var t: float = 0.0
+	while t < need and is_inside_tree():
+		await get_tree().process_frame
+		t += get_process_delta_time()
+		if _wait_skip and t >= 0.2:
+			break
+		_wait_skip = _wait_skip and t >= 0.2
+	_waiting_readable = false
+
+# Текст последнего события, ещё не «отдежуренного» паузой (чтобы пауза после события учитывала его длину)
+func _take_event_text() -> String:
+	var t: String = _unread_event
+	_unread_event = ""
+	return t
 
 func _zone_of(step: int) -> String:
 	return ZONE_MOUNTAIN if step <= GameData.PORTAL_FROM else ZONE_DUNGEON
@@ -2543,6 +2806,8 @@ func _on_map_input(event: InputEvent) -> void:
 	elif event is InputEventMouseMotion and _dragging and (event.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
 		if event.position.distance_to(_press_pos) >= TAP_SLOP:
 			_press_moved = true
+		if diorama_mode:
+			return # пока идёт ход, ручной сдвиг камеры заблокирован
 		if _cam_tween != null and _cam_tween.is_valid():
 			_cam_tween.kill()
 		var z: float = camera.zoom.x
@@ -2563,6 +2828,8 @@ func _pinch_start() -> void:
 	_press_moved = true # отпускание пальцев после жеста — не тап по клетке
 
 func _pinch_update() -> void:
+	if diorama_mode:
+		return
 	var pp: Array = _pinch_points()
 	var d: float = pp[0]
 	var mid: Vector2 = pp[1]
@@ -2592,6 +2859,9 @@ func _on_peek_back_pressed() -> void:
 	peek_back_button.visible = false
 
 func _input(event: InputEvent) -> void:
+	if _waiting_readable and ((event is InputEventMouseButton and event.pressed) or (event is InputEventScreenTouch and event.pressed) \
+			or (event is InputEventKey and event.pressed and event.keycode in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER])):
+		_wait_skip = true
 	if _intro_active:
 		var skip: bool = (event is InputEventMouseButton and event.pressed) \
 			or (event is InputEventKey and event.pressed and event.keycode == KEY_SPACE)
@@ -2855,7 +3125,7 @@ func _process(delta: float) -> void:
 		var txt: String = p.display_name()
 		if player_cards[i].text != txt:
 			player_cards[i].text = txt
-		player_cards[i].add_theme_color_override("font_color", _token_color(p))
+		player_cards[i].add_theme_color_override("font_color", _token_color(p).lerp(Color.WHITE, 0.35))
 		var active: bool = i == current_turn and not game_over
 		var sig: String = "%d|%d|%d|%d|%d|%d|%d|%d|%s|%s" % [p.step, p.hero_uses, p.dice_modifier, p.skip_turns, 1 if p.shield_active else 0, 1 if p.is_ai else 0, 1 if p.double_next_roll else 0, 1 if p.advantage_next_roll else 0, p.hero_id, p.base_name] + ai_difficulty + I18n.locale()
 		if sig != _card_sig[i]:
@@ -3401,6 +3671,9 @@ func _try_cell_tap(local_pos: Vector2) -> void:
 		return
 	if players.size() < 2:
 		return
+	if diorama_mode:
+		_on_stage_tap(local_pos)
+		return
 	var world: Vector2 = board_viewport.get_canvas_transform().affine_inverse() * local_pos
 	# Сначала фишки: сведения об игроке открываются и во время чужого движения
 	var token: int = _token_at(world)
@@ -3596,6 +3869,9 @@ func _ask_board_choice(title: String, desc: String, options: Array, highlights: 
 	_board_choice = highlights
 	highlight_layer.set_items(highlights)
 	modal_picks_cells = true
+	var back_to_diorama: bool = diorama_mode # выбор клетки идёт на полной карте, потом вид возвращается
+	if diorama_mode:
+		_set_diorama(false, false)
 	_refresh_view_ui()
 	_show_board_hint(title, desc, highlights)
 	_aim_at_choice(highlights, who)
@@ -3608,6 +3884,8 @@ func _ask_board_choice(title: String, desc: String, options: Array, highlights: 
 	is_modal_open = false
 	_modal_who = -1
 	_refresh_view_ui()
+	if back_to_diorama:
+		_set_diorama(true, false)
 
 	if chosen is String and chosen == "__list__":
 		var list: Array = options.duplicate()
@@ -3855,6 +4133,7 @@ func _close_player_info() -> void:
 # Значимое событие партии: показать в плашке и добавить в ленту (event_log — отдельный, для баланса)
 func _push_event(text: String) -> void:
 	status_label.text = text
+	_unread_event = text
 	recent_events.append({"turn": _turn_number(), "text": text})
 	while recent_events.size() > RECENT_KEEP:
 		recent_events.pop_front()
@@ -3904,6 +4183,8 @@ func _refresh_event_feed() -> void:
 		_event_rows.add_child(row)
 
 func _on_status_input(event: InputEvent) -> void:
+	if _waiting_readable:
+		return # во время паузы тап пропускает её, а не открывает ленту
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
 		_toggle_event_feed()
 

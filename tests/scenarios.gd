@@ -112,6 +112,9 @@ func _run() -> void:
 	await _t_victory_screen()
 	await _t_post_game_controls()
 	await _t_ios_readiness()
+	await _t_ui_v2()
+	await _t_diorama()
+	await _t_wave_all()
 	await _t_ai_difficulty()
 	await _t_onboarding()
 	await _t_dungeon_only()
@@ -992,6 +995,14 @@ func _human(on: bool) -> void:
 	board.is_auto_test = not on
 	board.is_modal_open = false
 
+func _wait_ready_post_move() -> void:
+	for i in 2000:
+		if board.turn_phase == board.TurnPhase.POST_MOVE and not board.is_busy:
+			break
+		await process_frame
+	for i in 10:
+		await process_frame
+
 func _wait_idle(turn_owner: int) -> void:
 	for i in 2000:
 		if board.current_turn == turn_owner and not board.is_busy:
@@ -1375,9 +1386,9 @@ func _t_world_animator() -> void:
 	ArtAssets.clear_monster_frames()
 	ArtAssets.clear_world_cache()
 	var mf: SpriteFrames = ArtAssets.monster_frames("spider")
-	_check(mf != null and mf.get_frame_count("idle") == 2 and mf.get_animation_speed("idle") == 5.5 and mf.get_animation_speed("attack") == 10.0
+	_check(mf != null and mf.get_frame_count("idle") == 2 and mf.get_animation_speed("idle") == 7.5 and mf.get_animation_speed("attack") == 8.0
 		and not mf.get_animation_loop("attack") and ArtAssets.monster_frames("ash_born") != null and ArtAssets.monster_frames("abyss_king") == null,
-		"monster_frames: idle 5.5 FPS, attack 10 FPS без цикла, псевдоним ash_born, нет листа — null")
+		"monster_frames: паук idle 7.5 FPS, attack 8 FPS без цикла, псевдоним ash_born, нет листа — null")
 	wa.reload_monsters()
 	var spider_anim: AnimatedSprite2D = wa._monsters["spider"]["anim"]
 	var spider_static: Sprite2D = vp.get_node("DungeonMonsters/Spider")
@@ -1416,7 +1427,8 @@ func _t_world_animator() -> void:
 	ArtAssets.clear_world_cache()
 	wa.reload_monsters()
 	wa.reload_world()
-	_check(not wa.slot_loaded("white_mage") and not wa.monster_uses_sprites("spider") and spider_static.visible, "без листов карта и чудища возвращаются к статике")
+	_check(not wa.slot_loaded("white_mage") and wa.monster_uses_sprites("spider") and wa.monster_uses_sprites("ash_born") and wa.monster_uses_sprites("abyss_king")
+		and not spider_static.visible and wa.slot_loaded("volcano_plume"), "штатные папки: все 3 чудища на листах, кратер вулкана, тестовых слотов нет")
 
 	# заголовок окна дуэли
 	var dov: DiceOverlay = board.dice_overlay
@@ -1706,10 +1718,12 @@ func _t_monster_escape() -> void:
 	_check(p0.skip_turns == 2, "в конце хода одна атака, а не две")
 
 	await _enter_lair(43, 2)
+	board.force_cinematic = true # без паузы чтения атака проходит мгновенно
 	board._on_roll_button_pressed()
 	_check(board.is_busy and board.roll_button.disabled, "на время атаки партия занята")
 	board._on_roll_button_pressed() # повторное нажатие игнорируется
 	await _wait_idle(1)
+	board.force_cinematic = false
 	_check(board.current_turn == 1 and p0.skip_turns == 2, "ничего не сделал — чудище напало, ход перешёл один раз")
 
 	var session: Node = root.get_node("GameSession")
@@ -1979,7 +1993,7 @@ func _t_art_assets() -> void:
 	_check(GameData.MONSTERS.keys().all(func(mid): return ArtAssets.monster_icon(mid) != null), "загружены картинки всех чудищ")
 	var lairs: Node = board.board_viewport.get_node_or_null("DungeonMonsters")
 	_check(lairs != null and ["Spider", "AshBorn", "AbyssKing"].all(func(n): return lairs.get_node_or_null(n) is Sprite2D and lairs.get_node(n).texture != null)
-		and lairs.get_child_count() == 3, "на поле три чудища с текстурами")
+		and lairs.get_children().filter(func(n): return n is Sprite2D).size() == 3, "на поле три чудища с текстурами")
 	_check(lairs != null and lairs.get_index() > board.board_viewport.get_node("WorldMap").get_index()
 		and lairs.get_index() < board.board_viewport.get_node("WorldCellsLayer").get_index(), "чудища между единой картой и кружками клеток")
 	_human(true)
@@ -2823,6 +2837,216 @@ func _t_ios_readiness() -> void:
 	board._camera_to(board._zone_rect(board.ZONE_ALL).get_center(), board._fit_zoom(), 0.0)
 	_check(board._dev_tools_enabled() and board.auto_test_button.visible, "в Debug-сборке кнопка автотеста видна")
 
+func _t_ui_v2() -> void:
+	print("== Крупный UI и читаемый темп")
+	_check(board.modal_card_grid.columns == 1, "карточки выбора — в одну колонку")
+	_check(is_equal_approx(UITheme.CARD_ICON_SIZE, 152.0), "иконка карточки 152 px")
+	var card: PanelContainer = UITheme.make_card({"title": "Т", "subtitle": "С", "desc": "Описание", "hint": "Н", "note": "П", "tags": ["turn"]}, false, false)
+	var sizes: Array = []
+	for l in card.find_children("*", "Label", true, false):
+		sizes.append(l.get_theme_font_size("font_size"))
+	_check(card.custom_minimum_size.y == 220.0 and sizes.has(38) and sizes.has(28) and sizes.has(30) and sizes.has(26) and sizes.has(24), "шрифты карточки 38/28/30/26, метки 24, высота 220 %s" % str(sizes))
+	card.free()
+	_check(board.modal_title.get_theme_font_size("font_size") >= 38 and board.modal_desc.get_theme_font_size("font_size") >= 30, "заголовок и описание окна крупные")
+	var sl: Label = board.status_label
+	_check(sl.autowrap_mode == TextServer.AUTOWRAP_WORD_SMART and not sl.clip_text and sl.text_overrun_behavior == TextServer.OVERRUN_NO_TRIMMING
+		and sl.get_theme_font_size("font_size") == 32, "плашка события: перенос строк, без многоточия, 32 px")
+	_check(DiceOverlay.Die.SIDE == 164.0 and is_equal_approx(DiceOverlay.HOLD_TURN, 1.35) and is_equal_approx(DiceOverlay.HOLD_DUEL, 1.6) and is_equal_approx(DiceOverlay.SPIN_TIME, 0.65), "кубик 164 px, вращение 0.65 с, удержание 1.35 / 1.6 с")
+
+	# в быстром режиме паузы мгновенны
+	var t0: int = Time.get_ticks_msec()
+	await board._wait_readable(2.0, "Длинное сообщение, которое в обычной игре читают заметно дольше обычного")
+	var dice: DiceOverlay = board.dice_overlay
+	dice.fast_mode = true
+	await dice.show_turn_roll("Х", Color.RED, [3], 3, false, 0, 3)
+	_check(Time.get_ticks_msec() - t0 < 200, "в fast_mode _wait_readable и кубик не ждут")
+
+	# не-быстрый режим: тап прерывает паузу (время игры = реальное)
+	var old_scale: float = Engine.time_scale
+	Engine.time_scale = 1.0
+	board.force_cinematic = true
+	var done: Array = [false]
+	var runner := func():
+		await board._wait_readable(4.0)
+		done[0] = true
+	var t1: int = Time.get_ticks_msec()
+	runner.call()
+	await create_timer(0.5, true, false, true).timeout
+	var tap := InputEventMouseButton.new()
+	tap.button_index = MOUSE_BUTTON_LEFT
+	tap.pressed = true
+	board._input(tap)
+	await create_timer(0.3, true, false, true).timeout
+	_check(done[0] and Time.get_ticks_msec() - t1 < 1800, "тап досрочно завершает _wait_readable (%d мс)" % (Time.get_ticks_msec() - t1))
+	# защита 0.2 с от случайного двойного тапа
+	done[0] = false
+	runner.call()
+	board._input(tap)
+	await create_timer(0.1, true, false, true).timeout
+	_check(not done[0], "тап в первые 0.2 с игнорируется")
+	await create_timer(0.3, true, false, true).timeout
+	board._input(tap)
+	await create_timer(0.3, true, false, true).timeout
+	_check(done[0], "повторный тап завершает паузу")
+	# кубик: тап в удержании закрывает панель
+	dice.fast_mode = false
+	var t2: int = Time.get_ticks_msec()
+	var dice_run := func():
+		await dice.show_turn_roll("Х", Color.RED, [4], 4, false, 0, 4)
+	dice_run.call()
+	await create_timer(1.0, true, false, true).timeout
+	_check(not dice.is_idle(), "кубик ещё держит результат")
+	dice._input(tap)
+	await create_timer(0.5, true, false, true).timeout
+	_check(dice.is_idle() and Time.get_ticks_msec() - t2 < 2000, "тап закрывает кубик досрочно (%d мс)" % (Time.get_ticks_msec() - t2))
+	dice.fast_mode = true
+	board.force_cinematic = false
+	Engine.time_scale = old_scale
+
+func _t_diorama() -> void:
+	print("== Диорама: полка, клетки, герои, чудища, переключение вида")
+	var st: DioramaStage = board.diorama_stage
+	_check(st != null and st.get_parent() == board.board_viewport, "DioramaStage смонтирована в SubViewport поля")
+	_check(ResourceLoader.exists(DioramaStage.FAR_PATH) and ResourceLoader.exists(DioramaStage.LEDGE_PATH) and st._far_tex != null and st._ledge_tex != null, "слои биома загружены")
+	_check(is_equal_approx(DioramaStage.CELL_SPACING, 220.0), "шаг клеток 220")
+	_check(not board.diorama_mode, "в headless по умолчанию карта")
+	var left_i: int = 0 if board.players[0].side == "left" else 1
+	_setup(10, 55)
+	board.current_turn = left_i
+	_check(st.cell_kind(4)["icon"] == "✕" and st.cell_kind(5)["icon"] == "→10" and st.cell_kind(16)["icon"] == "⚔" and st.cell_kind(23)["icon"] == "?",
+		"клетки левой ветки: пропуск, телепорт, междусобойчик, артефакт")
+	board.current_turn = 1 - left_i
+	_check(st.cell_kind(7)["icon"] == "✕" and st.cell_kind(12)["icon"] == "⚔" and st.cell_kind(16)["icon"] == "⚡", "клетки правой ветки отличаются от левой")
+	_check(st.cell_kind(0)["label"] == I18n.t("cell.start_short") and st.cell_kind(33)["icon"] == "🌀" and st.cell_kind(44)["icon"] == "☠"
+		and st.cell_kind(53)["icon"] == "⚡" and st.cell_kind(32)["icon"] == "←29" and st.cell_kind(90)["icon"] == "★",
+		"общий трек: старт, портал, логово, толчок, телепорт назад, финиш")
+	_check(st.cell_kind(5)["fill"] != st.cell_kind(4)["fill"] and st.cell_kind(1)["icon"].is_empty(), "цвет по типу клетки")
+	# монстры на своих логовах
+	var lairs_ok: bool = st._monster_nodes.size() == 3
+	for mid in GameData.MONSTERS:
+		var m: Dictionary = GameData.MONSTERS[mid]
+		lairs_ok = lairs_ok and st._monster_nodes.has(mid) and is_equal_approx(st._monster_home[mid].x, st.stage_x((float(m["min"]) + float(m["max"])) / 2.0))
+	_check(lairs_ok, "три чудища стоят на своих логовах")
+	# герои
+	board.current_turn = 0
+	_setup(50, 55)
+	st.refresh()
+	var a: Dictionary = st.actor_state(0)
+	var b: Dictionary = st.actor_state(1)
+	_check(a["visible"] and b["visible"] and is_equal_approx(a["stage_x"], st.stage_x(50)) and is_equal_approx(b["stage_x"], st.stage_x(55)), "на общем треке видны оба героя на своих клетках")
+	_setup(60, 60)
+	st.refresh()
+	st.refresh() # второй кадр: герои уже стоят
+	a = st.actor_state(0)
+	b = st.actor_state(1)
+	_check(is_equal_approx(b["stage_x"] - a["stage_x"], DioramaStage.PAIR_SHIFT * 2.0) and not a["facing_left"] and b["facing_left"], "на одной клетке разведены и смотрят друг на друга")
+	_setup(10, 12)
+	st.refresh()
+	_check(st.actor_state(0)["visible"] and not st.actor_state(1)["visible"], "на Горе виден только активный герой своей ветки")
+	board.current_turn = 1
+	st.refresh()
+	_check(st.actor_state(1)["visible"] and not st.actor_state(0)["visible"], "при смене хода полка переключается на другого игрока")
+	board.current_turn = 0
+	# переключение вида
+	board._set_diorama(true)
+	_check(board.diorama_mode and st.camera.is_current() and board.route_strip.visible and not board.hud.get_node("%ZoomInButton").visible, "диорама: своя камера, полоска маршрута, зум спрятан")
+	_setup(50, 55)
+	board._sync_actors()
+	_check(board.players[0].actor.visible and board.players[0].actor.global_position.y > DioramaStage.ORIGIN.y - 1.0, "актёры стоят на полке диорамы")
+	var tap_world: Vector2 = DioramaStage.ORIGIN + Vector2(st.stage_x(53), st.cell_y())
+	st.cam_x = st.stage_x(53)
+	var hit: Dictionary = st.hit_test(tap_world)
+	_check(hit.get("kind", "") == "cell" and hit["idx"] == 53 and hit["lane"] == "shared", "тап по овалу даёт клетку 53")
+	var before: float = st.cam_x
+	st.pan_by(Vector2(-300.0, 0.0))
+	_check(st.cam_x > before and st._free, "свайп листает полку")
+	st.follow()
+	_check(not st._free, "follow возвращает камеру к герою")
+	# выбор клетки на карте: временный возврат на карту
+	_human(true)
+	var opts: Array = [{"label": "5", "value": 5}]
+	var hl: Array = [{"kind": "self", "pos": board.players[0].route[5], "label": "", "value": 5}]
+	board._ask_board_choice("Тест", "Выберите клетку", opts, hl, 0)
+	await process_frame
+	_check(not board.diorama_mode and board.camera.is_current() and board.modal_picks_cells, "выбор клетки автоматически открывает карту")
+	board._modal_selected.emit(5)
+	await process_frame
+	_check(board.diorama_mode and st.camera.is_current(), "после выбора возвращается диорама")
+	board._set_diorama(false, false)
+	_check(not board.diorama_mode and board.camera.is_current() and board.players[0].actor.visible and board.hud.get_node("%ZoomInButton").visible, "возврат на карту: камера карты, зум виден")
+	_check(board.get("map_toggle_button") == null and board.get("_diorama_pref") == null, "кнопки ручного переключения нет")
+	# полка всегда поверх фона (регресс: far[1] перекрывал ledge[0])
+	var far_last: int = -1
+	var ledge_first: int = 9999
+	for s in st._far_sprites:
+		far_last = maxi(far_last, s.get_index())
+	for s in st._ledge_sprites:
+		ledge_first = mini(ledge_first, s.get_index())
+	_check(far_last < ledge_first, "все спрайты полки идут в дереве после дальнего фона")
+	# чудища стоят на полке, опущены ниже прежних 0.07
+	var monsters_low: bool = true
+	for mid in st._monster_home:
+		monsters_low = monsters_low and st._monster_home[mid].y >= st.shelf_y() + st.height * 0.14 and st._monster_home[mid].y <= st.cell_y()
+	_check(monsters_low, "чудища на жёлтой поверхности позади овалов")
+	_check(DioramaStage.HERO_LIFT >= 18.0 and DioramaStage.HERO_LIFT <= 22.0, "герой приподнят над центром овала")
+	board.players[0].actor.show_ground_ring = true
+
+	# автоматический режим: диорама только на время хода
+	_setup(1, 1)
+	_human(true)
+	board.force_cinematic = true
+	board.test_rolls.assign([2])
+	board._execute_turn()
+	var seen_on: bool = false
+	var seen_focus: int = -9
+	for i in 600:
+		await process_frame
+		if board.diorama_mode:
+			seen_on = true
+			seen_focus = st.focus_player
+			_check(not board.hud.get_node("%ZoomInButton").visible and board.route_strip.visible, "во время хода: полоска маршрута, зум скрыт")
+			break
+	_check(seen_on and seen_focus == 0 and board._diorama_depth >= 1, "ход включает диораму на ходящего")
+	await _wait_ready_post_move()
+	_check(not board.diorama_mode and board._diorama_depth == 0 and board.hud.get_node("%ZoomInButton").visible, "после хода возвращается карта")
+	_check(board.players[0].actor.show_ground_ring, "на карте кольцо у героя снова рисуется")
+	board._end_turn()
+	await _wait_idle(1)
+
+	# перемещение соперника артефактом: фокус на двигаемом игроке,
+	_setup(40, 60)
+	board.current_turn = 0
+	_human(true)
+	_give(0, "lords_mark")
+	_choices([-2])
+	board._use_artifact(0, "lords_mark")
+	var focus_seen: Array = []
+	for i in 600:
+		await process_frame
+		if board.diorama_mode and not focus_seen.has(st.focus_player):
+			focus_seen.append(st.focus_player)
+		if board.players[1].step != 60 and not board.diorama_mode and board._diorama_depth == 0:
+			break
+	_check(focus_seen.has(1), "движение соперника артефактом показывает его на диораме")
+	_check(not board.diorama_mode and board._diorama_depth == 0, "после артефакта снова карта")
+
+	# пропуск хода идёт на карте
+	_setup(1, 1)
+	_human(true)
+	board.players[0].skip_turns = 1
+	board.test_rolls.clear()
+	board._execute_turn()
+	var skip_on: bool = false
+	for i in 40:
+		await process_frame
+		skip_on = skip_on or board.diorama_mode
+	_check(not skip_on, "пропуск хода диораму не включает")
+	board.force_cinematic = false
+	_setup(10, 12)
+	_human(false)
+	board._reset_turn_state()
+	board.is_busy = false
+
 func _t_post_game_controls() -> void:
 	print("== Меню ≡ и «Итоги» после конца партии")
 	var old_path: String = SaveManager.path
@@ -2915,4 +3139,211 @@ func _t_post_game_controls() -> void:
 	SaveManager.force_enabled = false
 	SaveManager.path = old_path
 	_human(false)
+	_setup(0, 0)
+
+# Диорама включена (вуаль перехода прошла), актёры уже знают, что быстрый режим выключен
+func _wait_diorama_on() -> void:
+	for k in 120:
+		if board.diorama_mode and board.diorama_stage.active:
+			break
+		await process_frame
+	board._sync_actors()
+
+# ---------------------------------------------------------------- Волны А1–А3: герои 6/6, чудища 3/3, скелет, вулкан, символы
+func _t_wave_all() -> void:
+	print("== Волны А1–А3: герои 6/6, чудища, скелет Скайрона, вулкан, символы карты")
+	ArtAssets.clear_hero_frames()
+	ArtAssets.clear_monster_frames()
+	ArtAssets.clear_world_cache()
+	var tex_token: Texture2D = load("res://assets/art/tokens/token_red.png")
+	var a := HeroActor.new()
+	board.add_child(a)
+	a.fast_mode = true
+	var spr: AnimatedSprite2D = a.get_node("Body/Sprite")
+	var all_live: bool = true
+	for hid in ["charlie", "jane", "fatih", "chuck", "skairon", "false_richard"]:
+		a.configure(hid, Color.RED, tex_token)
+		all_live = all_live and ArtAssets.hero_frames(hid) != null and a.uses_sprites()
+	_check(all_live, "все 6 героев живые: hero_frames != null и uses_sprites()")
+
+	# все упакованные листы не шире 4096 px (мобильный GPU)
+	var wide: Array = []
+	for dir in ["res://assets/art/characters/", "res://assets/art/monsters/", "res://assets/art/world/"]:
+		for f in DirAccess.get_files_at(dir):
+			if f.ends_with(".png"):
+				var t: Texture2D = load(dir + f)
+				if t.get_width() > 4096:
+					wide.append(f)
+	_check(wide.is_empty(), "все спрайт-листы не шире 4096 px %s" % str(wide))
+
+	# Чак
+	a.configure("chuck", Color.RED, tex_token)
+	var sf: SpriteFrames = spr.sprite_frames
+	_check(sf.get_frame_count("idle") == 4 and sf.get_frame_count("run") == 6 and sf.get_frame_count("action") == 12 and sf.get_frame_count("hit") == 4
+		and not a.has_flight_move() and not a.has_blink_move() and not a.has_leap_move(), "Чак: idle 4, огненный бег 6, удар знаменем 12, удар 4; бегает по клеткам")
+	a.play_cast()
+	var chuck_cast: bool = spr.animation == "action"
+	a.play_idle()
+	_check(chuck_cast, "у Чака сила, артефакты и победа играют action")
+	# Скайрон: трёхфазный полёт стаей воронов
+	a.configure("skairon", Color.RED, tex_token)
+	sf = spr.sprite_frames
+	_check(a.has_flight_move() and not a.has_blink_move() and sf.get_frame_count("idle") == 16 and sf.get_animation_speed("idle") == ArtAssets.LONG_IDLE_FPS
+		and sf.get_frame_count("action") == 16 and sf.get_frame_count("hit") == 4
+		and sf.get_frame_count("run_start") == 8 and sf.get_frame_count("run") == 8 and sf.get_frame_count("run_end") == 8,
+		"Скайрон: idle 16 (8 FPS), action 16, hit 4; полёт стаей 8 + 8 + 8")
+	_check(sf.get_meta("feet_run") == sf.get_meta("feet_idle") and sf.get_meta("feet_run_start") == sf.get_meta("feet_idle")
+		and sf.get_meta("feet_run_end") == sf.get_meta("feet_idle"), "стая воронов летит на уровне корпуса (feet_run* = feet_idle)")
+	# Лжеричард VII: прыжок с ударом меча
+	a.configure("false_richard", Color.RED, tex_token)
+	sf = spr.sprite_frames
+	_check(a.has_leap_move() and not a.has_flight_move() and not a.has_blink_move() and sf.get_frame_count("leap") == 7 and not sf.get_animation_loop("leap")
+		and sf.get_frame_count("idle") == 16 and sf.get_frame_count("action") == 12 and sf.get_frame_count("hit") == 4,
+		"Лжеричард VII: leap 7 кадров без цикла, idle 16, action 12, hit 4")
+	var grounded: bool = true
+	for anim in ["idle", "leap", "action", "hit"]:
+		spr.animation = anim
+		var row: int = sf.get_meta("feet_" + anim, -1)
+		grounded = grounded and row > 0 and is_equal_approx(spr.position.y + (spr.offset.y + row) * HeroActor.SPRITE_SCALE, HeroActor.FEET_Y)
+	_check(grounded, "у Ричарда ступни idle, leap, action и hit на одной линии")
+	a.fast_mode = false
+	Engine.time_scale = 40.0
+	a.play_leap(0.6)
+	var leap_fps: float = sf.get_animation_speed("leap") * spr.speed_scale
+	_check(a.is_leaping() and is_equal_approx(HeroActor.LEAP_IMPACT_FRAME / leap_fps, 0.6), "play_leap: кадр удара мечом ровно в миг приземления")
+	for k in 200:
+		if not a.is_leaping():
+			break
+		await process_frame
+	_check(spr.animation == "idle" and a.state == HeroActor.State.IDLE and spr.speed_scale == 1.0, "после прыжка Ричард в idle, скорость листа сброшена")
+	a.fast_mode = true
+	a.play_leap(0.6)
+	_check(not a.is_leaping() and spr.animation == "idle", "в быстром режиме прыжок мгновенный")
+	Engine.time_scale = TEST_TIME_SCALE
+	a.queue_free()
+
+	# прыжок по полю: якорь едет по маршруту, на карте и на диораме
+	_setup(36, 40)
+	var hero_was: String = p0.hero_id
+	p0.actor.configure("false_richard", Color.RED, tex_token)
+	board._sync_actors()
+	await board._animate_walk(p0, 36, 41)
+	_check(p0.sprite.global_position == p0.route[41] + p0.offset, "быстрый режим: Ричард сразу на целевой клетке")
+	board.force_cinematic = true
+	Engine.time_scale = 1.0 # прыжок длится ~0.9 с: успеваем посмотреть его по кадрам
+	board._begin_diorama_action(0)
+	await _wait_diorama_on()
+	var mid_frac: Array = []
+	var leap_done: Array = [false]
+	var run := func():
+		await board._animate_walk(p0, 41, 46)
+		leap_done[0] = true
+	run.call()
+	for k in 400:
+		if leap_done[0]:
+			break
+		if p0.actor.is_leaping():
+			mid_frac.append(board.diorama_stage._frac[0])
+		await process_frame
+	var monotonic: bool = mid_frac.size() > 2
+	for k in range(1, mid_frac.size()):
+		monotonic = monotonic and mid_frac[k] >= mid_frac[k - 1] - 0.01 and mid_frac[k] <= 46.01
+	_check(leap_done[0] and p0.sprite.global_position.is_equal_approx(p0.route[46] + p0.offset) and p0.actor.state == HeroActor.State.IDLE,
+		"_animate_leap: Ричард приземляется на клетке 46 в idle")
+	_check(monotonic, "на диораме прыжок идёт по дорожке клеток вперёд без скачков (%d кадров)" % mid_frac.size())
+	Engine.time_scale = TEST_TIME_SCALE
+	await board._animate_jump(p0, 50)
+	_check(p0.sprite.global_position.is_equal_approx(p0.route[50] + p0.offset) and p0.actor.state == HeroActor.State.IDLE, "телепорт Ричарда — тоже прыжок")
+	board._end_diorama_action()
+	board.force_cinematic = false
+	p0.actor.configure(hero_was, Color.RED, tex_token)
+
+	# чудища: листы idle + attack на карте и на диораме
+	var counts: Dictionary = {"spider": [10, 4], "ash_born": [10, 10], "abyss_king": [4, 4]}
+	var frames_ok: bool = true
+	for mid in counts:
+		var mf: SpriteFrames = ArtAssets.monster_frames(mid)
+		frames_ok = frames_ok and mf != null and mf.get_frame_count("idle") == counts[mid][0] and mf.get_frame_count("attack") == counts[mid][1]
+		frames_ok = frames_ok and mf.get_animation_loop("idle") and not mf.get_animation_loop("attack")
+	_check(frames_ok, "чудища: паук 10 + 4, рождённый в пепле 10 + 10, король бездны 4 + 4 (idle цикл, attack без цикла)")
+	var wa: WorldAnimator = board.world_animator
+	var ds: DioramaStage = board.diorama_stage
+	_check(counts.keys().all(func(m): return wa.monster_uses_sprites(m) and ds.monster_uses_sprites(m)), "все 3 чудища анимированы и в WorldAnimator, и в DioramaStage")
+	var spider_d: AnimatedSprite2D = ds._monster_nodes["spider"]
+	board.force_cinematic = true
+	board._begin_diorama_action(0)
+	var lunge_done: Array = [false]
+	var lunge := func():
+		await ds.lunge("spider", 1.0)
+		lunge_done[0] = true
+	lunge.call()
+	var saw_attack: bool = spider_d.animation == "attack"
+	for k in 200:
+		if lunge_done[0] and spider_d.animation == "idle":
+			break
+		await process_frame
+	_check(saw_attack and spider_d.animation == "idle", "выпад на диораме играет attack и возвращает idle")
+	board._end_diorama_action()
+	board.force_cinematic = false
+
+	# скелет Скайрона: живой на карте и на диораме, чисто исчезает
+	var skf: SpriteFrames = ArtAssets.skeleton_frames()
+	_check(skf != null and skf.get_frame_count("spawn") == 8 and skf.get_frame_count("idle") == 5 and skf.get_frame_count("despawn") == 8
+		and not skf.get_animation_loop("spawn") and skf.get_animation_loop("idle") and not skf.get_animation_loop("despawn"),
+		"skeleton_frames: spawn 8, idle 5 (цикл), despawn 8")
+	_setup(40, 44)
+	board._spawn_trap(48, 0, "skeleton")
+	board._spawn_trap(49, 0, "joker")
+	var sk_node: Node2D = board.traps[0]["node"]
+	var sk_anim: AnimatedSprite2D = sk_node.get_meta("anim") if sk_node.has_meta("anim") else null
+	_check(sk_anim != null and sk_anim.animation == "idle" and sk_node.get_parent() == board.skeleton_markers_root
+		and not board.traps[1]["node"].has_meta("anim"), "на карте скелет — AnimatedSprite2D (быстрый режим сразу idle), Джокер — значок")
+	ds._sync_skeletons(false)
+	_check(ds.skeleton_count() == 1, "на диораме стоит один скелет (Джокер рисуется значком)")
+	board._remove_trap(board.traps[0])
+	ds._sync_skeletons(true)
+	await process_frame
+	_check(not is_instance_valid(sk_node) and ds.skeleton_count() == 0, "в быстром режиме сработавший скелет удаляется сразу и с карты, и с диорамы")
+	board._clear_traps()
+	board.force_cinematic = true
+	Engine.time_scale = 1.0
+	board._begin_diorama_action(0)
+	await _wait_diorama_on()
+	board._spawn_trap(48, 0, "skeleton")
+	sk_node = board.traps[0]["node"]
+	sk_anim = sk_node.get_meta("anim")
+	var spawn_first: bool = sk_anim.animation == "spawn"
+	await process_frame
+	var d_skel: AnimatedSprite2D = ds._skeletons.values()[0] if ds.skeleton_count() == 1 else null
+	_check(spawn_first and d_skel != null and d_skel.animation == "spawn", "призыв: скелет выходит из дыма (spawn) на карте и на диораме")
+	for k in 200:
+		if sk_anim.animation == "idle":
+			break
+		await process_frame
+	_check(sk_anim.animation == "idle" and sk_anim.is_playing(), "после spawn — цикл idle")
+	board._remove_trap(board.traps[0])
+	await process_frame
+	var despawn_seen: bool = is_instance_valid(sk_node) and sk_anim.animation == "despawn" and is_instance_valid(d_skel) and d_skel.animation == "despawn"
+	for k in 200:
+		if not is_instance_valid(sk_node) and not is_instance_valid(d_skel):
+			break
+		await process_frame
+	_check(despawn_seen and not is_instance_valid(sk_node) and not is_instance_valid(d_skel) and ds.skeleton_count() == 0,
+		"сработавший скелет уходит в дым (despawn), узлы удаляются без остатка")
+	Engine.time_scale = TEST_TIME_SCALE
+	board._end_diorama_action()
+	board.force_cinematic = false
+
+	# кратер вулкана и слой символов
+	var plume: Node2D = wa.slot_node("volcano_plume")
+	_check(plume is AnimatedSprite2D and plume.sprite_frames.get_frame_count("anim") == 16 and plume.sprite_frames.get_animation_speed("anim") == 8.0
+		and plume.sprite_frames.get_frame_texture("anim", 0).get_size() == Vector2(256, 192), "кратер вулкана: 16 кадров 256×192, 8 FPS, цикл")
+	var vp: Node = board.board_viewport
+	var sym: Sprite2D = board.symbols_overlay
+	var cells: Sprite2D = vp.get_node("WorldCellsLayer")
+	_check(sym != null and sym.texture != null and sym.texture.get_size() == Vector2(2048, 2979) and sym.visible
+		and sym.position == cells.position and sym.scale == cells.scale and sym.centered == cells.centered,
+		"SymbolsOverlay: PvP_Symbols.png 2048×2979 ложится 1:1 на PvP_Cells.png")
+	_check(sym.get_parent() == vp and cells.get_index() < sym.get_index() and sym.get_index() < vp.get_node("HighlightLayer").get_index()
+		and sym.get_index() < vp.get_node("Players").get_index(), "символы над кружками клеток, под подсветкой и героями")
 	_setup(0, 0)

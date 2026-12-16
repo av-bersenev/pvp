@@ -19,7 +19,7 @@
 
 ---
 
-## Что уже получено (статус на 2026-12-09)
+## Что уже получено (статус на 2026-12-16)
 
 | Ассет | Файл | Размер | Статус | Заметки |
 |---|---|---|---|---|
@@ -29,7 +29,8 @@
 | **Волна 1: 6 портретов + 2 фишки** | `assets/art/heroes/`, `assets/art/tokens/` | `512×512` / `256×256` | `[x] В игре (2026-12-08-03)` | Портреты во всех медальонах, драфте, VS, энциклопедии, окне соперника; фишки на поле будут заменены живыми героями Волн А0–А1 |
 | **Волна 2: Интерфейс HUD и иконка приложения** | `assets/art/ui/` (7 файлов) | `512×512` / `1024×1024` | `[x] В игре (2026-12-08-02)` | `icon_die`, `icon_menu`, `icon_settings`, `icon_zoom_in`, `icon_zoom_out`, `parchment_frame`, `app_icon` |
 | **Волна 3: Артефакты** | `assets/art/artifacts/` (17 из 18) | `384×384` RGB | `[x] 17/18 в игре (2026-12-08-02)` | `art_void_lasso.png` пока отложен; 3 бонусных артефакта в резерве `v1.1+` |
-| **Волна 3: 3 чудища (статика)** | `assets/art/monsters/` (3 шт.) | `512×512` RGBA | `[x] В игре (2026-12-08-04)` | Референс для покадровых `idle` + `attack` в Волне А2 |
+| **Волна 3: 3 чудища (статика)** | `assets/art/monsters/` (3 шт.) | `512×512` RGBA | `[x] В игре (2026-12-08-04)` | Запасной вид без листов Волны А2 (сейчас все 3 чудища покадровые) |
+| **Слой символов и стрелок телепортов** | `assets/PvP_Symbols.png` | `2048×2979` RGBA (`~120 КБ`) | `[x] В игре (2026-12-16-01)` | `SymbolsOverlay` 1:1 поверх `PvP_Cells.png`, под подсветкой и героями; копия `PvP_Symbols_2048x2979_v2.png` без пересжатия |
 
 ---
 
@@ -54,20 +55,25 @@
 Те же 4 базовые анимации (или фирменные: `blink_out`/`blink_in`, `run_start`/`run`/`run_end`, `cast` · `256×256` кадр RGBA, героические пропорции не чиби) по референсам портретов:
 - `[x]` **Джейн** — `hero_jane_{idle(4),blink_out(9),blink_in(6),action(16),cast(14),hit(4)}.png` *(готово и подключено: дымовой телепорт, 16-кадровая печать на силу героя, рунический круг `cast` на артефакты/победу)*
 - `[x]` **Фатих** — `hero_fatih_{idle(12),run_start(5),run(6),run_end(6),action(4),hit(4)}.png` *(готово и подключено: перелистывание страниц в покое, 3-фазный полёт, фиолетовая печать, удар)*
-- `[ ]` **Чак Кроули** — `hero_chuck_{idle,run,action,hit}.png`
-- `[ ]` **Скайрон** — `hero_skairon_{idle,run,action,hit}.png`
-- `[ ]` **Лжеричард VII** — `hero_richard_{idle,run,action,hit}.png`
+- `[x]` **Чак Кроули** — `hero_chuck_{idle(4),run(6),action(12),hit(4)}.png` *(готово и подключено 2026-12-16-01: огненный рывок, удар знаменем с огнём на силу, артефакты и победу)*
+- `[x]` **Скайрон** — `hero_skairon_{idle(16),run_start(8),run(8),run_end(8),action(16),hit(4)}.png` *(готово и подключено 2026-12-16-01: 3-фазный полёт стаей воронов, нарезан из сетки 8×6)*
+- `[x]` **Лжеричард VII** — `hero_richard_{idle(16),action(12),leap(7),hit(4)}.png` *(готово и подключено 2026-12-16-01: героический прыжок `leap` по дуге к целевой клетке, удар меча в лёд в миг приземления; `action` — поднятие ледяного меча, фигура 0.8 от `idle`, чтобы замах влез в кадр)*
+
+**Итог Волны А1: живые герои `6/6`.**
 
 ### Волна А2 — Покадровые анимации 3 чудищ Подземелья (`idle` + `attack`)
 *Сдача:* сетки **2×2 (`1024×1024`, 4 кадра)** по референсам `monster_{spider,ashborn,abyss_king}.png`; в игру `384×384` кадр RGBA (`assets/art/monsters/`).
-- `[ ]` **Паук-Сапиенс:** `monster_spider_idle.png` (4 к.) + `monster_spider_attack.png` (4 к.)
-- `[ ]` **Рождённый в пепле:** `monster_ashborn_idle.png` (4 к.) + `monster_ashborn_attack.png` (4 к.)
-- `[ ]` **Король Бездны:** `monster_abyss_king_idle.png` (4 к.) + `monster_abyss_king_attack.png` (4 к.)
+- `[x]` **Паук-Сапиенс:** `monster_spider_idle.png` (10 к. из 60, 7.5 FPS) + `monster_spider_attack.png` (4 к., 8 FPS)
+- `[x]` **Рождённый в пепле:** `monster_ashborn_idle.png` (10 к. из 72, 7.5 FPS) + `monster_ashborn_attack.png` (10 ключевых из 16: розжиг, пик пламени, затухание; 12 FPS)
+- `[x]` **Король Бездны:** `monster_abyss_king_idle.png` (4 к., 5.5 FPS) + `monster_abyss_king_attack.png` (4 к., хлопок с молнией, 8 FPS)
+
+**Итог Волны А2: `3/3` (2026-12-16-01)** — анимированы на карте (`WorldAnimator`) и на 2.5D-диораме (`DioramaStage`: `idle` в покое, `attack` при выпаде). Кадры художника `384×384` взяты как есть (`pack_spritesheet.gd --raw`), все полоски `≤ 4096 px`.
 
 ### Волна А3 — Живой мир: миньоны и объекты Горы + Подземелья (по `PvP_Mountain_Objects_With_Volcano.png`)
 *Реестр позиций и FPS:* [ANIMATION_MAP.md](ANIMATION_MAP.md). Папка: `assets/art/world/`.
 - **Покадровые (сетки 2×2 = 4 кадра → полоска PNG RGBA, 12 шт.):**
-  - Вулкан (`512×384` кадр): `[ ]` `obj_volcano_plume_idle.png`
+  - Вулкан: `[x]` `obj_volcano_plume_idle.png` — 16 из 48 кадров исходника, кадр `256×192`, полоска `4096×192`, 8 FPS (2026-12-16-01)
+  - Призванный скелет Скайрона (`256×256` кадр, 2026-12-16-01): `[x]` `npc_skeleton_shadow_spawn.png` (8 к., 14 FPS), `[x]` `npc_skeleton_shadow_idle.png` (5 к., 6 FPS, цикл), `[x]` `npc_skeleton_shadow_despawn.png` (8 к., 14 FPS) — живой скелет вместо значка ловушки на карте и на диораме
   - 8 миньонов Горы (`256×256` / `192×192` кадр): `[ ]` `npc_mountain_troll_idle.png`, `[ ]` `npc_bat_small_idle.png`, `[ ]` `npc_gargoyle_idle.png`, `[ ]` `npc_white_mage_idle.png`, `[ ]` `npc_crimson_mystic_idle.png`, `[ ]` `npc_pink_drake_idle.png`, `[ ]` `npc_pink_imp_idle.png`, `[ ]` `npc_emerald_serpent_idle.png`
   - Механизмы и дым (`256×256` кадр): `[ ]` `obj_catapult_left_anim.png`, `[ ]` `obj_catapult_right_anim.png`, `[ ]` `obj_smoke_puff_anim.png`
 - **Статичные 1-кадровые PNG RGBA (оживляются кодом/шейдерами в 60 FPS, 11 шт.):**

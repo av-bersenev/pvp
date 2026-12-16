@@ -21,7 +21,8 @@ void fragment() {
 }
 """
 
-enum State { IDLE, RUN, ACTION, HIT, BLINK }
+enum State { IDLE, RUN, ACTION, HIT, BLINK, LEAP }
+const LEAP_IMPACT_FRAME: int = 5 # кадр листа leap, на котором меч входит в землю (герой приземлился)
 
 var hero_id: String = ""
 var player_color: Color = Color.WHITE
@@ -55,6 +56,13 @@ class Over extends Node2D:
 	func _draw() -> void:
 		if actor != null:
 			actor._draw_over(self)
+
+var show_ground_ring: bool = true : set = set_show_ground_ring
+
+func set_show_ground_ring(v: bool) -> void:
+	if v != show_ground_ring:
+		show_ground_ring = v
+		queue_redraw()
 
 func _init() -> void:
 	_body = Node2D.new()
@@ -121,6 +129,33 @@ func has_blink_move() -> bool:
 func has_flight_move() -> bool:
 	return uses_sprites() and _anim.sprite_frames.has_animation("run") \
 		and _anim.sprite_frames.has_animation("run_start") and _anim.sprite_frames.has_animation("run_end")
+
+# Герой перемещается героическим прыжком (Лжеричард VII): лист leap
+func has_leap_move() -> bool:
+	return uses_sprites() and _anim.sprite_frames.has_animation("leap")
+
+# Прыжок с ударом меча. land_time — через сколько секунд герой коснётся земли: скорость листа
+# подгоняется так, чтобы кадр удара LEAP_IMPACT_FRAME начался ровно в этот миг. Высоту дуги задаёт set_leap_lift.
+func play_leap(land_time: float = 0.6) -> void:
+	if not has_leap_move():
+		return
+	if fast_mode:
+		play_idle()
+		return
+	_kill_oneshot()
+	state = State.LEAP
+	_hold_hit = false
+	var fps: float = _anim.sprite_frames.get_animation_speed("leap")
+	_anim.speed_scale = (LEAP_IMPACT_FRAME / fps) / maxf(0.05, land_time)
+	_anim.play("leap")
+
+func is_leaping() -> bool:
+	return state == State.LEAP and _anim.animation == "leap" and _anim.is_playing()
+
+# Подъём тела над землёй во время прыжка (тень остаётся на клетке)
+func set_leap_lift(v: float) -> void:
+	if state == State.LEAP:
+		_body.position.y = -v
 
 func play_run_start() -> void:
 	if fast_mode or not has_flight_move():
@@ -338,13 +373,14 @@ func reset_pose() -> void:
 func _kill_oneshot() -> void:
 	if _oneshot != null and _oneshot.is_valid():
 		_oneshot.kill()
+	_anim.speed_scale = 1.0
 	_body.position = Vector2.ZERO
 	_body.scale = Vector2.ONE
 
 func _on_anim_finished() -> void:
 	if state == State.HIT and _hold_hit and is_stunned:
 		return # поза оглушения: остаёмся на последнем кадре hit
-	if state in [State.ACTION, State.HIT]:
+	if state in [State.ACTION, State.HIT, State.LEAP]:
 		play_idle()
 
 func _process(delta: float) -> void:
@@ -376,9 +412,10 @@ func _draw() -> void:
 	# тень и кольцо принадлежности игроку на земле
 	var ground := Vector2(0, GROUND_Y)
 	_draw_ellipse(ground, Vector2(28, 10.5), Color(0, 0, 0, 0.42), true)
-	_draw_ellipse(ground, Vector2(25, 8.5), Color(0.02, 0.03, 0.08, 0.75), false, 5.0)
-	_draw_ellipse(ground, Vector2(25, 8.5), player_color, false, 3.0)
-	if is_active:
+	if show_ground_ring: # на диораме кольцо не рисуется: оно закрывало бы номер клетки
+		_draw_ellipse(ground, Vector2(25, 8.5), Color(0.02, 0.03, 0.08, 0.75), false, 5.0)
+		_draw_ellipse(ground, Vector2(25, 8.5), player_color, false, 3.0)
+	if is_active and show_ground_ring:
 		var pulse: float = 0.5 + 0.5 * sin(_time * 4.0)
 		_draw_ellipse(ground, Vector2(32 + 3 * pulse, 12.5 + 1.5 * pulse), Color(GOLD, 0.55 + 0.4 * pulse), false, 2.5)
 	if not uses_sprites() and _medal.visible:
