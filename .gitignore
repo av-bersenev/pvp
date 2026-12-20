@@ -5,3 +5,6 @@ autorun.log
 .DS_Store
 assets/incoming/
 build/
+
+# Локальные заметки с личными данными: в открытый репозиторий не отправляем
+docs/COLLABORATION_PLAN.md
