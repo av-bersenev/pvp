@@ -27,6 +27,7 @@ var language: String = "auto" # «auto» — по языку системы
 var ai_difficulty: String = AI_EXPERIENCED
 var anim_speed: float = 1.0 # скорость анимаций: 1x или 2x
 var camera_follow: bool = true # камера следует за активным героем
+var sound_volume: float = 1.0 # громкость звуков 0..1, 0 — выключены
 var onboarding_done: bool = false # подсказки первой партии пройдены или пропущены
 var turn_time_limit: int = 45 # лимит времени на ход человека, см. TURN_LIMITS
 
@@ -93,6 +94,7 @@ func load_settings() -> void:
 	language = lang if lang in LANGUAGES else "auto"
 	anim_speed = 2.0 if float(data.get("anim_speed", 1.0)) >= 2.0 else 1.0
 	camera_follow = bool(data.get("camera_follow", true))
+	sound_volume = clampf(float(data.get("sound_volume", 1.0)), 0.0, 1.0)
 	onboarding_done = bool(data.get("onboarding_done", false))
 	var limit: int = int(data.get("turn_time_limit", 45))
 	turn_time_limit = limit if limit in TURN_LIMITS else 45
@@ -103,7 +105,7 @@ func save_settings() -> void:
 		return
 	var f := FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
 	if f != null:
-		f.store_string(JSON.stringify({"anim_speed": anim_speed, "camera_follow": camera_follow, "turn_time_limit": turn_time_limit, "ai_difficulty": ai_difficulty, "onboarding_done": onboarding_done, "language": language}))
+		f.store_string(JSON.stringify({"anim_speed": anim_speed, "camera_follow": camera_follow, "turn_time_limit": turn_time_limit, "ai_difficulty": ai_difficulty, "onboarding_done": onboarding_done, "language": language, "sound_volume": sound_volume}))
 
 # Скорость анимаций сразу применяется ко всему движку (Tween и таймеры)
 func apply_speed() -> void:

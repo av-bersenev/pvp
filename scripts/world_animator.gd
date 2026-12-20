@@ -24,8 +24,8 @@ const WORLD_SLOTS: Dictionary = {
 	"crimson_mystic": {"file": "npc_crimson_mystic_idle.png", "kind": "anim", "frame": Vector2i(256, 256), "fps": 6.0, "loop": true, "pos": Vector2(760, 520), "size": 78.0, "emote": "♥"},
 	"pink_drake": {"file": "npc_pink_drake_idle.png", "kind": "anim", "frame": Vector2i(192, 192), "fps": 6.0, "loop": true, "pos": Vector2(95, 845), "size": 64.0, "emote": "♥"},
 	"pink_imp": {"file": "npc_pink_imp_idle.png", "kind": "anim", "frame": Vector2i(192, 192), "fps": 8.0, "loop": true, "pos": Vector2(165, 828), "size": 54.0, "emote": "♥"},
-	"emerald_serpent": {"file": "npc_emerald_serpent_idle.png", "kind": "anim", "frame": Vector2i(256, 256), "fps": 6.0, "loop": true, "pos": Vector2(930, 840), "size": 78.0, "emote": "?"},
-	"catapult_left": {"file": "obj_catapult_left_anim.png", "kind": "anim", "frame": Vector2i(256, 256), "fps": 8.0, "loop": false, "pos": Vector2(500, 650), "size": 72.0},
+	"emerald_serpent": {"file": "npc_emerald_serpent_idle.png", "kind": "anim", "frame": Vector2i(256, 256), "fps": 6.0, "loop": true, "pos": Vector2(892, 850), "size": 78.0, "emote": "?"},
+	"catapult_left": {"file": "obj_catapult_left_anim.png", "kind": "anim", "frame": Vector2i(256, 256), "fps": 8.0, "loop": false, "pos": Vector2(508, 672), "size": 84.0},
 	"catapult_right": {"file": "obj_catapult_right_anim.png", "kind": "anim", "frame": Vector2i(256, 256), "fps": 8.0, "loop": false, "pos": Vector2(700, 560), "size": 72.0},
 	"smoke_puff": {"file": "obj_smoke_puff_anim.png", "kind": "anim", "frame": Vector2i(256, 256), "fps": 8.0, "loop": false, "pos": Vector2(170, 590), "size": 64.0},
 	"abyss_pit_front": {"file": "obj_abyss_pit_front.png", "kind": "static", "pos": Vector2(522.07, 1518.49), "size": 411.33}, # передний край ямы Короля Бездны над чудищем (tools/make_pit_front.gd)

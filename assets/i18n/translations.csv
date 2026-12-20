@@ -8,6 +8,7 @@ ui.cancel,Отмена,Cancel
 menu.continue,Продолжить партию,Continue Match
 menu.hotseat,2 игрока (Hot-Seat),2 Players (Hot-Seat)
 menu.ai,Против ИИ,vs AI
+menu.rating,Рейтинг · Скоро,Rating · Soon
 menu.online,Онлайн 1 на 1 · Скоро,Online 1v1 · Soon
 menu.encyclopedia,Герои и артефакты,Heroes & Artifacts
 menu.rules,Как играть,How to Play
@@ -376,7 +377,7 @@ timer.react_over,Время реакции вышло: %s,Reaction time is up: %
 timer.react,Время на реакцию,Time to react
 timer.turn,Осталось на ход,Time left for the turn
 menu.title,ПвП,PvP
-menu.subtitle,Портал в Подземелье · Гонка героев,Portal to the Pit · Heroes' Race
+menu.subtitle,Портал в Подземелье,Portal to the Pit
 hud.title,ПвП,PvP
 board.start,СТАРТ,START
 settings.language,Язык / Language,Language
@@ -459,3 +460,12 @@ hud.results,Итоги,Results
 cell.start_short,СТАРТ,START
 hud.map_view,Карта,Map
 hud.diorama_view,Диорама,Diorama
+draft.screen_title,Выбор героя,Choose a Hero
+draft.player_line,Игрок %d · %s,Player %d · %s
+hero.charlie.pick,Выбрать Чарли,Choose Charlie
+hero.jane.pick,Выбрать Джейн,Choose Jane
+hero.fatih.pick,Выбрать Фатиха,Choose Fatih
+hero.chuck.pick,Выбрать Чака Кроули,Choose Chuck Crowley
+hero.skairon.pick,Выбрать Скайрона,Choose Skairon
+hero.false_richard.pick,Выбрать Лжеричарда VII,Choose False Richard VII
+settings.sound,Звуки,Sound effects

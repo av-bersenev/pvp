@@ -8,6 +8,8 @@ signal closed
 var in_game: bool = false # в партии кнопка удаления сохранения скрыта
 var _session: Node
 var _speed_buttons: Array[Button] = []
+var _volume_buttons: Array[Button] = []
+const VOLUMES: Array[float] = [0.0, 0.5, 1.0]
 var _follow_button: Button
 var _onboarding_button: Button
 var _limit_buttons: Array[Button] = []
@@ -44,6 +46,7 @@ func _on_language_changed(_lang: String) -> void:
 func _build() -> void:
 	_speed_buttons.clear()
 	_limit_buttons.clear()
+	_volume_buttons.clear()
 	_delete_button = null
 	var vb: VBoxContainer = UITheme.make_window(self, Vector2(960, 1500))
 	vb.add_child(UITheme.make_title(I18n.t("menu.settings")))
@@ -58,6 +61,17 @@ func _build() -> void:
 		b.pressed.connect(_set_speed.bind(sp))
 		row.add_child(b)
 		_speed_buttons.append(b)
+	vb.add_child(UITheme.make_label(I18n.t("settings.sound"), 28, UITheme.PARCHMENT))
+	var volumes := HBoxContainer.new()
+	volumes.add_theme_constant_override("separation", 12)
+	vb.add_child(volumes)
+	for level in VOLUMES:
+		var b := UITheme.make_button(I18n.t("settings.off") if level == 0.0 else "%d%%" % int(level * 100), "view", 32)
+		b.toggle_mode = true
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.pressed.connect(_set_volume.bind(level))
+		volumes.add_child(b)
+		_volume_buttons.append(b)
 	vb.add_child(UITheme.make_label(I18n.t("settings.limit"), 28, UITheme.PARCHMENT))
 	var limits := HBoxContainer.new()
 	limits.add_theme_constant_override("separation", 12)
@@ -103,6 +117,9 @@ func _refresh() -> void:
 		_language_buttons[lang].button_pressed = I18n.locale() == lang
 	_speed_buttons[0].button_pressed = _speed() < 2.0
 	_speed_buttons[1].button_pressed = _speed() >= 2.0
+	var volume: float = _session.sound_volume if _session != null else 1.0
+	for i in _volume_buttons.size():
+		_volume_buttons[i].button_pressed = is_equal_approx(VOLUMES[i], volume)
 	var limit: int = _session.turn_time_limit if _session != null else 45
 	for i in _limit_buttons.size():
 		_limit_buttons[i].button_pressed = [0, 30, 45, 60][i] == limit
@@ -118,6 +135,12 @@ func _set_speed(sp: float) -> void:
 		_session.anim_speed = sp
 		_session.save_settings()
 		_session.apply_speed()
+	_refresh()
+
+func _set_volume(level: float) -> void:
+	if _session != null:
+		_session.sound_volume = level
+		_session.save_settings()
 	_refresh()
 
 func _set_limit(sec: int) -> void:

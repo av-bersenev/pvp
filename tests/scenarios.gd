@@ -133,6 +133,11 @@ func _run() -> void:
 	_t_art_assets()
 	await _t_hero_panel()
 	await _t_responsive_ui()
+	print("== Меню и выбор героя 20.12")
+	await _t_menu_20_12()
+	await _t_hero_select()
+	print("== Эффект «Меча чести»")
+	await _t_sword_fx()
 
 	print(">>> СЦЕНАРИИ: пройдено %d, провалено %d" % [passed, failed])
 	quit(1 if failed > 0 else 0)
@@ -1481,8 +1486,9 @@ func _t_world_animator() -> void:
 	ArtAssets.clear_world_cache()
 	wa.reload_monsters()
 	wa.reload_world()
-	_check(wa.slot_loaded("white_mage") and not wa.slot_loaded("catapult_left") and wa.monster_uses_sprites("spider") and wa.monster_uses_sprites("ash_born") and wa.monster_uses_sprites("abyss_king")
-		and not spider_static.visible and wa.slot_loaded("volcano_plume"), "штатные папки: все 3 чудища на листах, кратер вулкана, Белый маг, тестовых слотов нет")
+	_check(wa.slot_loaded("white_mage") and wa.slot_loaded("catapult_left") and not wa.slot_loaded("gargoyle") and wa.monster_uses_sprites("spider") and wa.monster_uses_sprites("ash_born") and wa.monster_uses_sprites("abyss_king")
+		and not spider_static.visible and wa.slot_loaded("volcano_plume"), "штатные папки: все 3 чудища на листах, кратер вулкана, Белый маг, катапульта; ненарисованной гаргульи нет")
+	_t_map_20_12()
 
 	# заголовок окна дуэли
 	var dov: DiceOverlay = board.dice_overlay
@@ -3560,3 +3566,109 @@ func _rect_dist(r: Rect2, p: Vector2) -> float:
 	if r.has_point(p):
 		return 0.0
 	return p.distance_to(p.clamp(r.position, r.end))
+
+# Партия 20.12.2026: миньоны, значки островов, дым и слой трещин под клетками
+func _t_map_20_12() -> void:
+	var wa: WorldAnimator = board.world_animator
+	var frames := {"mountain_troll": 12, "crimson_mystic": 12, "emerald_serpent": 12, "bat_small": 4, "catapult_left": 14, "smoke_puff": 13}
+	for id in frames:
+		var n: Node2D = wa.slot_node(id)
+		_check(n is AnimatedSprite2D and n.sprite_frames.get_frame_count("anim") == frames[id], "слот %s: %d кадров" % [id, frames[id]])
+	for id in ["island_sword", "island_bow", "island_shield", "island_skull", "island_crown", "island_grimoire"]:
+		_check(wa.slot_loaded(id), "значок на острове: " + id)
+	var patterns: Sprite2D = board.board_viewport.get_node_or_null("PatternsOverlay")
+	var map: Sprite2D = board.board_viewport.get_node("WorldMap")
+	var cells: Sprite2D = board.board_viewport.get_node("WorldCellsLayer")
+	_check(patterns != null and patterns.get_index() > map.get_index() and patterns.get_index() < cells.get_index()
+		and patterns.get_index() < wa.get_index(), "трещины лежат над картой и под клетками и живыми объектами")
+	_check(patterns != null and is_equal_approx(patterns.texture.get_width() * patterns.scale.x, map.texture.get_width() * map.scale.x), "слой трещин растянут на ширину карты")
+
+# Меню 20.12: вихрь в портале, «Рейтинг · Скоро» выключен, подписи кнопок — из игры
+func _t_menu_20_12() -> void:
+	var menu = load("res://scenes/main_menu.tscn").instantiate()
+	root.add_child(menu)
+	await _frames()
+	var backdrop: Array = menu.find_children("*", "MenuBackdrop", false, false)
+	_check(backdrop.size() == 1 and backdrop[0].vortex.hframes * backdrop[0].vortex.vframes == 60, "фон меню с вихрем из 60 кадров")
+	var by_text: Dictionary = {}
+	for b in menu._content.find_children("*", "Button", true, false):
+		by_text[b.text] = b
+	_check(by_text.has("Рейтинг · Скоро") and by_text["Рейтинг · Скоро"].disabled, "«Рейтинг» неактивен, с пометкой «Скоро»")
+	_check(by_text.has("Против ИИ") and by_text.has("2 игрока (Hot-Seat)") and by_text.has("Герои и артефакты"), "кнопки подписаны текстами игры: %s" % str(by_text.keys()))
+	menu.queue_free()
+	await _frames()
+
+# Экран выбора героя: тот же набор вариантов и ответ, что у обычного окна
+func _t_hero_select() -> void:
+	board.is_auto_test = false
+	board.game_mode = "hotseat"
+	for p in board.players:
+		p.is_ai = false
+	board.start_new_game()
+	await _frames()
+	var hs: HeroSelect = board.hero_select
+	_check(board.is_modal_open and hs.is_visible_in_tree() and hs.hero_id == "charlie" and hs.random_button != null, "первый игрок: экран выбора героя со случайным драфтом")
+	for hid in GameData.HEROES:
+		_check(ResourceLoader.exists(HeroSelect.ART_DIR + "hero_%s.png" % hid) and I18n.t("hero.%s.pick" % hid) != "hero.%s.pick" % hid, "экран выбора: картинка и подпись кнопки у героя " + hid)
+	for hid in GameData.HEROES:
+		hs.show_hero(hid)
+		_check(not "(" in hs._name.text and GameData.hero_name(hid).begins_with(hs._name.text), "на экране выбора только имя: " + hs._name.text)
+	hs.show_hero("charlie")
+	_check(hs.portraits.size() == 6 and hs.choose_button.text == "Выбрать Чарли", "6 портретов и кнопка «Выбрать Чарли»")
+	hs.step(1)
+	_check(hs.hero_id == "jane" and hs._name.text == "Джейн из Клана Ветвей" and hs._desc.text == GameData.hero_desc("jane"), "стрелка листает героя, тексты из игры")
+	hs.step(-1)
+	hs.step(-1)
+	_check(hs.hero_id == "false_richard", "листание идёт по кругу")
+	hs.portraits["fatih"].pressed.emit()
+	_check(hs.hero_id == "fatih" and hs.portraits["fatih"].get_node("Ring").visible and not hs.portraits["jane"].get_node("Ring").visible, "портрет выбирает героя и получает кольцо")
+	hs.choose_button.pressed.emit()
+	await _frames()
+	_check(board.players[0].hero_id == "fatih" and hs.is_visible_in_tree() and hs.random_button == null, "выбор принят, второй игрок без случайного драфта")
+	_check(hs.portraits["fatih"].disabled and hs.hero_id != "fatih", "занятый герой выключен и не показывается")
+	hs.show_hero("fatih")
+	_check(hs.hero_id != "fatih", "занятого героя нельзя открыть")
+	hs.choose_button.pressed.emit()
+	await _frames()
+	_check(board.players[1].hero_id == "charlie" and board.is_modal_open and not hs.is_visible_in_tree(), "дальше — обычное окно стартового артефакта")
+	board.is_auto_test = true
+	for i in 20:
+		if not board.is_modal_open:
+			break
+		board._modal_selected.emit(board.last_modal_options.filter(func(o): return not o.get("disabled", false))[-1]["value"])
+		await _frames()
+	p0 = board.players[0] # новая партия создала новых игроков
+	p1 = board.players[1]
+
+# Меч чести: в кино-режиме эффект ведёт героя и убирает за собой всё; правила и итог хода те же
+func _t_sword_fx() -> void:
+	_setup(40, 60)
+	var session: Node = root.get_node("GameSession")
+	_check(SwordFX.hero_arrive(3) > SwordFX.tip_time(3) and is_equal_approx(SwordFX.total_time(1), 2.0) and is_equal_approx(SwordFX.total_time(5), 3.2), "таймлайн: герой приходит после меча, 1 и 5 клеток")
+	for sound in ["summon", "rush", "cell", "hit", "land"]:
+		_check(ResourceLoader.exists(Sfx.path("sword_of_honor", sound)), "звук на месте: " + sound)
+	session.sound_volume = 0.0
+	_check(Sfx.play(board, "sword_of_honor", "hit") == null, "выключенный звук не играет")
+	session.sound_volume = 0.5
+	var player: AudioStreamPlayer = Sfx.play(board, "sword_of_honor", "hit")
+	_check(player != null and is_equal_approx(player.volume_db, linear_to_db(0.5)), "громкость из настроек")
+	session.sound_volume = 1.0
+	p0.artifacts.assign(["sword_of_honor"])
+	board.force_cinematic = true
+	board.test_choices = [3]
+	var seen: Array = [false, 0.0]
+	var watch := func():
+		var fx: Array = board.board_viewport.find_children("*", "SwordFX", true, false)
+		if not fx.is_empty():
+			seen[0] = true
+			seen[1] = maxf(seen[1], fx[0].dim.color.a)
+	process_frame.connect(watch)
+	await board._use_artifact(0, "sword_of_honor")
+	process_frame.disconnect(watch)
+	for i in 10:
+		await process_frame
+	board.force_cinematic = false
+	_check(seen[0] and seen[1] > 0.3, "эффект проигрался с затемнением (%.2f)" % seen[1])
+	_check(p0.step == 43 and p0.sprite.global_position.is_equal_approx(p0.route[43] + p0.offset) and "sword_of_honor" not in p0.artifacts, "герой на клетке 43, меч потрачен")
+	_check(board.board_viewport.find_children("*", "SwordFX", true, false).is_empty() and board.board_viewport.find_child("SwordDim", true, false) == null and board._move_effect == "", "временные узлы убраны")
+

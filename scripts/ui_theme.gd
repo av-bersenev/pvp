@@ -419,6 +419,39 @@ static func make_button(text: String, kind: String = "stone", size: int = 30, he
 	style_button(b, kind, size)
 	return b
 
+# Плашки из макета меню без надписей (tools/cut_button_text.gd): растягиваются как nine-patch, подпись рисует игра
+const PLATE_GOLD: String = "res://assets/art/ui/menu/btn_gold.png"
+const PLATE_NAVY: String = "res://assets/art/ui/menu/btn_navy.png"
+const PLATE_GOLD_TEXT := Color("#2A1400")
+
+# Кнопка на плашке. Выключенная приглушена, но остаётся в своём цвете
+static func make_plate_button(text: String, gold: bool, size: int = 42, height: float = 116.0) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.focus_mode = Control.FOCUS_NONE
+	b.clip_text = true
+	b.custom_minimum_size = Vector2(0, height)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for state in [["normal", Color.WHITE], ["hover", Color(1.12, 1.12, 1.12)], ["pressed", Color(0.75, 0.75, 0.75)], ["disabled", Color(0.62, 0.62, 0.66)]]:
+		var sb := StyleBoxTexture.new()
+		sb.texture = load(PLATE_GOLD if gold else PLATE_NAVY)
+		sb.texture_margin_left = 70
+		sb.texture_margin_right = 70
+		sb.texture_margin_top = 28
+		sb.texture_margin_bottom = 28
+		sb.set_content_margin_all(0)
+		sb.content_margin_left = 60
+		sb.content_margin_right = 60
+		sb.modulate_color = state[1]
+		b.add_theme_stylebox_override(state[0], sb)
+	var ink: Color = PLATE_GOLD_TEXT if gold else CREAM
+	for key in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
+		b.add_theme_color_override(key, ink)
+	b.add_theme_color_override("font_disabled_color", Color(ink, 0.8))
+	b.add_theme_font_override("font", bold_font())
+	b.add_theme_font_size_override("font_size", size)
+	return b
+
 # Подтверждение: окно с вопросом и кнопками «да» / «отмена». Возвращает true, если нажали «да».
 static func confirm(parent: Node, title: String, text: String, yes_text: String = "", no_text: String = "") -> bool:
 	if yes_text.is_empty():

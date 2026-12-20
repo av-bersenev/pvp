@@ -110,6 +110,8 @@ var match_stats: Dictionary = _empty_match_stats() # счётчики парти
 var player_chip_boxes: Array[HFlowContainer] = []
 var pause_button: Button
 var results_button: Button # «Итоги»: снова открыть статистику законченной партии
+var _move_effect: String = "" # артефакт, чей эффект заменяет обычный шаг в ближайшем перемещении
+var hero_select: HeroSelect # экран выбора героя внутри modal_overlay
 var draft_menu_button: Button # «← В главное меню» на экранах драфта (не входит в варианты выбора)
 var _in_draft: bool = false
 var start_mark: StartMark
@@ -178,6 +180,7 @@ var recent_events: Array[Dictionary] = [] # лента событий: {turn: in
 var highlight_layer: BoardHighlights
 var symbols_overlay: Sprite2D # SymbolsOverlay (assets/PvP_Symbols.png)
 const SYMBOLS_PATH: String = "res://assets/PvP_Symbols.png"
+const PATTERNS_PATH: String = "res://assets/PvP_Patterns.png" # трещины и кости на тропах Горы
 var last_board_highlights: Array = [] # подсветка последнего выбора на карте (для тестов)
 var end_turn_highlighted: bool = false # кнопка «ЗАВЕРШИТЬ ХОД» выделена: действий нет
 var force_timer_in_tests: bool = false
@@ -493,6 +496,17 @@ func _on_settings_pressed() -> void:
 func _build_dynamic_ui() -> void:
 	# слой символов клеток и стрелок телепортов: 1:1 поверх PvP_Cells.png, под подсветкой и героями
 	var cells_layer: Sprite2D = $WorldCellsLayer
+	# трещины и кости: сразу над картой и ПОД клетками, иначе они перечёркивают номера
+	if ResourceLoader.exists(PATTERNS_PATH):
+		var patterns := Sprite2D.new()
+		patterns.name = "PatternsOverlay"
+		patterns.centered = false
+		patterns.texture = load(PATTERNS_PATH)
+		# файл может быть меньше карты: растягиваем на всю ширину мира
+		var map_width: float = $WorldMap.texture.get_width() * $WorldMap.scale.x
+		patterns.scale = Vector2.ONE * (map_width / patterns.texture.get_width())
+		add_child(patterns)
+		move_child(patterns, $WorldMap.get_index() + 1)
 	symbols_overlay = Sprite2D.new()
 	symbols_overlay.name = "SymbolsOverlay"
 	symbols_overlay.centered = cells_layer.centered
@@ -600,6 +614,13 @@ func _build_dynamic_ui() -> void:
 	modal_footer.add_theme_constant_override("separation", 12)
 	vbox.add_child(modal_footer)
 	
+	hero_select = HeroSelect.new()
+	hero_select.name = "HeroSelect"
+	hero_select.visible = false
+	hero_select.chosen.connect(_on_modal_btn_pressed)
+	hero_select.back_pressed.connect(_on_draft_menu_pressed)
+	modal_overlay.add_child(hero_select) # последним: непрозрачный экран поверх обычного окна
+	
 	# Выход из драфта: отдельная кнопка вне options, чтобы не менять варианты выбора и test_choices
 	draft_recommend_button = UITheme.make_button(I18n.t("draft.recommended"), "gold", 30)
 	draft_recommend_button.set_meta("i18n_key", "draft.recommended")
@@ -670,7 +691,7 @@ func _ai_announce_choice(title: String, options: Array, value: Variant) -> void:
 	status_label.text = text
 	await _ai_pause()
 
-func _ask_modal(title: String, desc: String, options: Array, use_grid: bool = false, who: int = -1, header_art: Texture2D = null) -> Variant:
+func _ask_modal(title: String, desc: String, options: Array, use_grid: bool = false, who: int = -1, header_art: Texture2D = null, hero_line: String = "") -> Variant:
 	last_modal_options = options
 	if is_auto_test:
 		await get_tree().create_timer(0.15).timeout
@@ -745,9 +766,16 @@ func _ask_modal(title: String, desc: String, options: Array, use_grid: bool = fa
 	modal_picks_cells = use_grid
 	_refresh_view_ui()
 	_refresh_modal_timer()
+	# выбор героя показывается отдельным экраном; варианты и ответ — те же, что у обычного окна
+	if not hero_line.is_empty():
+		var free: Array = options.filter(func(o): return GameData.HEROES.has(str(o["value"]))).map(func(o): return o["value"])
+		hero_select.open(hero_line, free, options.any(func(o): return str(o["value"]) == "__random_all__"))
+	else:
+		hero_select.close()
 	modal_overlay.visible = true
 	var chosen: Variant = await _modal_selected
 	modal_overlay.visible = false
+	hero_select.close()
 	peek_back_button.visible = false
 	modal_picks_cells = false
 	is_modal_open = false
@@ -899,7 +927,8 @@ func _run_draft(force_random: bool = false) -> void:
 				"card": _hero_card(hid)
 			})
 		
-		var chosen = await _ask_modal(I18n.t("draft.hero_title") % I18n.player_name(players[i].base_name), I18n.t("draft.hero_desc"), opts, false, i)
+		var chosen = await _ask_modal(I18n.t("draft.hero_title") % I18n.player_name(players[i].base_name), I18n.t("draft.hero_desc"), opts, false, i,
+			null, I18n.t("draft.player_line") % [i + 1, I18n.player_name(players[i].base_name)])
 		if chosen == "__random_all__":
 			quick_random = true
 			var hid: String = free_heroes.pick_random()
@@ -1479,7 +1508,9 @@ func _use_artifact(player_idx: int, aid: String, reactive: bool = false) -> bool
 		"sword_of_honor":
 			_push_event(I18n.t("log.art_fwd") % [aname, p.display_name(), chosen_val])
 			await _wait_readable(0.7, _take_event_text())
+			_move_effect = "sword_of_honor"
 			await _move_player_to(player_idx, p.step + int(chosen_val))
+			_move_effect = ""
 		"lords_mark":
 			var delta: int = int(chosen_val)
 			_push_event(I18n.t("log.art_shift") % [aname, opp.display_name(), delta])
@@ -1862,6 +1893,8 @@ func _move_player_body(player_idx: int, new_step: int, is_teleport: bool = false
 	var opp: PlayerState = players[opp_idx]
 	var old_step: int = p.step
 	var max_index: int = p.route.size() - 1
+	var effect_id: String = _move_effect
+	_move_effect = "" # цепочка клеток (телепорт, отбрасывание) идёт уже без эффекта артефакта
 	var dest: Dictionary = _resolve_destination(player_idx, new_step, is_teleport)
 	new_step = dest["step"]
 	var via_portal: bool = dest["via_portal"]
@@ -1906,7 +1939,10 @@ func _move_player_body(player_idx: int, new_step: int, is_teleport: bool = false
 		await _animate_jump(p, new_step)
 	else:
 		_follow_move(p, new_step)
-		await _animate_walk(p, old_step, new_step)
+		if effect_id == "sword_of_honor" and new_step > old_step and not _fast_mode():
+			await _animate_sword(p, old_step, new_step)
+		else:
+			await _animate_walk(p, old_step, new_step)
 
 	p.step = new_step
 	if p.king_attacked and GameData.monster_at(p.step) != "abyss_king":
@@ -2001,6 +2037,27 @@ func _animate_walk(p: PlayerState, from_step: int, to_step: int) -> void:
 		prev = idx
 	await tween.finished
 	p.actor.play_idle()
+
+# «Меч чести»: меч летит по клеткам впереди, герой идёт следом тем же маршрутом
+func _animate_sword(p: PlayerState, from_step: int, to_step: int) -> void:
+	var cells: Array[Vector2] = []
+	for i in range(from_step, to_step + 1):
+		cells.append(p.route[i])
+	var effect := SwordFX.new()
+	var heroes: Node = p.sprite.get_parent()
+	effect.start(self, heroes.get_parent(), heroes, cells)
+	var steps: int = to_step - from_step
+	var step_time: float = (SwordFX.hero_arrive(steps) - SwordFX.HERO_START) / steps
+	await get_tree().create_timer(SwordFX.HERO_START).timeout
+	p.actor.play_run()
+	var tween := create_tween()
+	for idx in range(from_step + 1, to_step + 1):
+		tween.tween_callback(_walk_step_fx.bind(p, p.route[idx - 1], p.route[idx]))
+		tween.tween_property(p.sprite, "global_position", p.route[idx] + p.offset, step_time)
+	await tween.finished
+	p.actor.play_idle()
+	if is_instance_valid(effect) and not effect.done:
+		await effect.finished
 
 # Полёт по маршруту: взлёт, плавный пролёт по клеткам без подскоков и пыли, посадка
 func _animate_flight(p: PlayerState, from_step: int, to_step: int, direction: int) -> void:

@@ -2,8 +2,6 @@ extends Control
 # Главное меню (портрет, любая высота): режимы игры, энциклопедия, памятка, настройки.
 # Интерфейс собирается кодом на базе UITheme; сама партия запускается через GameSession.
 
-const BG_PATH: String = "res://assets/PvP_Map.png"
-
 var _session: Node
 var _save: Dictionary = {}
 var _overlay_layer: CanvasLayer
@@ -34,69 +32,80 @@ func _rebuild_content() -> void:
 	_build_content()
 
 func _build_background() -> void:
-	var bg := TextureRect.new()
-	bg.texture = load(BG_PATH)
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(bg)
-	var shade := ColorRect.new()
-	shade.color = Color(UITheme.SLATE_DARK, 0.72)
-	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
-	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(shade)
+	add_child(MenuBackdrop.new())
 
 func _build_content() -> void:
-	_content = UITheme.SafeMargin.new(Vector4(90, 40, 90, 24))
+	_content = UITheme.SafeMargin.new(Vector4(70, 40, 70, 24))
 	add_child(_content)
 	var col := VBoxContainer.new()
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	col.add_theme_constant_override("separation", 20)
+	col.add_theme_constant_override("separation", 14)
 	_content.add_child(col)
 
-	var title := Label.new()
-	title.text = I18n.t("menu.title")
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_override("font", UITheme.bold_font())
-	title.add_theme_font_size_override("font_size", 190)
-	title.add_theme_color_override("font_color", UITheme.GOLD_LIGHT)
-	title.add_theme_color_override("font_outline_color", UITheme.OUTLINE)
-	title.add_theme_constant_override("outline_size", 24)
-	col.add_child(title)
-	var sub := UITheme.make_label(I18n.t("menu.subtitle"), 32, UITheme.CREAM, false)
-	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(_heading(I18n.t("menu.title"), 190, UITheme.GOLD_LIGHT, 24))
+	var sub := _heading(I18n.t("menu.subtitle"), 34, UITheme.CREAM, 12)
+	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(sub)
 	col.add_child(_spacer())
 
+	_continue_button = null
 	if not _save.is_empty():
 		var info := PanelContainer.new()
-		info.add_theme_stylebox_override("panel", UITheme.card_style())
-		var lbl := UITheme.make_label(SaveManager.summary(_save), 26, UITheme.INK)
+		var panel := StyleBoxFlat.new()
+		panel.bg_color = Color(MenuBackdrop.BOTTOM_COLOR, 0.78)
+		panel.set_corner_radius_all(14)
+		panel.set_content_margin_all(8)
+		info.add_theme_stylebox_override("panel", panel)
+		var lbl := UITheme.make_label(SaveManager.summary(_save), 22, UITheme.CREAM, false)
 		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		info.add_child(lbl)
 		col.add_child(info)
+		_continue_button = _plate_button(col, I18n.t("menu.continue"), true, _on_continue)
+	_plate_button(col, I18n.t("menu.rating"), true, Callable(), true)
+	_plate_button(col, I18n.t("menu.hotseat"), false, _on_hotseat)
+	_plate_button(col, I18n.t("menu.ai"), false, _on_ai)
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 14)
+	col.add_child(row)
+	_plate_button(row, I18n.t("menu.encyclopedia"), false, _on_encyclopedia, false, 30)
+	_plate_button(row, I18n.t("menu.rules"), false, _on_rules, false, 30)
 
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 20)
-	col.add_child(box)
-	_continue_button = null
-	if not _save.is_empty():
-		_continue_button = _add_button(box, I18n.t("menu.continue"), "gold", _on_continue)
-	_add_button(box, I18n.t("menu.hotseat"), "gold", _on_hotseat)
-	_add_button(box, I18n.t("menu.ai"), "gold", _on_ai)
-	_add_button(box, I18n.t("menu.online"), "stone", Callable(), true)
-	_add_button(box, I18n.t("menu.encyclopedia"), "stone", _on_encyclopedia)
-	_add_button(box, I18n.t("menu.rules"), "stone", _on_rules)
-	_add_button(box, I18n.t("menu.settings"), "stone", _on_settings)
+	var settings := Button.new()
+	settings.text = I18n.t("menu.settings")
+	settings.flat = true
+	settings.focus_mode = Control.FOCUS_NONE
+	settings.icon = load("res://assets/art/ui/icon_settings.png")
+	settings.add_theme_constant_override("icon_max_width", 56)
+	settings.add_theme_constant_override("h_separation", 14)
+	settings.add_theme_font_override("font", UITheme.bold_font())
+	settings.add_theme_font_size_override("font_size", 34)
+	settings.add_theme_color_override("font_color", UITheme.GOLD_LIGHT)
+	settings.custom_minimum_size = Vector2(0, 80)
+	settings.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	settings.pressed.connect(_on_settings)
+	col.add_child(settings)
 
-	col.add_child(_spacer())
-	var ver := UITheme.make_label(I18n.t("menu.version") % _version(), 24, UITheme.PARCHMENT_DARK, false)
+	var online := UITheme.make_label(I18n.t("menu.online"), 28, UITheme.CREAM, false)
+	online.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(online)
+	var ver := UITheme.make_label(I18n.t("menu.version") % _version(), 22, UITheme.PARCHMENT_DARK, false)
 	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(ver)
 	var build := UITheme.make_label("build %s" % _build_stamp(), 18, Color(UITheme.PARCHMENT_DARK, 0.72), false)
 	build.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(build)
+
+func _heading(text: String, size: int, color: Color, outline: int) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.add_theme_font_override("font", UITheme.bold_font())
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", color)
+	l.add_theme_color_override("font_outline_color", UITheme.OUTLINE)
+	l.add_theme_constant_override("outline_size", outline)
+	return l
 
 func _spacer() -> Control:
 	var c := Control.new()
@@ -114,8 +123,8 @@ func _build_stamp() -> String:
 		return _session.build_stamp()
 	return BuildInfo.STAMP
 
-func _add_button(box: VBoxContainer, text: String, kind: String, cb: Callable, disabled: bool = false) -> Button:
-	var b := UITheme.make_button(text, kind, 36, 110.0)
+func _plate_button(box: Container, text: String, gold: bool, cb: Callable, disabled: bool = false, size: int = 42) -> Button:
+	var b := UITheme.make_plate_button(text, gold, size)
 	b.disabled = disabled
 	if cb.is_valid():
 		b.pressed.connect(cb)

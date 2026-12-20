@@ -4,7 +4,7 @@ extends SceneTree
 # полное кувыркание и финальная грань сохраняются. Кадр уменьшается целиком (Lanczos, цвет умножен на альфу,
 # чтобы встроенная полупрозрачная тень не дала тёмной каймы), без обрезки и сдвига — кубик остаётся по центру.
 # Запуск:
-#   godot --headless --path . --script res://tools/pack_dice.gd -- [--input=res://assets/incoming/dice_ink] [--output=res://assets/art/ui/dice]
+#   godot --headless --path . --script res://tools/pack_dice.gd -- [--input=res://assets/incoming/до 20.12.2026/dice_ink] [--output=res://assets/art/ui/dice]
 # Код выхода 0 — все 6 файлов записаны.
 
 const SRC_FRAME: int = 512
@@ -28,7 +28,7 @@ func _args() -> Dictionary:
 
 func _run() -> void:
 	var args: Dictionary = _args()
-	var in_dir: String = str(args.get("input", "res://assets/incoming/dice_ink"))
+	var in_dir: String = str(args.get("input", "res://assets/incoming/до 20.12.2026/dice_ink"))
 	var out_dir: String = str(args.get("output", "res://assets/art/ui/dice"))
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(out_dir))
 	for face in range(1, 7):
