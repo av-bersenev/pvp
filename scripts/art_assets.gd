@@ -29,8 +29,8 @@ static var _frames_cache: Dictionary = {} # hero_id -> SpriteFrames или null
 static var monsters_dir: String = "res://assets/art/monsters/"
 const MONSTER_FRAME: int = 384
 const MONSTER_ANIMS: Dictionary = {"idle": [5.5, true], "attack": [10.0, false]}
-const MONSTER_FPS: Dictionary = { # своя скорость листов у каждого чудища (иначе MONSTER_ANIMS)
-	"spider": {"idle": 7.5, "attack": 8.0}, "ash_born": {"idle": 7.5, "attack": 12.0}, "abyss_king": {"idle": 5.5, "attack": 8.0}}
+const MONSTER_FPS: Dictionary = { # своя скорость листов у каждого чудища (иначе MONSTER_ANIMS); замедлено ~на треть против исходных 7.5 / 7.5 / 5.5
+	"spider": {"idle": 5.0, "attack": 6.5}, "ash_born": {"idle": 5.0, "attack": 9.0}, "abyss_king": {"idle": 3.8, "attack": 6.0}}
 static var _monster_frames_cache: Dictionary = {}
 # Объекты и миньоны карты (Волна А3): assets/art/world/<файл>.png; тесты подменяют папку
 static var world_dir: String = "res://assets/art/world/"
@@ -194,3 +194,34 @@ static func skeleton_frames() -> SpriteFrames:
 	var out: SpriteFrames = sf if sf.has_animation("idle") else null
 	_world_cache[key] = out
 	return out
+
+# Рисованный кубик dice_ink (tools/pack_dice.gd): assets/art/ui/dice/ink_roll_<грань>.png, сетка 8×4 кадров 256×256.
+# Анимация "roll" — 32 кадра кувыркания, последний кадр лежит выпавшей гранью вверх. Нет листа — null
+# (DiceOverlay рисует процедурный кубик). Кадр выбирает DiceOverlay по физике полёта, FPS — только для справки.
+const DICE_PATH := "res://assets/art/ui/dice/ink_roll_%d.png"
+const DICE_FRAME: int = 256
+const DICE_COLS: int = 8
+const DICE_ROWS: int = 4
+static var _dice_cache: Dictionary = {} # грань -> SpriteFrames или null
+static func dice_frames(face: int) -> SpriteFrames:
+	face = clampi(face, 1, 6)
+	if _dice_cache.has(face):
+		return _dice_cache[face]
+	var out: SpriteFrames = null
+	var tex: Texture2D = _load(DICE_PATH % face)
+	if tex != null and tex.get_width() >= DICE_COLS * DICE_FRAME and tex.get_height() >= DICE_ROWS * DICE_FRAME:
+		out = SpriteFrames.new()
+		out.remove_animation("default")
+		out.add_animation("roll")
+		out.set_animation_speed("roll", 20.0)
+		out.set_animation_loop("roll", false)
+		for i in DICE_COLS * DICE_ROWS:
+			var at := AtlasTexture.new()
+			at.atlas = tex
+			at.region = Rect2((i % DICE_COLS) * DICE_FRAME, (i / DICE_COLS) * DICE_FRAME, DICE_FRAME, DICE_FRAME)
+			out.add_frame("roll", at)
+	_dice_cache[face] = out
+	return out
+
+static func clear_dice_cache() -> void:
+	_dice_cache.clear()

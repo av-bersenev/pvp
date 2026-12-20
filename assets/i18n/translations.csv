@@ -72,8 +72,8 @@ rules.3.desc,"1. Пропуск хода: если он есть, счётчик
 rules.4.title,4. Особые клетки и чудища,4. Special cells and monsters
 rules.4.subtitle,"Эффект только там, где остановился",Effects apply only where you stop
 rules.4.desc,"Эффект срабатывает на клетке остановки, а не при пролёте. Бывают: телепорты, пропуск хода, отбрасывание противника на 4 клетки назад, поединок на кубиках и награда-артефакт.
-В логове чудища (клетки 44–47, 66–69, 81–86) нападение происходит при каждой остановке: герой пропускает 2 или 3 хода. Тап по любой клетке на поле покажет её эффект.","An effect triggers on the cell where you stop, not when passing over it. There are teleports, skipped turns, pushing the opponent back 4 cells, dice duels and artifact rewards.
-In a monster lair (cells 44–47, 66–69, 81–86) the monster attacks on every stop: the hero skips 2 or 3 turns. Tap any cell on the board to see its effect."
+В логове чудища (клетки 44–47, 66–69, 81–86) нападение происходит при каждой остановке: герой пропускает 2 или 3 хода. Исключение — Король Бездны: он бьёт один раз за пребывание в логове и снова нападёт, только если вы выйдете за клетки 81–86 и вернётесь. Тап по любой клетке на поле покажет её эффект.","An effect triggers on the cell where you stop, not when passing over it. There are teleports, skipped turns, pushing the opponent back 4 cells, dice duels and artifact rewards.
+In a monster lair (cells 44–47, 66–69, 81–86) the monster attacks on every stop: the hero skips 2 or 3 turns. The exception is the Abyss King: he strikes once per stay in his lair and attacks again only if you leave cells 81–86 and come back. Tap any cell on the board to see its effect."
 rules.5.title,5. Реакции и Щит героя,5. Reactions and Hero's Shield
 rules.5.subtitle,Ответ в чужой ход,Answering on the opponent's turn
 rules.5.desc,"Окно ответа появляется, только если у вас есть подходящая карта. Четыре повода: соперник собирается бросить кубик; соперник разыгрывает артефакт; соперник применяет способность героя; ваш герой остановился в логове чудища.
@@ -100,6 +100,7 @@ enc.charges, (заряды: %d), (charges: %d)
 enc.monsters,Чудища,Monsters
 enc.cells_range,Клетки %d–%d,Cells %d–%d
 enc.monster_desc,"Нападает при каждой остановке в логове: пропуск ходов — %d. Отразить можно Щитом героя, а Аркан пустоты отправляет атаку на соперника.","Attacks on every stop in the lair: turns skipped — %d. Hero's Shield blocks it, and Void Lasso sends the attack to the opponent."
+enc.monster_desc_once,"Нападает один раз за пребывание в логове: пропуск ходов — %d. Если выйти за клетки логова и вернуться, нападёт снова. Отразить можно Щитом героя, а Аркан пустоты отправляет атаку на соперника.","Attacks once per stay in the lair: turns skipped — %d. Leave the lair cells and return, and it strikes again. Hero's Shield blocks it, and Void Lasso sends the attack to the opponent."
 enc.special,Особые клетки,Special cells
 enc.portal_title,Портал %d → %d,Portal %d → %d
 enc.portal_desc,"Срабатывает при проходе или остановке на клетке %d при движении вперёд: перенос на %d и выбор 1 артефакта, затем герой дошагивает оставшиеся шаги.","Triggers when passing or stopping on cell %d while moving forward: transfer to %d and a choice of 1 artifact, then the hero walks the remaining steps."
@@ -215,6 +216,7 @@ log.shadow_move,Шаг в тени! %s переносится на клетку 
 log.joker,Ловушка Джокера на клетке %d! %s пропускает 2 хода,Joker's Trap on cell %d! %s skips 2 turns
 log.skeleton,Скелет на клетке %d! %s отходит на 2 назад,Skeleton on cell %d! %s moves back 2
 log.lair,Клетка %d: логово «%s»! Уйдите до конца хода или пропустите ходов: %d,Cell %d: lair of “%s”! Leave before the turn ends or skip turns: %d
+log.lair_spent,Клетка %d: «%s» уже напал на %s и повторно не бьёт — пока тот в логове,Cell %d: “%s” already struck %s and will not attack again while they stay in the lair
 log.monster_blocked,Атака чудища «%s» отражена!,The attack of “%s” is blocked!
 log.lasso,Аркан пустоты! «%s» нападает на %s: пропуск ходов: %d,Void Lasso! “%s” attacks %s: turns skipped: %d
 log.monster_hit,Клетка %d: %s! %s пропускает ходов: %d,Cell %d: %s! %s skips turns: %d
@@ -323,6 +325,7 @@ cell.push,Противник отходит на %d клетки назад.,The
 cell.artifact,Выбор нового артефакта из пула.,Choose a new artifact from the pool.
 cell.duel,"Поединок «Между собойчик»: победитель идёт вперёд, проигравший назад на выпавшие числа.",“Clash” duel: the winner moves forward and the loser back by the numbers rolled.
 cell.lair,Логово чудища «%s»: при каждой остановке пропуск ходов — %d.,Lair of “%s”: every stop skips turns — %d.
+cell.lair_once,Логово чудища «%s»: бьёт один раз за пребывание в логове (пропуск ходов — %d); повторно — после выхода из логова и возврата.,Lair of “%s”: strikes once per stay (turns skipped — %d); again only after you leave the lair and return.
 cell.skeleton,Скелет Скайрона (ставил %s): остановившийся противник отступает на 2 клетки назад.,Skairon's skeleton (set by %s): an opponent who stops here moves back 2 cells.
 cell.joker,Ловушка Джокера (ставил %s): остановившийся противник пропускает 2 хода.,Joker's Trap (set by %s): an opponent who stops here skips 2 turns.
 cell.plain,"Обычная клетка, эффекта нет.","A plain cell, no effect."

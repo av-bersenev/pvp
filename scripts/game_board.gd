@@ -13,6 +13,8 @@ const DUNGEON_H: float = TOTAL_H - MOUNTAIN_H # 678.69
 const START_OVERHANG: float = 24.0 # «СТАРТ» слегка нависает над стыком: зона «Гора» захватывает его целиком
 const ZONE_ZOOM: float = 1.6 # крупность камеры на зоне
 const START_ZOOM: float = 2.6 # крупный план старта
+const TURN_ZOOM: float = 3.0 # крупность камеры на время хода (× от «весь стол»): герой крупно, на той же карте
+const TURN_FOLLOW_SPEED: float = 7.0 # резкость слежения камеры за героем, 1/с
 const INTRO_SECONDS: float = 1.5
 const ZONE_MOUNTAIN: String = "mountain"
 const ZONE_DUNGEON: String = "dungeon"
@@ -23,7 +25,7 @@ signal _modal_selected(value: Variant)
 signal _intro_done
 
 enum TurnPhase { PRE_ROLL, POST_MOVE } # до броска / после движения (до «ЗАВЕРШИТЬ ХОД»)
-const AUTO_SKIP_PAUSE: float = 1.05
+const AUTO_SKIP_PAUSE: float = 0.6 # баннер «пропускает ход» (быстрее прежних 1.05 с)
 const RECENT_KEEP: int = 20 # записей ленты в памяти
 const RECENT_SHOWN: int = 5
 const RECENT_SAVED: int = 10
@@ -44,6 +46,7 @@ class PlayerState:
 	var dice_modifier: int = 0
 	var step: int = 0
 	var skip_turns: int = 0
+	var king_attacked: bool = false # Король Бездны уже напал в этом пребывании в логове (сбрасывается выходом из логова)
 	var guard_active: bool = false
 	var shadow_active: bool = false
 	var shield_active: bool = false # «Щит героя» включён заранее и отразит ближайшую атаку
@@ -151,12 +154,11 @@ var _cam_tween: Tween
 var _intro_active: bool = false
 var modal_picks_cells: bool = false # открыто окно выбора клетки на карте (обзор разрешён)
 var _dragging: bool = false
-var diorama_stage: DioramaStage
-var diorama_mode: bool = false
-var route_strip: DioramaStage.RouteStrip
-var _diorama_depth: int = 0 # вложенность действий хода: диорама держится, пока не закончится вся цепочка
-var _diorama_focus: Array[int] = []
-var _diorama_fade: ColorRect
+var _turn_zoom_depth: int = 0 # вложенность действий хода: приближение держится, пока не закончится вся цепочка
+var _turn_zoom_focus: Array[int] = [] # за кем следит камера (стек вложенных действий)
+var _turn_zoom_active: bool = false # камера приближена к герою
+var _turn_follow_on: bool = false # камера плавно едет за героем
+var _turn_saved_view: Dictionary = {} # вид до приближения: режим, позиция, масштаб
 var _wait_skip: bool = false
 var _waiting_readable: bool = false
 var _unread_event: String = ""
@@ -234,7 +236,6 @@ func _ready() -> void:
 	_build_start_mark()
 	_move_board_into_hud()
 	_mount_world_animator()
-	_mount_diorama()
 	hud.apply_language()
 	auto_test_button.text = I18n.t("dev.autotest")
 	if _session() != null:
@@ -394,101 +395,64 @@ func _move_board_into_hud() -> void:
 	board_viewport.size_changed.connect(_on_board_resized)
 	hud.get_map_container().gui_input.connect(_on_map_input)
 
-# --- ДИОРАМА (2.5D вид матча) ---
-# Стоит в том же SubViewport далеко от карты; кнопка «Карта» / «Диорама» переключает камеру. В headless по умолчанию карта.
-func _mount_diorama() -> void:
-	diorama_stage = DioramaStage.new()
-	diorama_stage.name = "DioramaStage"
-	board_viewport.add_child(diorama_stage)
-	var players_node: Node = board_viewport.get_node_or_null("Players")
-	if players_node != null:
-		board_viewport.move_child(diorama_stage, players_node.get_index()) # герои рисуются поверх полки
-	diorama_stage.setup(self, Vector2(board_viewport.size))
-	var overlay: Control = hud.get_board_overlay()
-	route_strip = DioramaStage.RouteStrip.new()
-	route_strip.stage = diorama_stage
-	route_strip.visible = false
-	overlay.add_child(route_strip)
-	route_strip.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	route_strip.offset_left = 36
-	route_strip.offset_right = -36
-	route_strip.offset_top = 134
-	route_strip.offset_bottom = 176
-	_diorama_fade = ColorRect.new()
-	_diorama_fade.color = Color("#0B2547")
-	_diorama_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_diorama_fade.modulate.a = 0.0
-	overlay.add_child(_diorama_fade)
-	_diorama_fade.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_refresh_diorama_ui()
+# --- ЗУМ ХОДА ---
+# Бросок кубика идёт на обычном виде карты, потом камера приближается к герою и едет за ним по той же карте:
+# те же текстуры, символы, порталы и анимации, что и на карте. Вложенные вызовы держат приближение до конца цепочки.
+# focus_idx — за чьим героем ехать (по умолчанию за тем, чей ход). В быстром режиме камера не двигается.
+func _begin_turn_zoom(focus_idx: int = -1) -> void:
+	_turn_zoom_depth += 1
+	_turn_zoom_focus.append(focus_idx if focus_idx >= 0 else current_turn)
+	if _fast_mode() or players.size() < 2 or camera == null or not is_inside_tree():
+		return
+	if _turn_zoom_active:
+		return
+	_turn_zoom_active = true
+	_turn_follow_on = false
+	_turn_saved_view = {"mode": view_mode, "pos": camera.position, "zoom": camera.zoom.x}
+	hud.set_zoom_visible(false)
+	var z: float = _fit_zoom() * TURN_ZOOM
+	var anchor: Vector2 = players[_turn_zoom_focus.back()].sprite.global_position
+	_camera_to(_clamped_center(anchor, _zone_rect(ZONE_ALL), z), z, 0.6)
+	if _cam_tween != null and _cam_tween.is_valid():
+		await _cam_tween.finished
+	_turn_follow_on = _turn_zoom_active
 
-func _set_diorama(on: bool, _remember: bool = true) -> void:
-	if diorama_stage == null:
+func _end_turn_zoom() -> void:
+	_turn_zoom_depth = maxi(0, _turn_zoom_depth - 1)
+	if not _turn_zoom_focus.is_empty():
+		_turn_zoom_focus.pop_back()
+	if _turn_zoom_depth > 0 or not _turn_zoom_active:
 		return
-	diorama_mode = on
-	diorama_stage.activate(on)
-	if not on:
-		for p in players:
-			if p.actor != null and is_instance_valid(p.actor):
-				p.actor.visible = true
-		_layout_tokens(1.0)
-		if view_mode != ZONE_FREE and players.size() == 2:
-			_view_zone(view_mode, Vector2.INF, 0.0)
-	_refresh_diorama_ui()
-	_sync_actors()
+	_reset_turn_zoom(true)
+	if _cam_tween != null and _cam_tween.is_valid():
+		await _cam_tween.finished
 
-func _refresh_diorama_ui() -> void:
-	if route_strip == null:
+# Вернуть камеру на вид до хода; animate = false — без анимации (новая партия, загрузка)
+func _reset_turn_zoom(animate: bool) -> void:
+	var was_active: bool = _turn_zoom_active
+	_turn_zoom_active = false
+	_turn_follow_on = false
+	if hud != null:
+		hud.set_zoom_visible(true)
+	if not was_active or players.size() < 2 or camera == null:
+		_turn_saved_view = {}
 		return
-	route_strip.visible = diorama_mode
-	hud.set_zoom_visible(not diorama_mode)
+	var duration: float = 0.6 if animate and not _fast_mode() else 0.0
+	var mode: String = _turn_saved_view.get("mode", ZONE_ALL)
+	if mode == ZONE_FREE:
+		_camera_to(_turn_saved_view["pos"], _turn_saved_view["zoom"], duration)
+		view_mode = ZONE_FREE
+	else:
+		_view_zone(mode, Vector2.INF, duration)
+	_turn_saved_view = {}
 
-# Диорама включается автоматически только на время хода и связанных событий; в покое всегда карта.
-# focus_idx — чью ветку и позицию показывать (по умолчанию тот, чей ход). Вложенные вызовы держат диораму до конца цепочки.
-func _begin_diorama_action(focus_idx: int = -1) -> void:
-	_diorama_depth += 1
-	_diorama_focus.append(focus_idx if focus_idx >= 0 else current_turn)
-	if diorama_stage == null:
+# Камера плавно едет за героем, пока идёт ход (вызывается каждый кадр)
+func _update_turn_follow(delta: float) -> void:
+	if not _turn_follow_on or _turn_zoom_focus.is_empty() or camera == null or players.size() < 2:
 		return
-	diorama_stage.focus_player = _diorama_focus.back()
-	diorama_stage.follow()
-	if _fast_mode() or players.size() < 2:
-		return
-	if not diorama_mode:
-		await _diorama_switch(true)
-
-func _end_diorama_action() -> void:
-	_diorama_depth = maxi(0, _diorama_depth - 1)
-	if not _diorama_focus.is_empty():
-		_diorama_focus.pop_back()
-	if diorama_stage == null:
-		return
-	diorama_stage.focus_player = _diorama_focus.back() if not _diorama_focus.is_empty() else -1
-	if _diorama_depth == 0 and diorama_mode:
-		await _diorama_switch(false)
-
-# Короткий кроссфейд через тёмную вуаль (0.18 с), без рывка камеры
-func _diorama_switch(on: bool) -> void:
-	if _fast_mode() or _diorama_fade == null or not is_inside_tree():
-		_set_diorama(on, false)
-		return
-	var tw := create_tween()
-	tw.tween_property(_diorama_fade, "modulate:a", 0.85, 0.09)
-	await tw.finished
-	_set_diorama(on, false)
-	create_tween().tween_property(_diorama_fade, "modulate:a", 0.0, 0.09)
-
-func _on_stage_tap(local_pos: Vector2) -> void:
-	var world: Vector2 = board_viewport.get_canvas_transform().affine_inverse() * local_pos
-	var hit: Dictionary = diorama_stage.hit_test(world)
-	if hit.is_empty():
-		return
-	if hit["kind"] == "hero":
-		_show_player_info(hit["idx"])
-		return
-	if is_busy or is_auto_test:
-		return
-	_show_cell_popover(_cell_info(hit["idx"], hit["lane"]), hud.get_map_container().global_position + local_pos)
+	var anchor: Vector2 = players[_turn_zoom_focus.back()].sprite.global_position
+	var target: Vector2 = _clamped_center(anchor, _zone_rect(ZONE_ALL), camera.zoom.x)
+	camera.position = camera.position.lerp(target, 1.0 - exp(-TURN_FOLLOW_SPEED * delta))
 
 # Живая карта между WorldMap и WorldCellsLayer: MapAmbientFX под чудищами, MapProps над ними
 func _mount_world_animator() -> void:
@@ -503,8 +467,6 @@ func _mount_world_animator() -> void:
 	world_animator.set_routes(_build_route(path_p1_node).slice(0, 32), shared)
 
 func _on_board_resized() -> void:
-	if diorama_stage != null:
-		diorama_stage.relayout(Vector2(board_viewport.size))
 	if view_mode == ZONE_FREE:
 		_camera_to(_clamped_center(camera.position, _zone_rect(ZONE_ALL), camera.zoom.x), camera.zoom.x, 0.0)
 	elif players.size() == 2:
@@ -513,7 +475,7 @@ func _on_board_resized() -> void:
 		_camera_to(_zone_rect(ZONE_ALL).get_center(), _fit_zoom(), 0.0)
 
 func _zoom_by(factor: float) -> void:
-	if _intro_active or diorama_mode:
+	if _intro_active or _turn_zoom_active:
 		return
 	var z: float = clampf(camera.zoom.x * factor, _fit_zoom(), _fit_zoom() * START_ZOOM)
 	_camera_to(_clamped_center(camera.position, _zone_rect(ZONE_ALL), z), z, 0.2)
@@ -857,10 +819,9 @@ func _count_stat(key: String, player_idx: int) -> void:
 
 # --- НОВАЯ ПАРТИЯ И ДРАФТ ---
 func start_new_game(auto_draft: bool = false) -> void:
-	_diorama_depth = 0
-	_diorama_focus.clear()
-	if diorama_mode:
-		_set_diorama(false, false)
+	_turn_zoom_depth = 0
+	_turn_zoom_focus.clear()
+	_reset_turn_zoom(false)
 	game_over = false
 	_game_started = false
 	victory_overlay.visible = false
@@ -989,26 +950,14 @@ func _sync_actors() -> void:
 		fx.fast_mode = fast
 	if dice_overlay != null:
 		dice_overlay.fast_mode = fast
-	if diorama_mode and diorama_stage != null:
-		diorama_stage.refresh()
-		if route_strip != null:
-			route_strip.queue_redraw()
 	for i in players.size():
 		var p: PlayerState = players[i]
 		if p.actor == null or not is_instance_valid(p.actor):
 			continue
 		p.actor.fast_mode = fast
-		if diorama_mode and diorama_stage != null:
-			var st: Dictionary = diorama_stage.actor_state(i)
-			p.actor.show_ground_ring = false
-			p.actor.visible = st["visible"]
-			p.actor.global_position = st["pos"] - Vector2(0.0, HeroActor.FEET_Y * DioramaStage.HERO_SCALE_MUL)
-			p.actor.set_pair_offset(Vector2.ZERO, DioramaStage.HERO_SCALE_MUL, true)
-			p.actor.set_facing(st["facing_left"])
-		else:
-			p.actor.show_ground_ring = true
-			p.actor.global_position = p.sprite.global_position + p.sprite.offset * p.sprite.scale
-			p.actor.set_pair_offset(Vector2.ZERO, p.sprite.scale.x / _token_scale.x, true)
+		p.actor.show_ground_ring = true
+		p.actor.global_position = p.sprite.global_position + p.sprite.offset * p.sprite.scale
+		p.actor.set_pair_offset(Vector2.ZERO, p.sprite.scale.x / _token_scale.x, true)
 		p.actor.set_statuses(p.shield_active, p.skip_turns > 0, p.guard_active, p.shadow_active,
 			i == current_turn and not game_over and not _in_draft)
 
@@ -1026,10 +975,8 @@ func _build_route(branch_node: Node2D) -> Array[Vector2]:
 	return route
 
 func _prepare_turn_ui() -> void:
-	if _diorama_depth == 0 and not _turn_executing and diorama_mode:
-		_set_diorama(false, false) # в покое всегда карта
-	if diorama_stage != null:
-		diorama_stage.follow()
+	if _turn_zoom_depth == 0 and _turn_zoom_active and not _turn_executing:
+		_reset_turn_zoom(false) # в покое камера на обычном виде карты
 	if game_over:
 		hud.set_roll_mode(false)
 		hud.set_roll_text(I18n.t("hud.again"))
@@ -1080,7 +1027,7 @@ func _refresh_turn_texts() -> void:
 	if post:
 		hud.set_roll_text(I18n.t("hud.end_turn"))
 	else:
-		hud.set_roll_text(I18n.t("hud.skip") if p.skip_turns > 0 else I18n.t("hud.roll"))
+		hud.set_roll_text(I18n.t("hud.skipping") if p.skip_turns > 0 else I18n.t("hud.roll"))
 
 	# Плашка показывает последнее событие; приглашение к ходу — только пока лента пуста
 	if recent_events.is_empty():
@@ -1095,7 +1042,6 @@ func _on_language_changed(_lang: String) -> void:
 		if node.has_meta("i18n_key"):
 			node.set("text", I18n.t(node.get_meta("i18n_key")))
 	auto_test_button.text = I18n.t("dev.stop" if is_auto_test else "dev.autotest")
-	_refresh_diorama_ui()
 	start_mark.refresh()
 	_close_player_info()
 	_close_cell_popover()
@@ -1179,9 +1125,9 @@ func _end_turn() -> void:
 		_monster_pending = false
 		var monster_id: String = GameData.monster_at(players[current_turn].step)
 		if not monster_id.is_empty():
-			await _begin_diorama_action(current_turn)
+			await _begin_turn_zoom(current_turn)
 			await _monster_attack(current_turn, monster_id)
-			await _end_diorama_action()
+			await _end_turn_zoom()
 	var opp: PlayerState = players[1 - current_turn]
 	opp.guard_active = false
 	turn_phase = TurnPhase.PRE_ROLL
@@ -1794,19 +1740,12 @@ func _roll_dice_for(player_idx: int, is_turn_roll: bool = false) -> int:
 		return result
 	return 1
 
-# Ход целиком идёт на диораме (бросок, движение, событие клетки); пропуск хода — на карте
+# Ход: бросок идёт на обычном виде карты, камера приближается к герою уже при движении (_move_player_to)
 func _execute_turn() -> void:
-	var skipping: bool = players[current_turn].skip_turns > 0
-	if not skipping:
-		await _begin_diorama_action(current_turn)
 	await _execute_turn_body()
-	if not skipping:
-		await _end_diorama_action()
 
 func _execute_turn_body() -> void:
 	var idx: int = current_turn
-	if diorama_stage != null:
-		diorama_stage.follow()
 	var p: PlayerState = players[idx]
 	_leave_onboarding()
 	is_busy = true
@@ -1910,9 +1849,9 @@ func _resolve_destination(player_idx: int, new_step: int, is_teleport: bool = fa
 func _move_player_to(player_idx: int, new_step: int, is_teleport: bool = false, chain_depth: int = 0) -> void:
 	if game_over or chain_depth > MAX_CHAIN_DEPTH:
 		return
-	await _begin_diorama_action(player_idx)
+	await _begin_turn_zoom(player_idx)
 	await _move_player_body(player_idx, new_step, is_teleport, chain_depth)
-	await _end_diorama_action()
+	await _end_turn_zoom()
 
 func _move_player_body(player_idx: int, new_step: int, is_teleport: bool = false, chain_depth: int = 0) -> void:
 	if game_over or chain_depth > MAX_CHAIN_DEPTH:
@@ -1952,7 +1891,8 @@ func _move_player_body(player_idx: int, new_step: int, is_teleport: bool = false
 		print("Портал: %s (%d -> %d)" % [p.display_name(), GameData.PORTAL_FROM, GameData.PORTAL_TO])
 		_stat("portal")
 		await get_tree().create_timer(0.5).timeout
-		_view_zone(ZONE_DUNGEON, p.route[GameData.PORTAL_TO], 1.0) # камера переезжает в Подземелье
+		if not _turn_zoom_active: # при приближении камеру ведёт слежение за героем
+			_view_zone(ZONE_DUNGEON, p.route[GameData.PORTAL_TO], 1.0) # камера переезжает в Подземелье
 		if _fast_mode():
 			await _animate_jump(p, GameData.PORTAL_TO)
 		else:
@@ -1969,6 +1909,8 @@ func _move_player_body(player_idx: int, new_step: int, is_teleport: bool = false
 		await _animate_walk(p, old_step, new_step)
 
 	p.step = new_step
+	if p.king_attacked and GameData.monster_at(p.step) != "abyss_king":
+		p.king_attacked = false # вышел за клетки логова: Король снова может напасть
 
 	# Проверка победы
 	if p.step >= max_index:
@@ -2021,6 +1963,10 @@ func _move_player_body(player_idx: int, new_step: int, is_teleport: bool = false
 	# по не ходящему чудище бьёт сразу.
 	var monster_id: String = GameData.monster_at(p.step)
 	if not monster_id.is_empty():
+		if GameData.MONSTERS[monster_id].get("once", false) and p.king_attacked:
+			_push_event(I18n.t("log.lair_spent") % [p.step, GameData.monster_name(monster_id), p.display_name()])
+			print("Логово «%s» (клетка %d): уже напал на %s, повторно не бьёт" % [GameData.MONSTERS[monster_id]["name"], p.step, p.display_name()])
+			return
 		if player_idx == current_turn:
 			_monster_pending = true
 			var m: Dictionary = GameData.MONSTERS[monster_id]
@@ -2173,10 +2119,6 @@ func _fx_projectile(from_idx: int, to_idx: int, color: Color) -> void:
 func _fx_monster_lunge(monster_id: String, target_pos: Vector2) -> void:
 	if _fast_mode() or world_animator == null:
 		return
-	if diorama_mode and diorama_stage != null:
-		var dir: float = -1.0 if players[current_turn].step < GameData.MONSTERS[monster_id]["min"] else 1.0
-		await diorama_stage.lunge(monster_id, dir)
-		return
 	await world_animator.play_monster_attack(monster_id, target_pos)
 
 # Атака чудища по остановившемуся герою. Реакции: Щит героя (отражает), Аркан пустоты (на противника).
@@ -2187,6 +2129,8 @@ func _monster_attack(player_idx: int, monster_id: String) -> void:
 	var skip: int = int(m["skip"])
 
 	_stat("monster:" + monster_id)
+	if m.get("once", false):
+		p.king_attacked = true # атака «потрачена», даже если её отразили или перенаправили
 	var reaction: String = await _monster_window(player_idx, monster_id)
 	await _fx_monster_lunge(monster_id, p.route[p.step])
 	if reaction == "negated":
@@ -2343,8 +2287,9 @@ func _artifact_block_reason(player_idx: int, aid: String, reactive: bool = false
 			return I18n.t("block.later")
 		if player_idx != current_turn:
 			return I18n.t("block.own_turn")
-		# после движения пропуск, полученный в этом ходу, артефактам не мешает
-		if p.skip_turns > 0 and turn_phase == TurnPhase.PRE_ROLL:
+		# в пропускаемый ход из своих артефактов играется только защитный «Щит героя» (Жезл чёрного короля и Аркан —
+		# ответы, им пропуск не мешает); после движения пропуск, полученный в этом ходу, артефактам не мешает
+		if p.skip_turns > 0 and turn_phase == TurnPhase.PRE_ROLL and aid != "hero_shield":
 			return I18n.t("block.skipping")
 	match aid:
 		"double_dragon":
@@ -2736,6 +2681,8 @@ func _view_zone(zone: String, focus: Vector2 = Vector2.INF, duration: float = 0.
 
 # Камера едет за ходящим героем, если игрок не выбрал «Весь стол»
 func _follow_move(p: PlayerState, to_step: int) -> void:
+	if _turn_zoom_active:
+		return # камера уже следит за героем (_update_turn_follow)
 	if view_mode == ZONE_ALL or view_mode == ZONE_FREE or not _follow_enabled():
 		return
 	_view_zone(_zone_of(to_step), p.route[to_step], 0.5)
@@ -2806,7 +2753,7 @@ func _on_map_input(event: InputEvent) -> void:
 	elif event is InputEventMouseMotion and _dragging and (event.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
 		if event.position.distance_to(_press_pos) >= TAP_SLOP:
 			_press_moved = true
-		if diorama_mode:
+		if _turn_zoom_active:
 			return # пока идёт ход, ручной сдвиг камеры заблокирован
 		if _cam_tween != null and _cam_tween.is_valid():
 			_cam_tween.kill()
@@ -2828,7 +2775,7 @@ func _pinch_start() -> void:
 	_press_moved = true # отпускание пальцев после жеста — не тап по клетке
 
 func _pinch_update() -> void:
-	if diorama_mode:
+	if _turn_zoom_active:
 		return
 	var pp: Array = _pinch_points()
 	var d: float = pp[0]
@@ -3120,6 +3067,7 @@ func _process(delta: float) -> void:
 	_refresh_hero_slots()
 	_layout_tokens(delta)
 	_sync_actors()
+	_update_turn_follow(delta)
 	for i in 2:
 		var p: PlayerState = players[i]
 		var txt: String = p.display_name()
@@ -3223,6 +3171,7 @@ func _serialize_state() -> Dictionary:
 			"color": "blue" if p.base_name.begins_with("Синий") else "red",
 			"step": p.step,
 			"skips": p.skip_turns,
+			"king_attacked": p.king_attacked,
 			"dice_mod": p.dice_modifier,
 			"hero_charges": p.hero_uses,
 			"artifacts": p.artifacts.duplicate(),
@@ -3285,6 +3234,7 @@ func _restore_state(d: Dictionary) -> void:
 		p.dice_modifier = int(pd.get("dice_mod", 0))
 		p.step = int(pd["step"])
 		p.skip_turns = int(pd.get("skips", 0))
+		p.king_attacked = bool(pd.get("king_attacked", false))
 		p.guard_active = bool(pd.get("guard_active", false))
 		p.shadow_active = bool(pd.get("shadow_active", false))
 		p.shield_active = bool(pd.get("shield_active", false))
@@ -3671,9 +3621,6 @@ func _try_cell_tap(local_pos: Vector2) -> void:
 		return
 	if players.size() < 2:
 		return
-	if diorama_mode:
-		_on_stage_tap(local_pos)
-		return
 	var world: Vector2 = board_viewport.get_canvas_transform().affine_inverse() * local_pos
 	# Сначала фишки: сведения об игроке открываются и во время чужого движения
 	var token: int = _token_at(world)
@@ -3720,7 +3667,7 @@ func _cell_info(idx: int, lane: String) -> Dictionary:
 	var mid: String = GameData.monster_at(idx)
 	if not mid.is_empty():
 		var m: Dictionary = GameData.MONSTERS[mid]
-		effects.append(I18n.t("cell.lair") % [GameData.monster_name(mid), m["skip"]])
+		effects.append(I18n.t("cell.lair_once" if m.get("once", false) else "cell.lair") % [GameData.monster_name(mid), m["skip"]])
 	var trap_lines: Array[String] = []
 	for t in traps:
 		if t["cell"] == idx and lane == "shared":
@@ -3869,9 +3816,8 @@ func _ask_board_choice(title: String, desc: String, options: Array, highlights: 
 	_board_choice = highlights
 	highlight_layer.set_items(highlights)
 	modal_picks_cells = true
-	var back_to_diorama: bool = diorama_mode # выбор клетки идёт на полной карте, потом вид возвращается
-	if diorama_mode:
-		_set_diorama(false, false)
+	var follow_before: bool = _turn_follow_on # на время выбора клетки камера не едет за героем
+	_turn_follow_on = false
 	_refresh_view_ui()
 	_show_board_hint(title, desc, highlights)
 	_aim_at_choice(highlights, who)
@@ -3884,8 +3830,7 @@ func _ask_board_choice(title: String, desc: String, options: Array, highlights: 
 	is_modal_open = false
 	_modal_who = -1
 	_refresh_view_ui()
-	if back_to_diorama:
-		_set_diorama(true, false)
+	_turn_follow_on = follow_before and _turn_zoom_active
 
 	if chosen is String and chosen == "__list__":
 		var list: Array = options.duplicate()

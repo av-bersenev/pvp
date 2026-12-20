@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://ds0k38u1jyec7"
-path="res://.godot/imported/biome_lava_far.png-b2986b70436d38166da90065bb5e5742.ctex"
+uid="uid://dug3n5xdw1n03"
+path="res://.godot/imported/ink_roll_3.png-26d617e030df91eb448338e91dad87ab.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/art/diorama/biome_lava_far.png"
-dest_files=["res://.godot/imported/biome_lava_far.png-b2986b70436d38166da90065bb5e5742.ctex"]
+source_file="res://assets/art/ui/dice/ink_roll_3.png"
+dest_files=["res://.godot/imported/ink_roll_3.png-26d617e030df91eb448338e91dad87ab.ctex"]
 
 [params]
 

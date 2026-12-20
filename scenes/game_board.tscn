@@ -35,8 +35,8 @@ texture = ExtResource("m_ash")
 
 [node name="AbyssKing" type="Sprite2D" parent="DungeonMonsters"]
 texture_filter = 4
-position = Vector2(525, 1486)
-scale = Vector2(0.75, 0.75)
+position = Vector2(523, 1477.6)
+scale = Vector2(0.4, 0.4)
 texture = ExtResource("m_king")
 
 [node name="WorldCellsLayer" type="Sprite2D" parent="."]

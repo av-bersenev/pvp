@@ -1,8 +1,10 @@
 class_name DiceOverlay
 extends Control
-# Анимация кубика d6 поверх области карты. Неблокирующий Control (mouse_filter = IGNORE).
-# В fast_mode (headless, автотест) методы сразу возвращают управление без создания узлов.
-# Длительность ~1 с, подчиняется Engine.time_scale (твины и таймеры игры идут в том же масштабе).
+# Живой бросок кубика d6 поверх области поля. Неблокирующий Control (mouse_filter = IGNORE).
+# Кубик(и) вылетают снизу, бьются о края арены (и друг о друга), замедляются и докатываются на выпавшую
+# грань: 32 кадра dice_ink (ArtAssets.dice_frames) привязаны к пройденному пути, последний кадр — грань 1..6.
+# Нет листов — процедурный кубик. В fast_mode (headless, автотест) методы сразу возвращают управление
+# без создания узлов. Время подчиняется Engine.time_scale (как твины и таймеры игры).
 
 const NAVY := Color("#0B253F")
 const GOLD := Color("#F9D87E")
@@ -16,46 +18,115 @@ const PIP_POS: Dictionary = {
 }
 
 var fast_mode: bool = false
-var _live: int = 0 # число показанных, ещё не убранных панелей
-const SPIN_TIME := 0.65
+var _live: int = 0 # число показанных, ещё не убранных бросков
 const HOLD_TURN := 1.35
 const HOLD_DUEL := 1.6
-var _skip: bool = false # тап, Space или Enter во время удержания результата закрывает панель сразу
+var _skip: bool = false # тап, Space или Enter во время удержания результата закрывает бросок сразу
 
-class Die extends Control:
-	const SIDE := 164.0
+# --- физика ---
+const PAD := 110.0 # внутренний отступ арены от краёв оверлея
+const PAD_TOP_EXTRA := 70.0 # сверху место под плашку заголовка
+const PAD_BOTTOM_EXTRA := 90.0 # снизу место под плашку результата
+const RADIUS := 94.0 # кубик — окружность для столкновений
+const DIE_SCALE := 1.1 # кадр 256×256 на экране ≈ 282 px (кубик на 20% крупнее прежних 235)
+const SPEED_MIN := 1400.0
+const SPEED_MAX := 1750.0
+const RESTITUTION := 0.72
+const WALL_FRICTION := 0.9 # касательная скорость после удара о край
+const DAMP_FLIGHT := 0.6 # затухание exp(-k·dt) в полёте
+const DAMP_SETTLE := 16.0 # к концу докатывания (k растёт линейно за SETTLE_TIME): кубик плавно встаёт
+const ROLL_TIME_MIN := 1.15
+const ROLL_TIME_MAX := 1.30
+const MAX_ROLL_TIME := 1.55 # предохранитель: бросок никогда не затягивается
+const SETTLE_TIME := 0.35 # последние секунды: кадры 21..31, грань выходит наверх
+const STEP := 1.0 / 120.0 # фиксированный шаг симуляции (одинаковый в плане и на экране)
+const IMPACT_MIN_SPEED := 140.0 # слабее — без искр и тряски
+# --- кадры dice_ink ---
+const FRAMES := 32
+const TUMBLE_FROM := 6 # кадры 0..5 исходника — кубик ещё влетает в кадр сверху (бросок «из руки»), их не показываем
+const TUMBLE_TO := 20
+const SETTLE_FROM := 21
+# --- «сок» ---
+const SQUASH_NORMAL := 0.84
+const SQUASH_TANGENT := 1.14
+const SQUASH_TIME := 0.11
+const SPARK_TIME := 0.25
+const SHAKE_PX := 6.0
+const SHAKE_TIME := 0.10
+const TILT_PER_SPEED := 0.00018 # лёгкий наклон спрайта по скорости (рад на px/s), к остановке → 0
+
+# Диагностика последнего броска для тестов: старт/финиш, удары, кадры, длительность
+var last_roll: Dictionary = {}
+
+# Процедурный кубик, если листов dice_ink нет
+class FallbackDie extends Node2D:
+	const SIDE := 150.0
 	var value: int = 1
-	var accent: Color = Color.WHITE
-	var glow: float = 0.0 # золотое свечение победителя
-	var dim: float = 0.0 # затухание проигравшего
-	func _init() -> void:
-		custom_minimum_size = Vector2(SIDE, SIDE)
-		size = Vector2(SIDE, SIDE)
-		pivot_offset = Vector2(SIDE, SIDE) / 2.0
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
 	func set_value(v: int) -> void:
 		value = clampi(v, 1, 6)
 		queue_redraw()
-	func set_glow(v: float) -> void:
-		glow = v
-		queue_redraw()
-	func set_dim(v: float) -> void:
-		dim = v
-		modulate.a = 1.0 - 0.55 * v
-		queue_redraw()
 	func _draw() -> void:
 		var body := StyleBoxFlat.new()
-		body.bg_color = Color("#0B253F").lerp(Color("#1A3E66"), 0.4)
-		body.set_corner_radius_all(30)
-		body.set_border_width_all(7)
-		body.border_color = GOLD if glow > 0.0 else accent
-		body.shadow_color = Color(GOLD, 0.8 * glow) if glow > 0.0 else Color(0, 0, 0, 0.5)
-		body.shadow_size = int(24 * glow) + 10
-		draw_style_box(body, Rect2(Vector2.ZERO, Vector2(SIDE, SIDE)))
-		var pip_color := Color("#F9D87E") if glow > 0.0 else Color("#E8F0FF")
+		body.bg_color = Color("#141821")
+		body.set_corner_radius_all(26)
+		body.set_border_width_all(5)
+		body.border_color = Color("#3A3F4C")
+		body.shadow_color = Color(0, 0, 0, 0.45)
+		body.shadow_size = 14
+		body.shadow_offset = Vector2(8, 10)
+		draw_style_box(body, Rect2(-Vector2(SIDE, SIDE) / 2.0, Vector2(SIDE, SIDE)))
 		for u in PIP_POS[value]:
-			draw_circle(Vector2(SIDE, SIDE) / 2.0 + u * 41.0, 13.5, pip_color)
-	const GOLD := Color("#F9D87E")
+			draw_circle(u * 38.0, 13.0, Color("#F2B632"))
+
+# Мягкое золотое свечение под кубиком-победителем
+class GlowDisc extends Node2D:
+	var strength: float = 0.0
+	var _t: float = 0.0
+	func _process(delta: float) -> void:
+		_t += delta
+		queue_redraw()
+	func _draw() -> void:
+		if strength <= 0.0:
+			return
+		var pulse: float = 0.85 + 0.15 * sin(_t * 4.0)
+		for i in 8:
+			var r: float = 118.0 - i * 9.0
+			draw_circle(Vector2.ZERO, r, Color(1.0, 0.84, 0.36, 0.11 * strength * pulse))
+
+# Искры ударов: короткие светлые штрихи, живут SPARK_TIME
+class SparkLayer extends Node2D:
+	var sparks: Array = [] # {pos, vel, t, color}
+	func burst(at: Vector2, normal: Vector2, count: int) -> void:
+		for i in count:
+			var dir: Vector2 = normal.rotated(randf_range(-1.2, 1.2))
+			var c: Color = Color("#FFE7A3") if i % 2 == 0 else Color("#FFFFFF")
+			sparks.append({"pos": at, "vel": dir * randf_range(260.0, 520.0), "t": 0.0, "color": c})
+	func _process(delta: float) -> void:
+		for s in sparks:
+			s["t"] += delta
+			s["pos"] += s["vel"] * delta
+			s["vel"] *= exp(-6.0 * delta)
+		sparks = sparks.filter(func(s): return s["t"] < DiceOverlay.SPARK_TIME)
+		queue_redraw()
+	func _draw() -> void:
+		for s in sparks:
+			var k: float = 1.0 - s["t"] / DiceOverlay.SPARK_TIME
+			var tail: Vector2 = s["vel"].normalized() * (6.0 + 16.0 * k)
+			var col: Color = s["color"]
+			draw_line(s["pos"] - tail, s["pos"], Color(col, k), 4.0 * k + 1.0)
+			draw_circle(s["pos"], 2.5 * k + 1.0, Color(col, k))
+
+# Один кубик на сцене: узел (позиция) → сжатие по нормали удара → спрайт (кадры, наклон)
+class DieView extends RefCounted:
+	var root: Node2D
+	var glow: GlowDisc
+	var squash: Node2D
+	var sprite: Node2D # AnimatedSprite2D (dice_ink) или FallbackDie
+	var value: int = 1
+	var squash_t: float = 1.0 # 0 — только что ударился, ≥1 — форма восстановлена
+	var squash_ang: float = 0.0
+	var tilt: float = 0.0
+	var tag: Control = null
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -86,120 +157,386 @@ func show_turn_roll(player_name: String, accent_color: Color, rolls: Array, raw:
 	if fast_mode or not is_inside_tree():
 		return
 	_live += 1
-	var panel: Control = _make_panel(player_name, accent_color)
-	var row: HBoxContainer = panel.get_meta("row")
-	var dice: Array[Die] = []
+	var stage: Control = _make_stage(player_name, accent_color)
+	var dice: Array = []
 	for r in rolls:
-		var d := Die.new()
-		d.accent = accent_color
-		row.add_child(d)
-		dice.append(d)
-	var tw_in := create_tween()
-	panel.modulate.a = 0.0
-	tw_in.tween_property(panel, "modulate:a", 1.0, 0.12)
-	await _spin(dice, rolls, SPIN_TIME)
+		dice.append(_make_die(stage, int(r)))
+	await _roll(stage, dice)
+	if not is_instance_valid(stage):
+		_live = maxi(0, _live - 1)
+		return
 	if rolls.size() == 2:
 		var best: int = 0 if rolls[0] >= rolls[1] else 1
-		dice[best].set_glow(1.0)
-		dice[1 - best].set_dim(1.0)
+		_mark(dice[best], dice[1 - best])
 	var parts: Array[String] = []
-	var badge: Label = panel.get_meta("badge")
 	if doubled:
 		parts.append("×2")
 	if modifier != 0:
 		parts.append("(%+d)" % modifier)
-	badge.text = "%s  = %d" % ["  ".join(parts), final_val] if not parts.is_empty() else ("= %d" % final_val if final_val != raw else "")
-	badge.add_theme_color_override("font_color", GOLD if doubled else (Color("#7BD389") if modifier > 0 else (Color("#F28B82") if modifier < 0 else GOLD)))
+	var text: String = "%s  = %d" % ["  ".join(parts), final_val] if not parts.is_empty() else "= %d" % final_val
+	var color: Color = GOLD if doubled else (Color("#7BD389") if modifier > 0 else (Color("#F28B82") if modifier < 0 else GOLD))
+	_show_result(stage, text, color)
 	await _hold(HOLD_TURN)
-	await _fade_out(panel)
+	await _fade_out(stage)
 
-# Поединок: два кубика друг напротив друга
+# Поединок: два кубика вылетают навстречу, сталкиваются, у каждого — бирка игрока
 func show_duel_roll(name_a: String, color_a: Color, roll_a: int, name_b: String, color_b: Color, roll_b: int, is_tie: bool, title: String = "") -> void:
 	if title.is_empty():
 		title = I18n.t("duel.clash")
 	if fast_mode or not is_inside_tree():
 		return
 	_live += 1
-	var panel: Control = _make_panel(title, GOLD)
-	var row: HBoxContainer = panel.get_meta("row")
-	var da := Die.new()
-	da.accent = color_a
-	var db := Die.new()
-	db.accent = color_b
-	var vs := Label.new()
-	vs.text = "VS"
-	vs.add_theme_font_size_override("font_size", 42)
-	vs.add_theme_color_override("font_color", GOLD)
-	row.add_child(da)
-	row.add_child(vs)
-	row.add_child(db)
-	panel.modulate.a = 0.0
-	create_tween().tween_property(panel, "modulate:a", 1.0, 0.12)
-	await _spin([da, db], [roll_a, roll_b], SPIN_TIME)
-	var badge: Label = panel.get_meta("badge")
+	var stage: Control = _make_stage(title, GOLD)
+	var da: DieView = _make_die(stage, roll_a)
+	var db: DieView = _make_die(stage, roll_b)
+	await _roll(stage, [da, db])
+	if not is_instance_valid(stage):
+		_live = maxi(0, _live - 1)
+		return
+	_add_tag(stage, da, name_a, color_a)
+	_add_tag(stage, db, name_b, color_b)
 	if is_tie:
-		badge.text = I18n.t("dice.tie")
-		badge.add_theme_color_override("font_color", Color("#F2C879"))
+		_show_result(stage, I18n.t("dice.tie"), Color("#F2C879"))
 	else:
 		var a_wins: bool = roll_a > roll_b
-		(da if a_wins else db).set_glow(1.0)
-		(db if a_wins else da).set_dim(1.0)
-		badge.text = I18n.t("dice.wins") % (name_a if a_wins else name_b)
-		badge.add_theme_color_override("font_color", GOLD)
+		_mark(da if a_wins else db, db if a_wins else da)
+		_show_result(stage, I18n.t("dice.wins") % (name_a if a_wins else name_b), GOLD)
 	await _hold(HOLD_DUEL)
-	await _fade_out(panel)
+	await _fade_out(stage)
 
-func _make_panel(title: String, accent: Color) -> Control:
-	var panel := PanelContainer.new()
-	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var st := StyleBoxFlat.new()
-	st.bg_color = Color(NAVY, 0.88)
-	st.set_corner_radius_all(20)
-	st.set_border_width_all(3)
-	st.border_color = accent
-	st.set_content_margin_all(18)
-	panel.add_theme_stylebox_override("panel", st)
-	var box := VBoxContainer.new()
-	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.add_theme_constant_override("separation", 8)
-	panel.add_child(box)
-	var name_label := UITheme.make_label(title, 34, accent.lerp(Color.WHITE, 0.4), false)
-	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(name_label)
-	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 20)
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.add_child(row)
-	var badge := UITheme.make_label("", 46, GOLD, false)
-	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	badge.custom_minimum_size.y = 60
-	box.add_child(badge)
-	panel.set_meta("row", row)
-	panel.set_meta("badge", badge)
-	add_child(panel)
-	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	panel.grow_vertical = Control.GROW_DIRECTION_BOTH
-	return panel
+# --- сцена броска ---
+# Видимая область поля: соседний SubViewportContainer карты (HUD отодвигает его от карточек игроков сверху
+# и ленты событий снизу); без него — весь оверлей. Оверлей растянут на весь родитель, координаты совпадают.
+func field_rect() -> Rect2:
+	var parent: Node = get_parent()
+	if parent != null:
+		for c in parent.get_children():
+			if c is SubViewportContainer and c.visible and c.size.x > RADIUS * 4.0:
+				return Rect2(c.position, c.size)
+	return Rect2(Vector2.ZERO, size)
 
-# Прокрутка граней и отскок на выпавшем числе
-func _spin(dice: Array, values: Array, duration: float) -> void:
-	var steps: int = 8
-	for i in steps:
-		for k in dice.size():
-			dice[k].set_value(randi_range(1, 6))
-			dice[k].rotation = deg_to_rad(randf_range(-14.0, 14.0))
-		await get_tree().create_timer(duration / steps).timeout
+func arena_rect() -> Rect2:
+	var r := field_rect().grow(-PAD)
+	r.position.y += PAD_TOP_EXTRA
+	r.size.y -= PAD_TOP_EXTRA + PAD_BOTTOM_EXTRA
+	# маленький оверлей (не бывает на телефоне): арена не меньше двух кубиков
+	r.size = r.size.max(Vector2(RADIUS * 4.0, RADIUS * 4.0))
+	return r
+
+func _make_stage(title: String, accent: Color) -> Control:
+	var stage := Control.new()
+	stage.name = "DiceRoll"
+	stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(stage)
+	stage.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var dice_layer := Node2D.new()
+	dice_layer.name = "Dice"
+	stage.add_child(dice_layer)
+	var sparks := SparkLayer.new()
+	sparks.name = "Sparks"
+	stage.add_child(sparks)
+	# лёгкая полупрозрачная плашка заголовка сверху, центр поля открыт
+	var plate := PanelContainer.new()
+	plate.name = "TitlePlate"
+	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	plate.add_theme_stylebox_override("panel", UITheme.box(Color(NAVY, 0.55), Color(accent, 0.55), 2, 18, Vector4(26, 8, 26, 10)))
+	var label := UITheme.make_label(title, 34, accent.lerp(Color.WHITE, 0.4), false)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	plate.add_child(label)
+	stage.add_child(plate)
+	var field: Rect2 = field_rect()
+	var psz: Vector2 = plate.get_combined_minimum_size()
+	plate.position = Vector2(field.get_center().x - psz.x / 2.0, field.position.y + 14.0)
+	stage.set_meta("dice", dice_layer)
+	stage.set_meta("sparks", sparks)
+	stage.modulate.a = 0.0
+	create_tween().tween_property(stage, "modulate:a", 1.0, 0.1)
+	return stage
+
+func _make_die(stage: Control, value: int) -> DieView:
+	var d := DieView.new()
+	d.value = clampi(value, 1, 6)
+	d.root = Node2D.new()
+	d.root.name = "Die"
+	d.glow = GlowDisc.new()
+	d.root.add_child(d.glow)
+	d.squash = Node2D.new()
+	d.root.add_child(d.squash)
+	var frames: SpriteFrames = ArtAssets.dice_frames(d.value)
+	if frames != null:
+		var a := AnimatedSprite2D.new()
+		a.sprite_frames = frames
+		a.animation = "roll"
+		a.frame = TUMBLE_FROM
+		a.scale = Vector2.ONE * DIE_SCALE
+		a.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		d.sprite = a
+	else:
+		var f := FallbackDie.new()
+		f.set_value(randi_range(1, 6))
+		d.sprite = f
+	d.squash.add_child(d.sprite)
+	(stage.get_meta("dice") as Node2D).add_child(d.root)
+	d.root.visible = false # до старта симуляции
+	return d
+
+# --- физика: план (подбор броска) и проигрывание тем же фиксированным шагом ---
+# Тело — словарь {pos, vel, hits, path, flight_path}; события — удары о край и друг о друга.
+static func _sim_step(bodies: Array, arena: Rect2, t: float, total: float, events: Array) -> void:
+	var settle_u: float = clampf((t - (total - SETTLE_TIME)) / SETTLE_TIME, 0.0, 1.0)
+	var damp: float = lerpf(DAMP_FLIGHT, DAMP_SETTLE, settle_u)
+	var lo: Vector2 = arena.position + Vector2(RADIUS, RADIUS)
+	var hi: Vector2 = arena.end - Vector2(RADIUS, RADIUS)
+	for i in bodies.size():
+		var b: Dictionary = bodies[i]
+		b["vel"] *= exp(-damp * STEP)
+		var step_vec: Vector2 = b["vel"] * STEP
+		b["pos"] += step_vec
+		b["path"] += step_vec.length()
+		if t < total - SETTLE_TIME:
+			b["flight_path"] = b["path"]
+		var p: Vector2 = b["pos"]
+		var v: Vector2 = b["vel"]
+		for axis in 2:
+			var n := Vector2.ZERO
+			if p[axis] < lo[axis] and v[axis] < 0.0:
+				p[axis] = lo[axis]
+				n[axis] = 1.0
+			elif p[axis] > hi[axis] and v[axis] > 0.0:
+				p[axis] = hi[axis]
+				n[axis] = -1.0
+			else:
+				continue
+			var impact: float = absf(v[axis])
+			v[axis] = -v[axis] * RESTITUTION
+			v[1 - axis] *= WALL_FRICTION
+			b["hits"] += 1
+			events.append({"type": "wall", "i": i, "point": p - n * RADIUS, "normal": n, "speed": impact})
+		b["pos"] = p
+		b["vel"] = v
+	# два кубика: упругое столкновение окружностей равной массы
+	for i in bodies.size():
+		for j in range(i + 1, bodies.size()):
+			var a: Dictionary = bodies[i]
+			var b2: Dictionary = bodies[j]
+			var d: Vector2 = b2["pos"] - a["pos"]
+			var dist: float = d.length()
+			if dist >= RADIUS * 2.0 or dist < 0.001:
+				continue
+			var n: Vector2 = d / dist
+			var overlap: float = RADIUS * 2.0 - dist
+			a["pos"] -= n * overlap * 0.5
+			b2["pos"] += n * overlap * 0.5
+			var rel: float = (b2["vel"] - a["vel"]).dot(n)
+			if rel < 0.0: # сближаются — обмен импульсом
+				var jimp: float = -(1.0 + RESTITUTION) * rel * 0.5
+				a["vel"] -= n * jimp
+				b2["vel"] += n * jimp
+				a["die_hits"] += 1
+				b2["die_hits"] += 1
+				events.append({"type": "die", "i": i, "j": j, "point": a["pos"] + n * RADIUS, "normal": n, "speed": -rel})
+	# стенки после расталкивания
+	for b3 in bodies:
+		b3["pos"] = b3["pos"].clamp(lo, hi)
+
+static func _start_bodies(count: int, arena: Rect2) -> Array:
+	var bodies: Array = []
+	var bottom: float = arena.end.y - RADIUS
+	for k in count:
+		var x: float
+		var ang: float # от вертикали: + вправо, − влево
+		if count == 1:
+			x = arena.get_center().x + randf_range(-90.0, 90.0)
+			ang = deg_to_rad(randf_range(20.0, 60.0)) * (1.0 if randf() < 0.5 else -1.0)
+		else: # снизу-слева и снизу-справа навстречу и вверх
+			var side: float = -1.0 if k == 0 else 1.0
+			x = arena.get_center().x + side * arena.size.x * randf_range(0.22, 0.30)
+			ang = -side * deg_to_rad(randf_range(10.0, 45.0))
+		x = clampf(x, arena.position.x + RADIUS, arena.end.x - RADIUS)
+		var speed: float = randf_range(SPEED_MIN, SPEED_MAX)
+		bodies.append({"pos": Vector2(x, bottom), "vel": Vector2(sin(ang), -cos(ang)) * speed,
+			"hits": 0, "die_hits": 0, "path": 0.0, "flight_path": 0.0})
+	return bodies
+
+static func _copy_bodies(bodies: Array) -> Array:
+	return bodies.map(func(b): return b.duplicate())
+
+static func _steps_for(total: float) -> int:
+	return ceili(minf(total, MAX_ROLL_TIME) / STEP)
+
+# Прогон без экрана: итоговые тела после всего броска
+static func simulate(bodies: Array, arena: Rect2, total: float) -> Array:
+	var out: Array = _copy_bodies(bodies)
+	var events: Array = []
+	for s in _steps_for(total):
+		_sim_step(out, arena, s * STEP, total, events)
+	return out
+
+# Подбор броска: одиночный кубик бьётся о края 1–2 раза, два кубика — о края и друг о друга, и не лежат внахлёст
+static func plan_roll(count: int, arena: Rect2) -> Dictionary:
+	var best: Dictionary = {}
+	var best_score: float = -INF
+	for attempt in 60:
+		var total: float = randf_range(ROLL_TIME_MIN, ROLL_TIME_MAX)
+		var start: Array = _start_bodies(count, arena)
+		var end: Array = simulate(start, arena, total)
+		var score: float = 0.0
+		for b in end:
+			var h: int = b["hits"]
+			score += 2.0 if h >= 1 and h <= 2 else (0.5 if h == 3 else -2.0)
+			var inner: Rect2 = arena.grow(-RADIUS - 24.0)
+			score += 0.5 if inner.has_point(b["pos"]) else 0.0
+		if count == 2:
+			score += 3.0 if end[0]["die_hits"] >= 1 else 0.0
+			score += 0.0 if end[0]["pos"].distance_to(end[1]["pos"]) >= RADIUS * 2.0 - 0.5 else -10.0
+		if score > best_score:
+			best_score = score
+			best = {"start": start, "end": end, "total": total}
+		var ideal: float = 2.5 * count + (3.0 if count == 2 else 0.0)
+		if score >= ideal:
+			break
+	return best
+
+# Проигрывание плана в реальном времени: фиксированный шаг через накопитель, удары — сок, кадры по пути
+func _roll(stage: Control, dice: Array) -> void:
+	var arena: Rect2 = arena_rect()
+	var plan: Dictionary = plan_roll(dice.size(), arena)
+	var total: float = plan["total"]
+	var bodies: Array = _copy_bodies(plan["start"])
+	var flight_len: Array = plan["end"].map(func(b): return maxf(1.0, b["flight_path"]))
+	var sparks: SparkLayer = stage.get_meta("sparks")
+	last_roll = {"arena": arena, "start": bodies.map(func(b): return b["pos"]), "total": total,
+		"wall_hits": [], "die_hits": 0, "end": [], "frames": [], "moved": 0.0}
 	for k in dice.size():
-		dice[k].set_value(int(values[k]))
-		dice[k].rotation = 0.0
-		dice[k].scale = Vector2(1.25, 1.25)
-		create_tween().tween_property(dice[k], "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		var d: DieView = dice[k]
+		d.root.position = bodies[k]["pos"]
+		d.root.visible = true
+	var steps: int = _steps_for(total)
+	var done: int = 0
+	var acc: float = 0.0
+	var shake: float = 0.0
+	var t: float = 0.0
+	while done < steps:
+		await get_tree().process_frame
+		if not is_instance_valid(stage) or not is_inside_tree():
+			return
+		var dt: float = get_process_delta_time()
+		acc += dt
+		var events: Array = []
+		while acc >= STEP and done < steps:
+			_sim_step(bodies, arena, done * STEP, total, events)
+			done += 1
+			acc -= STEP
+		t = done * STEP
+		for e in events:
+			if e["speed"] < IMPACT_MIN_SPEED:
+				continue
+			var hit_dice: Array = [dice[e["i"]]] + ([dice[e["j"]]] if e["type"] == "die" else [])
+			for d in hit_dice:
+				d.squash_t = 0.0
+				d.squash_ang = (e["normal"] as Vector2).angle()
+			sparks.burst(e["point"], e["normal"], randi_range(4, 6))
+			shake = SHAKE_TIME
+		shake = maxf(0.0, shake - dt)
+		stage.position = Vector2(randf_range(-1, 1), randf_range(-1, 1)).normalized() * SHAKE_PX * (shake / SHAKE_TIME) if shake > 0.0 else Vector2.ZERO
+		for k in dice.size():
+			_update_die(dice[k], bodies[k], flight_len[k], t, total, dt)
+	# точная остановка: грань читается ровно
+	stage.position = Vector2.ZERO
+	for k in dice.size():
+		var d: DieView = dice[k]
+		bodies[k]["vel"] = Vector2.ZERO
+		d.root.position = bodies[k]["pos"]
+		d.tilt = 0.0
+		d.sprite.rotation = 0.0
+		d.squash.scale = Vector2.ONE
+		if d.sprite is AnimatedSprite2D:
+			(d.sprite as AnimatedSprite2D).frame = FRAMES - 1
+		else:
+			(d.sprite as FallbackDie).set_value(d.value)
+		last_roll["frames"].append((d.sprite as AnimatedSprite2D).frame if d.sprite is AnimatedSprite2D else -1)
+		last_roll["end"].append(bodies[k]["pos"])
+		last_roll["wall_hits"].append(bodies[k]["hits"])
+		last_roll["moved"] = maxf(last_roll["moved"], bodies[k]["path"])
+	last_roll["die_hits"] = bodies[0]["die_hits"]
+	last_roll["time"] = t
 
-func _fade_out(panel: Control) -> void:
-	var tw := create_tween()
-	tw.tween_property(panel, "modulate:a", 0.0, 0.15)
-	await tw.finished
-	panel.queue_free()
+func _update_die(d: DieView, b: Dictionary, flight_len: float, t: float, total: float, dt: float) -> void:
+	d.root.position = b["pos"]
+	var settle_at: float = total - SETTLE_TIME
+	# кадры: кувыркание по пройденному пути, на докатывании — плавный выход на грань
+	var frame: int
+	if t < settle_at:
+		frame = TUMBLE_FROM + roundi((TUMBLE_TO - TUMBLE_FROM) * clampf(b["path"] / flight_len, 0.0, 1.0))
+	else:
+		var u: float = clampf((t - settle_at) / SETTLE_TIME, 0.0, 1.0)
+		frame = SETTLE_FROM + floori((FRAMES - 1 - SETTLE_FROM) * ease(u, 0.6) + 0.0001)
+	if d.sprite is AnimatedSprite2D:
+		(d.sprite as AnimatedSprite2D).frame = clampi(frame, 0, FRAMES - 1)
+	elif t < settle_at and Engine.get_process_frames() % 4 == 0:
+		(d.sprite as FallbackDie).set_value(randi_range(1, 6))
+	# наклон по скорости, к остановке выравнивается в 0
+	var target: float = clampf((b["vel"] as Vector2).x * TILT_PER_SPEED, -0.35, 0.35)
+	if t >= settle_at:
+		target = 0.0
+	d.tilt = lerpf(d.tilt, target, 1.0 - exp(-10.0 * dt))
+	# сжатие вдоль нормали удара с упругим возвратом
+	d.squash_t = minf(1.0, d.squash_t + dt / SQUASH_TIME)
+	var k: float = 1.0 - d.squash_t
+	k = k * k * (3.0 - 2.0 * k) # мягкий возврат
+	d.squash.rotation = d.squash_ang
+	d.squash.scale = Vector2(lerpf(1.0, SQUASH_NORMAL, k), lerpf(1.0, SQUASH_TANGENT, k))
+	d.sprite.rotation = d.tilt - d.squash_ang
+
+# Победитель — золотое свечение, проигравший приглушён
+func _mark(winner: DieView, loser: DieView) -> void:
+	winner.glow.strength = 1.0
+	loser.root.modulate.a = 0.55
+
+# Бирка игрока у кубика дуэли: под кубиком, у нижнего края арены — над ним
+func _add_tag(stage: Control, d: DieView, who: String, color: Color) -> void:
+	var tag := PanelContainer.new()
+	tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tag.add_theme_stylebox_override("panel", UITheme.box(Color(NAVY, 0.82), color, 3, 14, Vector4(14, 4, 14, 6)))
+	var label := UITheme.make_label(who, 26, color.lerp(Color.WHITE, 0.45), false)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tag.add_child(label)
+	stage.add_child(tag)
+	var sz: Vector2 = tag.get_combined_minimum_size()
+	var p: Vector2 = d.root.position
+	var field: Rect2 = field_rect()
+	var below: bool = p.y + RADIUS + 14.0 + sz.y < field.end.y - PAD_BOTTOM_EXTRA
+	var y: float = p.y + RADIUS + 14.0 if below else p.y - RADIUS - 14.0 - sz.y
+	tag.position = Vector2(clampf(p.x - sz.x / 2.0, field.position.x + 8.0, field.end.x - sz.x - 8.0), y)
+	tag.modulate.a = 0.0
+	create_tween().tween_property(tag, "modulate:a", 1.0, 0.15)
+	d.tag = tag
+
+# Компактная золотая плашка итога внизу поля, мягко выплывает
+func _show_result(stage: Control, text: String, color: Color) -> void:
+	var plate := PanelContainer.new()
+	plate.name = "ResultPlate"
+	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	plate.add_theme_stylebox_override("panel", UITheme.box(Color(NAVY, 0.86), GOLD, 3, 20, Vector4(30, 6, 30, 10)))
+	var label := UITheme.make_label(text, 46, color, false)
+	label.name = "Result"
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	plate.add_child(label)
+	stage.add_child(plate)
+	var sz: Vector2 = plate.get_combined_minimum_size()
+	var field: Rect2 = field_rect()
+	var y: float = field.end.y - sz.y - 14.0
+	plate.position = Vector2(field.get_center().x - sz.x / 2.0, y + 24.0)
+	plate.modulate.a = 0.0
+	var tw := create_tween().set_parallel()
+	tw.tween_property(plate, "modulate:a", 1.0, 0.18)
+	tw.tween_property(plate, "position:y", y, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	stage.set_meta("result", label)
+
+func _fade_out(stage: Control) -> void:
+	if is_instance_valid(stage):
+		var tw := create_tween()
+		tw.tween_property(stage, "modulate:a", 0.0, 0.15)
+		await tw.finished
+		stage.queue_free()
 	_live = maxi(0, _live - 1)

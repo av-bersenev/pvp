@@ -198,7 +198,8 @@ const PORTAL_TO: int = 34
 const MONSTERS: Dictionary = {
 	"spider": {"name": "Паук-Сапиенс", "min": 44, "max": 47, "skip": 2},
 	"ash_born": {"name": "Рождённый в пепле", "min": 66, "max": 69, "skip": 2},
-	"abyss_king": {"name": "Король Бездны", "min": 81, "max": 86, "skip": 3},
+	# once: бьёт один раз за пребывание в логове; повторно — только после выхода за клетки min..max и возврата
+	"abyss_king": {"name": "Король Бездны", "min": 81, "max": 86, "skip": 3, "once": true},
 }
 
 # id чудища, в логове которого стоит клетка step ("" — клетка не логово)

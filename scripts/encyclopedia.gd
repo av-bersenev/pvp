@@ -126,7 +126,7 @@ func _build_field() -> void:
 			"icon_size": 144.0,
 			"icon_bg": UITheme.PARCHMENT_DARK,
 			"subtitle": I18n.t("enc.cells_range") % [m["min"], m["max"]],
-			"desc": I18n.t("enc.monster_desc") % m["skip"],
+			"desc": I18n.t("enc.monster_desc_once" if m.get("once", false) else "enc.monster_desc") % m["skip"],
 		})
 	_content.add_child(_grid(cards))
 	_content.add_child(_header(I18n.t("enc.special")))

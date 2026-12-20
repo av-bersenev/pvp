@@ -48,6 +48,7 @@ func _setup(s0: int, s1: int) -> void:
 		p.step = steps[i]
 		p.sprite.global_position = p.route[steps[i]] + p.offset
 		p.skip_turns = 0
+		p.king_attacked = false
 		p.dice_modifier = 0
 		p.guard_active = false
 		p.shadow_active = false
@@ -113,8 +114,10 @@ func _run() -> void:
 	await _t_post_game_controls()
 	await _t_ios_readiness()
 	await _t_ui_v2()
-	await _t_diorama()
+	await _t_turn_zoom()
+	await _t_polish_1217()
 	await _t_wave_all()
+	await _t_dice_ink_and_mage()
 	await _t_ai_difficulty()
 	await _t_onboarding()
 	await _t_dungeon_only()
@@ -187,7 +190,58 @@ func _t_monsters() -> void:
 	board.current_turn = 0
 	await board._move_player_to(0, 85)
 	await board._end_turn()
-	_check(p0.skip_turns == 6, "повторная остановка внутри логова снова атакует (флаг одноразовости убран)")
+	_check(p0.skip_turns == 3 and not board._monster_pending and p0.king_attacked, "Король Бездны бьёт один раз: повторная остановка внутри логова не атакует")
+	board.current_turn = 0
+	await board._move_player_to(0, 82)
+	await board._end_turn()
+	_check(p0.skip_turns == 3, "Король Бездны: шаг назад внутри логова тоже не атакует")
+	p0.skip_turns = 0
+	board.current_turn = 0
+	await board._move_player_to(0, 88) # вышел за клетки 81–86
+	_check(not p0.king_attacked, "выход за клетки логова сбрасывает флаг Короля")
+	await board._end_turn()
+	board.current_turn = 0
+	await board._move_player_to(0, 84)
+	await board._end_turn()
+	_check(p0.skip_turns == 3, "после выхода и возврата Король нападает снова")
+
+	# каждый игрок считается отдельно, другие чудища бьют при каждой остановке
+	_setup(81, 82)
+	p1.king_attacked = true
+	await board._move_player_to(0, 83)
+	await board._end_turn()
+	_check(p0.skip_turns == 3 and p1.skip_turns == 0, "флаг Короля у каждого игрока свой: у соперника он уже потрачен")
+	_setup(40, 83)
+	await board._monster_attack(1, "abyss_king")
+	_check(p1.king_attacked and p1.skip_turns == 3 and not p0.king_attacked, "атака по не ходящему игроку тоже тратит его флаг")
+	board.current_turn = 0
+	await board._move_player_to(1, 85) # соперника сдвинули внутри логова
+	_check(p1.skip_turns == 3 and p1.king_attacked, "соперника сдвинули внутри логова — повторной атаки нет")
+	_setup(81, 10)
+	p0.shield_active = true
+	await board._move_player_to(0, 82)
+	await board._end_turn()
+	_check(p0.skip_turns == 0 and p0.king_attacked, "атака, отражённая Щитом героя, считается использованной")
+	board.current_turn = 0
+	await board._move_player_to(0, 84)
+	await board._end_turn()
+	_check(p0.skip_turns == 0, "после отражённой атаки в том же логове Король больше не бьёт")
+	_setup(43, 10)
+	await board._move_player_to(0, 45)
+	await board._end_turn()
+	board.current_turn = 0
+	await board._move_player_to(0, 46)
+	await board._end_turn()
+	_check(p0.skip_turns == 4 and not p0.king_attacked, "Паук-Сапиенс по-прежнему бьёт при каждой остановке в логове")
+	_setup(81, 10)
+	await board._move_player_to(0, 83)
+	await board._end_turn()
+	var saved: Dictionary = board._serialize_state()
+	p0.king_attacked = false
+	board._restore_state(saved)
+	_check(board.players[0].king_attacked, "флаг Короля сохраняется в автосохранении")
+	p0 = board.players[0]
+	p1 = board.players[1]
 
 	_setup(43, 10)
 	await board._move_player_to(0, 45)
@@ -1386,9 +1440,9 @@ func _t_world_animator() -> void:
 	ArtAssets.clear_monster_frames()
 	ArtAssets.clear_world_cache()
 	var mf: SpriteFrames = ArtAssets.monster_frames("spider")
-	_check(mf != null and mf.get_frame_count("idle") == 2 and mf.get_animation_speed("idle") == 7.5 and mf.get_animation_speed("attack") == 8.0
+	_check(mf != null and mf.get_frame_count("idle") == 2 and is_equal_approx(mf.get_animation_speed("idle"), ArtAssets.MONSTER_FPS["spider"]["idle"]) and is_equal_approx(mf.get_animation_speed("attack"), ArtAssets.MONSTER_FPS["spider"]["attack"])
 		and not mf.get_animation_loop("attack") and ArtAssets.monster_frames("ash_born") != null and ArtAssets.monster_frames("abyss_king") == null,
-		"monster_frames: паук idle 7.5 FPS, attack 8 FPS без цикла, псевдоним ash_born, нет листа — null")
+		"monster_frames: паук idle/attack по таблице MONSTER_FPS (замедлено), attack без цикла, псевдоним ash_born, нет листа — null")
 	wa.reload_monsters()
 	var spider_anim: AnimatedSprite2D = wa._monsters["spider"]["anim"]
 	var spider_static: Sprite2D = vp.get_node("DungeonMonsters/Spider")
@@ -1427,8 +1481,8 @@ func _t_world_animator() -> void:
 	ArtAssets.clear_world_cache()
 	wa.reload_monsters()
 	wa.reload_world()
-	_check(not wa.slot_loaded("white_mage") and wa.monster_uses_sprites("spider") and wa.monster_uses_sprites("ash_born") and wa.monster_uses_sprites("abyss_king")
-		and not spider_static.visible and wa.slot_loaded("volcano_plume"), "штатные папки: все 3 чудища на листах, кратер вулкана, тестовых слотов нет")
+	_check(wa.slot_loaded("white_mage") and not wa.slot_loaded("catapult_left") and wa.monster_uses_sprites("spider") and wa.monster_uses_sprites("ash_born") and wa.monster_uses_sprites("abyss_king")
+		and not spider_static.visible and wa.slot_loaded("volcano_plume"), "штатные папки: все 3 чудища на листах, кратер вулкана, Белый маг, тестовых слотов нет")
 
 	# заголовок окна дуэли
 	var dov: DiceOverlay = board.dice_overlay
@@ -2851,7 +2905,7 @@ func _t_ui_v2() -> void:
 	var sl: Label = board.status_label
 	_check(sl.autowrap_mode == TextServer.AUTOWRAP_WORD_SMART and not sl.clip_text and sl.text_overrun_behavior == TextServer.OVERRUN_NO_TRIMMING
 		and sl.get_theme_font_size("font_size") == 32, "плашка события: перенос строк, без многоточия, 32 px")
-	_check(DiceOverlay.Die.SIDE == 164.0 and is_equal_approx(DiceOverlay.HOLD_TURN, 1.35) and is_equal_approx(DiceOverlay.HOLD_DUEL, 1.6) and is_equal_approx(DiceOverlay.SPIN_TIME, 0.65), "кубик 164 px, вращение 0.65 с, удержание 1.35 / 1.6 с")
+	_check(is_equal_approx(DiceOverlay.DIE_SCALE * ArtAssets.DICE_FRAME, 281.6) and is_equal_approx(DiceOverlay.HOLD_TURN, 1.35) and is_equal_approx(DiceOverlay.HOLD_DUEL, 1.6) and DiceOverlay.MAX_ROLL_TIME <= 1.55, "кубик ≈282 px, бросок не дольше 1.55 с, удержание 1.35 / 1.6 с")
 
 	# в быстром режиме паузы мгновенны
 	var t0: int = Time.get_ticks_msec()
@@ -2894,126 +2948,87 @@ func _t_ui_v2() -> void:
 	var dice_run := func():
 		await dice.show_turn_roll("Х", Color.RED, [4], 4, false, 0, 4)
 	dice_run.call()
-	await create_timer(1.0, true, false, true).timeout
+	await create_timer(1.7, true, false, true).timeout
 	_check(not dice.is_idle(), "кубик ещё держит результат")
 	dice._input(tap)
 	await create_timer(0.5, true, false, true).timeout
-	_check(dice.is_idle() and Time.get_ticks_msec() - t2 < 2000, "тап закрывает кубик досрочно (%d мс)" % (Time.get_ticks_msec() - t2))
+	_check(dice.is_idle() and Time.get_ticks_msec() - t2 < 2700, "тап закрывает кубик досрочно (%d мс)" % (Time.get_ticks_msec() - t2))
 	dice.fast_mode = true
 	board.force_cinematic = false
 	Engine.time_scale = old_scale
 
-func _t_diorama() -> void:
-	print("== Диорама: полка, клетки, герои, чудища, переключение вида")
-	var st: DioramaStage = board.diorama_stage
-	_check(st != null and st.get_parent() == board.board_viewport, "DioramaStage смонтирована в SubViewport поля")
-	_check(ResourceLoader.exists(DioramaStage.FAR_PATH) and ResourceLoader.exists(DioramaStage.LEDGE_PATH) and st._far_tex != null and st._ledge_tex != null, "слои биома загружены")
-	_check(is_equal_approx(DioramaStage.CELL_SPACING, 220.0), "шаг клеток 220")
-	_check(not board.diorama_mode, "в headless по умолчанию карта")
-	var left_i: int = 0 if board.players[0].side == "left" else 1
-	_setup(10, 55)
-	board.current_turn = left_i
-	_check(st.cell_kind(4)["icon"] == "✕" and st.cell_kind(5)["icon"] == "→10" and st.cell_kind(16)["icon"] == "⚔" and st.cell_kind(23)["icon"] == "?",
-		"клетки левой ветки: пропуск, телепорт, междусобойчик, артефакт")
-	board.current_turn = 1 - left_i
-	_check(st.cell_kind(7)["icon"] == "✕" and st.cell_kind(12)["icon"] == "⚔" and st.cell_kind(16)["icon"] == "⚡", "клетки правой ветки отличаются от левой")
-	_check(st.cell_kind(0)["label"] == I18n.t("cell.start_short") and st.cell_kind(33)["icon"] == "🌀" and st.cell_kind(44)["icon"] == "☠"
-		and st.cell_kind(53)["icon"] == "⚡" and st.cell_kind(32)["icon"] == "←29" and st.cell_kind(90)["icon"] == "★",
-		"общий трек: старт, портал, логово, толчок, телепорт назад, финиш")
-	_check(st.cell_kind(5)["fill"] != st.cell_kind(4)["fill"] and st.cell_kind(1)["icon"].is_empty(), "цвет по типу клетки")
-	# монстры на своих логовах
-	var lairs_ok: bool = st._monster_nodes.size() == 3
-	for mid in GameData.MONSTERS:
-		var m: Dictionary = GameData.MONSTERS[mid]
-		lairs_ok = lairs_ok and st._monster_nodes.has(mid) and is_equal_approx(st._monster_home[mid].x, st.stage_x((float(m["min"]) + float(m["max"])) / 2.0))
-	_check(lairs_ok, "три чудища стоят на своих логовах")
-	# герои
-	board.current_turn = 0
-	_setup(50, 55)
-	st.refresh()
-	var a: Dictionary = st.actor_state(0)
-	var b: Dictionary = st.actor_state(1)
-	_check(a["visible"] and b["visible"] and is_equal_approx(a["stage_x"], st.stage_x(50)) and is_equal_approx(b["stage_x"], st.stage_x(55)), "на общем треке видны оба героя на своих клетках")
-	_setup(60, 60)
-	st.refresh()
-	st.refresh() # второй кадр: герои уже стоят
-	a = st.actor_state(0)
-	b = st.actor_state(1)
-	_check(is_equal_approx(b["stage_x"] - a["stage_x"], DioramaStage.PAIR_SHIFT * 2.0) and not a["facing_left"] and b["facing_left"], "на одной клетке разведены и смотрят друг на друга")
-	_setup(10, 12)
-	st.refresh()
-	_check(st.actor_state(0)["visible"] and not st.actor_state(1)["visible"], "на Горе виден только активный герой своей ветки")
-	board.current_turn = 1
-	st.refresh()
-	_check(st.actor_state(1)["visible"] and not st.actor_state(0)["visible"], "при смене хода полка переключается на другого игрока")
-	board.current_turn = 0
-	# переключение вида
-	board._set_diorama(true)
-	_check(board.diorama_mode and st.camera.is_current() and board.route_strip.visible and not board.hud.get_node("%ZoomInButton").visible, "диорама: своя камера, полоска маршрута, зум спрятан")
-	_setup(50, 55)
-	board._sync_actors()
-	_check(board.players[0].actor.visible and board.players[0].actor.global_position.y > DioramaStage.ORIGIN.y - 1.0, "актёры стоят на полке диорамы")
-	var tap_world: Vector2 = DioramaStage.ORIGIN + Vector2(st.stage_x(53), st.cell_y())
-	st.cam_x = st.stage_x(53)
-	var hit: Dictionary = st.hit_test(tap_world)
-	_check(hit.get("kind", "") == "cell" and hit["idx"] == 53 and hit["lane"] == "shared", "тап по овалу даёт клетку 53")
-	var before: float = st.cam_x
-	st.pan_by(Vector2(-300.0, 0.0))
-	_check(st.cam_x > before and st._free, "свайп листает полку")
-	st.follow()
-	_check(not st._free, "follow возвращает камеру к герою")
-	# выбор клетки на карте: временный возврат на карту
-	_human(true)
-	var opts: Array = [{"label": "5", "value": 5}]
-	var hl: Array = [{"kind": "self", "pos": board.players[0].route[5], "label": "", "value": 5}]
-	board._ask_board_choice("Тест", "Выберите клетку", opts, hl, 0)
-	await process_frame
-	_check(not board.diorama_mode and board.camera.is_current() and board.modal_picks_cells, "выбор клетки автоматически открывает карту")
-	board._modal_selected.emit(5)
-	await process_frame
-	_check(board.diorama_mode and st.camera.is_current(), "после выбора возвращается диорама")
-	board._set_diorama(false, false)
-	_check(not board.diorama_mode and board.camera.is_current() and board.players[0].actor.visible and board.hud.get_node("%ZoomInButton").visible, "возврат на карту: камера карты, зум виден")
-	_check(board.get("map_toggle_button") == null and board.get("_diorama_pref") == null, "кнопки ручного переключения нет")
-	# полка всегда поверх фона (регресс: far[1] перекрывал ledge[0])
-	var far_last: int = -1
-	var ledge_first: int = 9999
-	for s in st._far_sprites:
-		far_last = maxi(far_last, s.get_index())
-	for s in st._ledge_sprites:
-		ledge_first = mini(ledge_first, s.get_index())
-	_check(far_last < ledge_first, "все спрайты полки идут в дереве после дальнего фона")
-	# чудища стоят на полке, опущены ниже прежних 0.07
-	var monsters_low: bool = true
-	for mid in st._monster_home:
-		monsters_low = monsters_low and st._monster_home[mid].y >= st.shelf_y() + st.height * 0.14 and st._monster_home[mid].y <= st.cell_y()
-	_check(monsters_low, "чудища на жёлтой поверхности позади овалов")
-	_check(DioramaStage.HERO_LIFT >= 18.0 and DioramaStage.HERO_LIFT <= 22.0, "герой приподнят над центром овала")
-	board.players[0].actor.show_ground_ring = true
+func _t_turn_zoom() -> void:
+	print("== Зум хода: бросок на карте, потом камера приближается к герою на той же карте")
+	_check(board.get("diorama_stage") == null and board.get("diorama_mode") == null, "диорамы больше нет: ход идёт на карте")
+	var cam: Camera2D = board.camera
+	var zoom_btn: Control = board.hud.get_node("%ZoomInButton")
 
-	# автоматический режим: диорама только на время хода
+	# прямой вызов: приближение, слежение, возврат вида
+	_setup(40, 50)
+	_human(true)
+	board.force_cinematic = true
+	board.view_mode = board.ZONE_ALL
+	board._view_zone(board.ZONE_ALL, Vector2.INF, 0.0)
+	var base_zoom: float = cam.zoom.x
+	await board._begin_turn_zoom(0)
+	_check(board._turn_zoom_active and board._turn_follow_on and board._turn_zoom_depth == 1, "_begin_turn_zoom включает приближение")
+	_check(is_equal_approx(cam.zoom.x, board._fit_zoom() * board.TURN_ZOOM) and cam.zoom.x > base_zoom * 2.0, "камера приблизилась (×%.1f от «весь стол»)" % board.TURN_ZOOM)
+	_check(not zoom_btn.visible, "кнопки зума спрятаны на время хода")
+	var hero_pos: Vector2 = board.players[0].sprite.global_position
+	_check(cam.position.distance_to(board._clamped_center(hero_pos, board._zone_rect(board.ZONE_ALL), cam.zoom.x)) < 2.0, "камера стоит на герое")
+	var z_before: float = cam.zoom.x
+	board._zoom_by(1.5)
+	_check(is_equal_approx(cam.zoom.x, z_before), "во время хода ручной зум заблокирован")
+	await board._begin_turn_zoom(1) # вложенный вызов держит то же приближение, но следит за другим героем
+	_check(board._turn_zoom_depth == 2 and board._turn_zoom_focus.back() == 1, "вложенное действие меняет цель слежения")
+	await board._end_turn_zoom()
+	_check(board._turn_zoom_active and board._turn_zoom_focus.back() == 0, "после вложенного действия приближение держится")
+	await board._end_turn_zoom()
+	_check(not board._turn_zoom_active and board._turn_zoom_depth == 0 and zoom_btn.visible, "после хода камера возвращается, зум виден")
+	_check(is_equal_approx(cam.zoom.x, base_zoom) and board.view_mode == board.ZONE_ALL, "вид возвращён: «весь стол»")
+
+	# камера едет за героем плавно
+	await board._begin_turn_zoom(0)
+	board.players[0].sprite.global_position = board.players[0].route[46] + board.players[0].offset
+	for i in 90:
+		board._update_turn_follow(0.05)
+	var goal: Vector2 = board._clamped_center(board.players[0].sprite.global_position, board._zone_rect(board.ZONE_ALL), cam.zoom.x)
+	_check(cam.position.distance_to(goal) < 2.0, "камера доезжает за героем")
+	board.players[0].sprite.global_position = board.players[0].route[50] + board.players[0].offset
+	await board._end_turn_zoom()
+	board.force_cinematic = false
+
+	# кубик бросается до приближения, приближение — при движении
 	_setup(1, 1)
 	_human(true)
 	board.force_cinematic = true
 	board.test_rolls.assign([2])
 	board._execute_turn()
-	var seen_on: bool = false
-	var seen_focus: int = -9
-	for i in 600:
+	var dice_seen: bool = false
+	var zoom_seen: bool = false
+	var dice_while_zoomed: bool = false
+	var zoom_while_dice: bool = false
+	for i in 900:
 		await process_frame
-		if board.diorama_mode:
-			seen_on = true
-			seen_focus = st.focus_player
-			_check(not board.hud.get_node("%ZoomInButton").visible and board.route_strip.visible, "во время хода: полоска маршрута, зум скрыт")
+		var dice_on: bool = not board.dice_overlay.is_idle()
+		dice_seen = dice_seen or dice_on
+		if dice_on and board._turn_zoom_active:
+			dice_while_zoomed = true
+		if board._turn_zoom_active:
+			zoom_seen = true
+			if board.dice_overlay.is_idle() == false:
+				zoom_while_dice = true
+		if zoom_seen and board.turn_phase == board.TurnPhase.POST_MOVE:
 			break
-	_check(seen_on and seen_focus == 0 and board._diorama_depth >= 1, "ход включает диораму на ходящего")
+	_check(dice_seen and zoom_seen, "в ходе был и бросок, и приближение")
+	_check(not dice_while_zoomed and not zoom_while_dice, "кубик бросается на обычном виде карты, до приближения")
 	await _wait_ready_post_move()
-	_check(not board.diorama_mode and board._diorama_depth == 0 and board.hud.get_node("%ZoomInButton").visible, "после хода возвращается карта")
-	_check(board.players[0].actor.show_ground_ring, "на карте кольцо у героя снова рисуется")
+	_check(not board._turn_zoom_active and board._turn_zoom_depth == 0 and zoom_btn.visible, "после хода камера снова на карте")
+	_check(board.players[0].actor.show_ground_ring, "кольцо героя рисуется на карте")
 	board._end_turn()
 	await _wait_idle(1)
 
-	# перемещение соперника артефактом: фокус на двигаемом игроке,
+	# движение соперника артефактом: камера следит за двигаемым
 	_setup(40, 60)
 	board.current_turn = 0
 	_human(true)
@@ -3023,29 +3038,43 @@ func _t_diorama() -> void:
 	var focus_seen: Array = []
 	for i in 600:
 		await process_frame
-		if board.diorama_mode and not focus_seen.has(st.focus_player):
-			focus_seen.append(st.focus_player)
-		if board.players[1].step != 60 and not board.diorama_mode and board._diorama_depth == 0:
+		if board._turn_zoom_active and not board._turn_zoom_focus.is_empty() and not focus_seen.has(board._turn_zoom_focus.back()):
+			focus_seen.append(board._turn_zoom_focus.back())
+		if board.players[1].step != 60 and not board._turn_zoom_active and board._turn_zoom_depth == 0:
 			break
-	_check(focus_seen.has(1), "движение соперника артефактом показывает его на диораме")
-	_check(not board.diorama_mode and board._diorama_depth == 0, "после артефакта снова карта")
+	_check(focus_seen.has(1), "движение соперника артефактом: камера следит за ним")
+	_check(not board._turn_zoom_active and board._turn_zoom_depth == 0, "после артефакта камера на карте")
 
-	# пропуск хода идёт на карте
+	# пропуск хода не приближает камеру
 	_setup(1, 1)
 	_human(true)
 	board.players[0].skip_turns = 1
 	board.test_rolls.clear()
 	board._execute_turn()
-	var skip_on: bool = false
+	var skip_zoom: bool = false
 	for i in 40:
 		await process_frame
-		skip_on = skip_on or board.diorama_mode
-	_check(not skip_on, "пропуск хода диораму не включает")
+		skip_zoom = skip_zoom or board._turn_zoom_active
+	_check(not skip_zoom, "пропуск хода камеру не приближает")
 	board.force_cinematic = false
 	_setup(10, 12)
 	_human(false)
 	board._reset_turn_state()
 	board.is_busy = false
+
+	# разворот героя: по движению на карте — влево/вправо, вверх/вниз сохраняют сторону
+	var pl: Object = board.players[0]
+	var a0: Vector2 = Vector2(500, 500)
+	board._walk_step_fx(pl, a0, a0 + Vector2(-60, 0))
+	_check(pl.actor.facing_left, "шаг влево — герой смотрит влево")
+	board._walk_step_fx(pl, a0, a0 + Vector2(0, -60))
+	_check(pl.actor.facing_left, "шаг вверх — сторона сохраняется")
+	board._walk_step_fx(pl, a0, a0 + Vector2(60, 0))
+	_check(not pl.actor.facing_left, "шаг вправо — герой смотрит вправо")
+	board._walk_step_fx(pl, a0, a0 + Vector2(0, 60))
+	_check(not pl.actor.facing_left, "шаг вниз — сторона сохраняется")
+	_human(false)
+	_setup(0, 0)
 
 func _t_post_game_controls() -> void:
 	print("== Меню ≡ и «Итоги» после конца партии")
@@ -3141,13 +3170,55 @@ func _t_post_game_controls() -> void:
 	_human(false)
 	_setup(0, 0)
 
-# Диорама включена (вуаль перехода прошла), актёры уже знают, что быстрый режим выключен
-func _wait_diorama_on() -> void:
-	for k in 120:
-		if board.diorama_mode and board.diorama_stage.active:
-			break
-		await process_frame
-	board._sync_actors()
+
+func _t_polish_1217() -> void:
+	print("== Доработки 17.12: пропуск хода, бег Чарли, яма Короля Бездны, вулкан, кубик")
+	# пропуск хода: из своих артефактов играется только Щит героя; Жезл и Аркан — ответы, им пропуск не мешает
+	_setup(10, 12)
+	p0.skip_turns = 1
+	board.turn_phase = board.TurnPhase.PRE_ROLL
+	_give(0, "hero_shield")
+	_give(0, "double_dragon")
+	_check(board._artifact_block_reason(0, "hero_shield").is_empty(), "в пропускаемый ход Щит героя доступен")
+	_check(not board._artifact_block_reason(0, "double_dragon").is_empty(), "в пропускаемый ход прочие артефакты хода закрыты")
+	_check(not board._hero_power_block_reason(0).is_empty() or p0.hero_id == "fatih", "в пропускаемый ход способность героя закрыта")
+	_check(board._artifact_block_reason(0, "hero_shield", true).is_empty(), "Щит героя как ответ доступен всегда")
+	_give(0, "black_king_rod")
+	_check(board._artifact_block_reason(0, "black_king_rod", true).is_empty(), "Жезл чёрного короля как ответ доступен при пропуске")
+	p0.skip_turns = 0
+	_check(board.AUTO_SKIP_PAUSE <= 0.6, "баннер пропуска хода короче (≤0.6 с)")
+	_check(I18n.t("hud.skipping") != "hud.skipping", "у кнопки есть подпись «ПРОПУСК…», «ПРОПУСТИТЬ» не показывается")
+	# бег Чарли
+	var cf: SpriteFrames = ArtAssets.hero_frames("charlie")
+	_check(cf != null and cf.has_animation("run") and cf.get_frame_count("run") == 6 and cf.get_animation_loop("run"), "Чарли: лист run (6 кадров, цикл)")
+	var run_tex: Texture2D = load("res://assets/art/characters/hero_charlie_run.png")
+	_check(run_tex != null and run_tex.get_width() == 6 * ArtAssets.FRAME_SIZE and run_tex.get_height() == ArtAssets.FRAME_SIZE, "hero_charlie_run.png: полоска 6 × 256")
+	var run_img: Image = run_tex.get_image()
+	var corner_clear: bool = true
+	for i in 6:
+		for pt in [Vector2i(2, 2), Vector2i(ArtAssets.FRAME_SIZE - 3, 2), Vector2i(2, 20)]:
+			corner_clear = corner_clear and run_img.get_pixel(i * ArtAssets.FRAME_SIZE + pt.x, pt.y).a < 0.05
+	_check(corner_clear, "у кадров бега Чарли вырезан фон (углы прозрачны)")
+	# яма Короля Бездны: передний слой над чудищем
+	var wa: WorldAnimator = board.world_animator
+	var front: Node2D = wa.slot_node("abyss_pit_front")
+	var king: Node2D = board.board_viewport.get_node("DungeonMonsters/AbyssKing")
+	_check(front is Sprite2D and front.get_parent() == wa.props and front.get_parent().get_index() > king.get_parent().get_index(), "передний край ямы лежит над чудищами")
+	var pit: Rect2 = Rect2(front.position - front.texture.get_size() * front.scale / 2.0, front.texture.get_size() * front.scale)
+	_check(pit.has_point(Vector2(523, 1556)) and king.position.y < pit.position.y + pit.size.y, "Король Бездны стоит в яме: низ фигуры скрыт передним краем")
+	var king_anim: AnimatedSprite2D = wa._monsters["abyss_king"]["anim"]
+	var frame_bottom: float = king_anim.position.y + (339.0 - 192.0) * king_anim.scale.y
+	_check(frame_bottom > pit.position.y and frame_bottom < pit.end.y, "низ фигуры короля (%.0f) внутри полосы переднего слоя" % frame_bottom)
+	# вулкан в жерле
+	var volcano: Dictionary = WorldAnimator.WORLD_SLOTS["volcano_plume"]
+	var lake_y: float = volcano["pos"].y + (142.5 - 96.0) * float(volcano["size"]) / 256.0
+	_check(absf(volcano["pos"].x - 560.0) < 20.0 and absf(lake_y - 230.0) < 15.0, "озеро лавы вулкана в жерле карты (%.0f, %.0f)" % [volcano["pos"].x, lake_y])
+	# кубик крупнее прежнего (235 px)
+	_check(DiceOverlay.DIE_SCALE * ArtAssets.DICE_FRAME > 235.52 * 1.15, "кубик заметно крупнее прежнего (≥ +15%)")
+	# мобы и NPC медленнее
+	_check(ArtAssets.MONSTER_FPS["spider"]["idle"] < 7.5 and ArtAssets.MONSTER_FPS["ash_born"]["idle"] < 7.5 and ArtAssets.MONSTER_FPS["abyss_king"]["idle"] < 5.5, "чудища: idle медленнее прежнего")
+	_check(WorldAnimator.NPC_FPS_MUL < 1.0 and wa.slot_node("white_mage") is AnimatedSprite2D, "миньоны замедлены коэффициентом NPC_FPS_MUL")
+	_setup(0, 0)
 
 # ---------------------------------------------------------------- Волны А1–А3: герои 6/6, чудища 3/3, скелет, вулкан, символы
 func _t_wave_all() -> void:
@@ -3231,9 +3302,8 @@ func _t_wave_all() -> void:
 	_check(p0.sprite.global_position == p0.route[41] + p0.offset, "быстрый режим: Ричард сразу на целевой клетке")
 	board.force_cinematic = true
 	Engine.time_scale = 1.0 # прыжок длится ~0.9 с: успеваем посмотреть его по кадрам
-	board._begin_diorama_action(0)
-	await _wait_diorama_on()
-	var mid_frac: Array = []
+	board._sync_actors() # актёры узнают, что быстрый режим выключен
+	var mid_pos: Array = []
 	var leap_done: Array = [false]
 	var run := func():
 		await board._animate_walk(p0, 41, 46)
@@ -3243,18 +3313,19 @@ func _t_wave_all() -> void:
 		if leap_done[0]:
 			break
 		if p0.actor.is_leaping():
-			mid_frac.append(board.diorama_stage._frac[0])
+			mid_pos.append(p0.sprite.global_position)
 		await process_frame
-	var monotonic: bool = mid_frac.size() > 2
-	for k in range(1, mid_frac.size()):
-		monotonic = monotonic and mid_frac[k] >= mid_frac[k - 1] - 0.01 and mid_frac[k] <= 46.01
+	var lane: Rect2 = Rect2(p0.route[41], Vector2.ZERO)
+	for k in range(41, 47):
+		lane = lane.expand(p0.route[k])
+	lane = lane.grow(40.0)
+	var monotonic: bool = mid_pos.size() > 2 and mid_pos.all(func(v): return lane.has_point(v))
 	_check(leap_done[0] and p0.sprite.global_position.is_equal_approx(p0.route[46] + p0.offset) and p0.actor.state == HeroActor.State.IDLE,
 		"_animate_leap: Ричард приземляется на клетке 46 в idle")
-	_check(monotonic, "на диораме прыжок идёт по дорожке клеток вперёд без скачков (%d кадров)" % mid_frac.size())
+	_check(monotonic, "прыжок идёт вдоль маршрута клеток 41–46 без скачков (%d кадров)" % mid_pos.size())
 	Engine.time_scale = TEST_TIME_SCALE
 	await board._animate_jump(p0, 50)
 	_check(p0.sprite.global_position.is_equal_approx(p0.route[50] + p0.offset) and p0.actor.state == HeroActor.State.IDLE, "телепорт Ричарда — тоже прыжок")
-	board._end_diorama_action()
 	board.force_cinematic = false
 	p0.actor.configure(hero_was, Color.RED, tex_token)
 
@@ -3267,24 +3338,7 @@ func _t_wave_all() -> void:
 		frames_ok = frames_ok and mf.get_animation_loop("idle") and not mf.get_animation_loop("attack")
 	_check(frames_ok, "чудища: паук 10 + 4, рождённый в пепле 10 + 10, король бездны 4 + 4 (idle цикл, attack без цикла)")
 	var wa: WorldAnimator = board.world_animator
-	var ds: DioramaStage = board.diorama_stage
-	_check(counts.keys().all(func(m): return wa.monster_uses_sprites(m) and ds.monster_uses_sprites(m)), "все 3 чудища анимированы и в WorldAnimator, и в DioramaStage")
-	var spider_d: AnimatedSprite2D = ds._monster_nodes["spider"]
-	board.force_cinematic = true
-	board._begin_diorama_action(0)
-	var lunge_done: Array = [false]
-	var lunge := func():
-		await ds.lunge("spider", 1.0)
-		lunge_done[0] = true
-	lunge.call()
-	var saw_attack: bool = spider_d.animation == "attack"
-	for k in 200:
-		if lunge_done[0] and spider_d.animation == "idle":
-			break
-		await process_frame
-	_check(saw_attack and spider_d.animation == "idle", "выпад на диораме играет attack и возвращает idle")
-	board._end_diorama_action()
-	board.force_cinematic = false
+	_check(counts.keys().all(func(m): return wa.monster_uses_sprites(m)), "все 3 чудища анимированы в WorldAnimator")
 
 	# скелет Скайрона: живой на карте и на диораме, чисто исчезает
 	var skf: SpriteFrames = ArtAssets.skeleton_frames()
@@ -3298,24 +3352,18 @@ func _t_wave_all() -> void:
 	var sk_anim: AnimatedSprite2D = sk_node.get_meta("anim") if sk_node.has_meta("anim") else null
 	_check(sk_anim != null and sk_anim.animation == "idle" and sk_node.get_parent() == board.skeleton_markers_root
 		and not board.traps[1]["node"].has_meta("anim"), "на карте скелет — AnimatedSprite2D (быстрый режим сразу idle), Джокер — значок")
-	ds._sync_skeletons(false)
-	_check(ds.skeleton_count() == 1, "на диораме стоит один скелет (Джокер рисуется значком)")
 	board._remove_trap(board.traps[0])
-	ds._sync_skeletons(true)
 	await process_frame
-	_check(not is_instance_valid(sk_node) and ds.skeleton_count() == 0, "в быстром режиме сработавший скелет удаляется сразу и с карты, и с диорамы")
+	_check(not is_instance_valid(sk_node), "в быстром режиме сработавший скелет удаляется сразу")
 	board._clear_traps()
 	board.force_cinematic = true
 	Engine.time_scale = 1.0
-	board._begin_diorama_action(0)
-	await _wait_diorama_on()
 	board._spawn_trap(48, 0, "skeleton")
 	sk_node = board.traps[0]["node"]
 	sk_anim = sk_node.get_meta("anim")
 	var spawn_first: bool = sk_anim.animation == "spawn"
 	await process_frame
-	var d_skel: AnimatedSprite2D = ds._skeletons.values()[0] if ds.skeleton_count() == 1 else null
-	_check(spawn_first and d_skel != null and d_skel.animation == "spawn", "призыв: скелет выходит из дыма (spawn) на карте и на диораме")
+	_check(spawn_first, "призыв: скелет выходит из дыма (spawn)")
 	for k in 200:
 		if sk_anim.animation == "idle":
 			break
@@ -3323,15 +3371,13 @@ func _t_wave_all() -> void:
 	_check(sk_anim.animation == "idle" and sk_anim.is_playing(), "после spawn — цикл idle")
 	board._remove_trap(board.traps[0])
 	await process_frame
-	var despawn_seen: bool = is_instance_valid(sk_node) and sk_anim.animation == "despawn" and is_instance_valid(d_skel) and d_skel.animation == "despawn"
+	var despawn_seen: bool = is_instance_valid(sk_node) and sk_anim.animation == "despawn"
 	for k in 200:
-		if not is_instance_valid(sk_node) and not is_instance_valid(d_skel):
+		if not is_instance_valid(sk_node):
 			break
 		await process_frame
-	_check(despawn_seen and not is_instance_valid(sk_node) and not is_instance_valid(d_skel) and ds.skeleton_count() == 0,
-		"сработавший скелет уходит в дым (despawn), узлы удаляются без остатка")
+	_check(despawn_seen and not is_instance_valid(sk_node), "сработавший скелет уходит в дым (despawn), узел удаляется без остатка")
 	Engine.time_scale = TEST_TIME_SCALE
-	board._end_diorama_action()
 	board.force_cinematic = false
 
 	# кратер вулкана и слой символов
@@ -3347,3 +3393,170 @@ func _t_wave_all() -> void:
 	_check(sym.get_parent() == vp and cells.get_index() < sym.get_index() and sym.get_index() < vp.get_node("HighlightLayer").get_index()
 		and sym.get_index() < vp.get_node("Players").get_index(), "символы над кружками клеток, под подсветкой и героями")
 	_setup(0, 0)
+
+# ---------------------------------------------------------------- ТЗ 2: живой кубик dice_ink и Белый маг
+func _t_dice_ink_and_mage() -> void:
+	print("== Живой кубик dice_ink (физика, отскоки, дуэль) и Белый маг")
+	ArtAssets.clear_dice_cache()
+	var total_bytes: int = 0
+	var sheets_ok: bool = true
+	for face in range(1, 7):
+		var path: String = ArtAssets.DICE_PATH % face
+		var tex: Texture2D = load(path) if ResourceLoader.exists(path) else null
+		sheets_ok = sheets_ok and tex != null and tex.get_width() == 2048 and tex.get_height() == 1024
+		var fa := FileAccess.open(path, FileAccess.READ)
+		total_bytes += fa.get_length() if fa != null else 100000000
+		var sf: SpriteFrames = ArtAssets.dice_frames(face)
+		sheets_ok = sheets_ok and sf != null and sf.get_frame_count("roll") == 32 and not sf.get_animation_loop("roll") \
+			and sf.get_frame_texture("roll", 31).get_size() == Vector2(256, 256)
+	_check(sheets_ok, "6 листов dice_ink 2048×1024 (8×4 кадров 256×256), по 32 кадра без цикла")
+	_check(total_bytes < 10000000, "листы кубика весят %.1f МБ < 10 МБ (было 57 МБ)" % (total_bytes / 1000000.0))
+
+	var dov: DiceOverlay = board.dice_overlay
+	var arena: Rect2 = dov.arena_rect()
+	var inner: Rect2 = arena.grow(-DiceOverlay.RADIUS + 0.5)
+	_check(arena.size.x >= DiceOverlay.RADIUS * 4.0 and arena.position.x >= DiceOverlay.PAD - 0.1, "арена броска: отступ %d px, %s" % [DiceOverlay.PAD, str(arena)])
+	# план одиночного броска: удары о края 1–2 раза, остановка внутри арены
+	var singles_ok: int = 0
+	var inside: bool = true
+	for k in 30:
+		var plan: Dictionary = DiceOverlay.plan_roll(1, arena)
+		var e: Dictionary = plan["end"][0]
+		inside = inside and inner.has_point(e["pos"]) and plan["total"] >= 1.15 and plan["total"] <= 1.30
+		var v0: float = (plan["start"][0]["vel"] as Vector2).length()
+		inside = inside and v0 >= DiceOverlay.SPEED_MIN and v0 <= DiceOverlay.SPEED_MAX and plan["start"][0]["vel"].y < 0.0
+		if e["hits"] >= 1 and e["hits"] <= 2:
+			singles_ok += 1
+	_check(inside, "одиночный бросок: вверх 1400–1750 px/s, 1.15–1.30 с, кубик остаётся в арене")
+	_check(singles_ok >= 28, "одиночный бросок бьётся о края 1–2 раза (%d/30)" % singles_ok)
+	var duels_ok: int = 0
+	var no_overlap: bool = true
+	for k in 30:
+		var plan: Dictionary = DiceOverlay.plan_roll(2, arena)
+		var a: Dictionary = plan["end"][0]
+		var b: Dictionary = plan["end"][1]
+		no_overlap = no_overlap and inner.has_point(a["pos"]) and inner.has_point(b["pos"]) and a["pos"].distance_to(b["pos"]) >= DiceOverlay.RADIUS * 2.0 - 1.0
+		if a["die_hits"] >= 1 and a["hits"] >= 1 and b["hits"] >= 1:
+			duels_ok += 1
+	_check(no_overlap, "два кубика финишируют внутри арены без наложения")
+	_check(duels_ok >= 24, "два кубика сталкиваются друг с другом и отскакивают от краёв (%d/30)" % duels_ok)
+	# упругий удар о край: скорость по нормали меняет знак и гасится restitution
+	var wall_test: Array = [{"pos": Vector2(arena.position.x + DiceOverlay.RADIUS + 1.0, arena.get_center().y), "vel": Vector2(-1000, 0), "hits": 0, "die_hits": 0, "path": 0.0, "flight_path": 0.0}]
+	var ev: Array = []
+	for s in 4:
+		DiceOverlay._sim_step(wall_test, arena, 0.0, 1.2, ev)
+	_check(wall_test[0]["hits"] == 1 and wall_test[0]["vel"].x > 0.0 and wall_test[0]["vel"].x < 1000.0 * DiceOverlay.RESTITUTION + 1.0
+		and ev.size() == 1 and ev[0]["normal"] == Vector2(1, 0), "удар о левый край: отскок вправо, restitution 0.72, событие с нормалью")
+
+	# живой бросок на экране (не fast_mode, реальное время)
+	var old_scale: float = Engine.time_scale
+	Engine.time_scale = 1.0
+	board.force_cinematic = true
+	dov.fast_mode = false
+	var t0: int = Time.get_ticks_msec()
+	dov.show_turn_roll("Тест", Color.RED, [4], 4, false, 0, 4)
+	await process_frame
+	await process_frame
+	var stage: Control = dov.get_node_or_null("DiceRoll")
+	var die: Node2D = stage.get_node("Dice").get_child(0) if stage != null else null
+	var sprite_ok: bool = die != null and die.find_children("*", "AnimatedSprite2D", true, false).size() == 1
+	var p_start: Vector2 = die.position if die != null else Vector2.ZERO
+	for k in 20:
+		await process_frame
+	_check(sprite_ok and die.position.distance_to(p_start) > 30.0, "кубик dice_ink летит: позиция меняется (%.0f px)" % (die.position.distance_to(p_start) if die != null else 0.0))
+	var waited: int = 0
+	while dov.last_roll.get("end", []).is_empty() or dov.last_roll["end"].size() < 1 or dov.last_roll.get("time", 0.0) == 0.0:
+		await process_frame
+		waited += 1
+		if waited > 400:
+			break
+	var lr: Dictionary = dov.last_roll
+	var roll_ms: int = Time.get_ticks_msec() - t0
+	_check(lr.get("frames", []) == [31] and lr["wall_hits"][0] >= 1 and inner.has_point(lr["end"][0]) and lr["moved"] > 300.0,
+		"бросок: отскок от края (%d), остановка внутри арены, последний кадр 31 — грань" % (lr["wall_hits"][0] if lr.has("wall_hits") and not lr["wall_hits"].is_empty() else -1))
+	_check(roll_ms >= 1000 and roll_ms <= 1900, "полёт и докатывание ~1.15–1.30 с (%d мс)" % roll_ms)
+	await process_frame
+	var result: Label = stage.get_meta("result") if stage != null and stage.has_meta("result") else null
+	_check(result != null and result.text == "= 4" and result.get_theme_font_size("font_size") == 46, "после остановки — плашка итога «= 4», 46 px")
+	_check(not dov.is_idle(), "кубик держит результат")
+	var tap := InputEventMouseButton.new()
+	tap.button_index = MOUSE_BUTTON_LEFT
+	tap.pressed = true
+	await create_timer(0.3, true, false, true).timeout
+	var t1: int = Time.get_ticks_msec()
+	dov._input(tap)
+	for k in 60:
+		if dov.is_idle():
+			break
+		await process_frame
+	_check(dov.is_idle() and Time.get_ticks_msec() - t1 < 600 and dov.get_node_or_null("DiceRoll") == null, "тап досрочно закрывает удержание и убирает сцену броска")
+
+	# дуэль: два кубика, бирки игроков, свечение победителя, приглушение проигравшего
+	dov.show_duel_roll("Синий", Color("#3D7BFF"), 2, "Красный", Color("#E04848"), 5, false, "Поединок веры")
+	await process_frame
+	stage = dov.get_node_or_null("DiceRoll")
+	waited = 0
+	while stage != null and not stage.has_meta("result") and waited < 400:
+		await process_frame
+		waited += 1
+	lr = dov.last_roll
+	var ends: Array = lr.get("end", [])
+	_check(ends.size() == 2 and inner.has_point(ends[0]) and inner.has_point(ends[1]) and ends[0].distance_to(ends[1]) >= DiceOverlay.RADIUS * 2.0 - 1.0
+		and lr["frames"] == [31, 31], "дуэль: оба кубика остановились в арене без наложения, на гранях")
+	var dice_nodes: Array = stage.get_node("Dice").get_children() if stage != null else []
+	var glow_ok: bool = dice_nodes.size() == 2 and dice_nodes[1].get_child(0).strength == 1.0 and dice_nodes[0].get_child(0).strength == 0.0 \
+		and is_equal_approx(dice_nodes[0].modulate.a, 0.55) and is_equal_approx(dice_nodes[1].modulate.a, 1.0)
+	_check(glow_ok, "победитель (5) светится золотом, проигравший (2) приглушён до 0.55")
+	var labels: Array = stage.find_children("*", "Label", true, false).map(func(l): return l.text) if stage != null else []
+	_check("Синий" in labels and "Красный" in labels and "Поединок веры" in labels and (I18n.t("dice.wins") % "Красный") in labels,
+		"бирки игроков, заголовок и итог дуэли %s" % str(labels))
+	for k in 300:
+		if dov.is_idle():
+			break
+		await process_frame
+	_check(dov.is_idle() and dov.get_child_count() == 0, "после дуэли оверлей пуст")
+
+	# нет листов — процедурный кубик
+	ArtAssets.clear_dice_cache()
+	ArtAssets._dice_cache[3] = null
+	Engine.time_scale = 8.0
+	dov.show_turn_roll("Тест", Color.RED, [3], 3, false, 1, 4)
+	await process_frame
+	stage = dov.get_node_or_null("DiceRoll")
+	_check(stage != null and stage.find_children("*", "AnimatedSprite2D", true, false).is_empty() and stage.get_node("Dice").get_child(0).get_child(1).get_child(0) is DiceOverlay.FallbackDie,
+		"без листа dice_ink — процедурный кубик")
+	for k in 400:
+		if dov.is_idle():
+			break
+		await process_frame
+	_check(dov.is_idle(), "процедурный бросок тоже завершается")
+	ArtAssets.clear_dice_cache()
+	dov.fast_mode = true
+	board.force_cinematic = false
+	Engine.time_scale = old_scale
+
+	# Белый маг на склоне Горы
+	var wa: WorldAnimator = board.world_animator
+	ArtAssets.clear_world_cache()
+	wa.reload_world()
+	var mtex: Texture2D = ArtAssets.world_texture("npc_white_mage_idle.png")
+	var mage: Node2D = wa.slot_node("white_mage")
+	_check(mtex != null and mtex.get_width() == 3072 and mtex.get_height() == 256 and mtex.get_width() <= 4096, "npc_white_mage_idle.png: 12 кадров 256×256, полоска 3072×256")
+	_check(mage is AnimatedSprite2D and mage.sprite_frames.get_frame_count("anim") == 12 and is_equal_approx(mage.sprite_frames.get_animation_speed("anim"), 7.0 * WorldAnimator.NPC_FPS_MUL)
+		and mage.sprite_frames.get_animation_loop("anim") and mage.position == WorldAnimator.WORLD_SLOTS["white_mage"]["pos"], "Белый маг смонтирован слотом white_mage: 12 кадров, 7 × NPC_FPS_MUL FPS, цикл")
+	_check(mage.get_node_or_null("Shadow") is Polygon2D and mage.get_node("Shadow").show_behind_parent and mage.get_node("Shadow").polygon.size() >= 12, "у Белого мага есть тень под ступнями (за спрайтом)")
+	_check(wa.try_tap_minion(mage.position) and wa.props.find_children("*", "Label", true, false).any(func(l): return l.text == "?"), "тап по Белому магу показывает «?»")
+	# не закрывает кружки клеток: фигура (рамка содержимого кадра) не налезает на клетки маршрута
+	var k_scale: float = float(WorldAnimator.WORLD_SLOTS["white_mage"]["size"]) / 256.0
+	var fig := Rect2(mage.position + (Vector2(65, 69) - Vector2(128, 128)) * k_scale, Vector2(112, 168) * k_scale)
+	var nearest: float = INF
+	for p in [board.players[0], board.players[1]]:
+		for pt in p.route:
+			nearest = minf(nearest, _rect_dist(fig, pt))
+	_check(nearest >= 30.0, "Белый маг не закрывает клетки: от фигуры до центра ближайшей клетки %.0f (радиус кружка ≈24)" % nearest)
+	_setup(0, 0)
+
+func _rect_dist(r: Rect2, p: Vector2) -> float:
+	if r.has_point(p):
+		return 0.0
+	return p.distance_to(p.clamp(r.position, r.end))

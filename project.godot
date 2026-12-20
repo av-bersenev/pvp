@@ -13,7 +13,7 @@ config_version=5
 config/name="PvP"
 config/version="0.1.0"
 run/main_scene="uid://6fkybqypq6gc"
-config/features=PackedStringArray("4.7", "GL Compatibility")
+config/features=PackedStringArray("4.8", "GL Compatibility")
 config/icon="res://assets/art/ui/app_icon.png"
 
 [autoload]
@@ -28,14 +28,13 @@ window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 window/handheld/orientation=1
 
-[physics]
-
-3d/physics_engine="Jolt Physics"
-
 [internationalization]
 
 locale/translations=PackedStringArray("res://assets/i18n/translations.ru.translation", "res://assets/i18n/translations.en.translation")
-locale/fallback="en"
+
+[physics]
+
+3d/physics_engine="Jolt Physics"
 
 [rendering]
 

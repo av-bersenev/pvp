@@ -9,17 +9,18 @@ extends Node2D
 # координаты слотов запечены в WORLD_SLOTS (мир 1080 × 1570.96).
 
 const GOLD := Color("#F9D87E")
+const NPC_FPS_MUL: float = 0.65 # миньоны (слоты с emote) движутся медленнее, чем нарисованы: спокойный фон, не мельтешит
 const MONSTER_NODES: Dictionary = {"spider": "Spider", "ash_born": "AshBorn", "abyss_king": "AbyssKing"}
 
 # Слоты Волны А3. kind: anim — покадровый (frame — размер кадра в файле, fps, loop), static — один кадр.
 # size — сторона спрайта в мире. float — амплитуда парения. emote — тап-пасхалка у миньонов (npc_*).
 # Позиции сняты с PvP_Map.png (центры слотов); подгоняются правкой этой таблицы.
 const WORLD_SLOTS: Dictionary = {
-	"volcano_plume": {"file": "obj_volcano_plume_idle.png", "kind": "anim", "frame": Vector2i(256, 192), "fps": 8.0, "loop": true, "pos": Vector2(539, 150), "size": 300.0},
+	"volcano_plume": {"file": "obj_volcano_plume_idle.png", "kind": "anim", "frame": Vector2i(256, 192), "fps": 8.0, "loop": true, "pos": Vector2(561, 150), "size": 440.0}, # озеро лавы (176×59 из кадра 256×192) ложится в жерло: центр (561, 230), ширина ≈270
 	"mountain_troll": {"file": "npc_mountain_troll_idle.png", "kind": "anim", "frame": Vector2i(256, 256), "fps": 5.0, "loop": true, "pos": Vector2(655, 405), "size": 96.0, "emote": "!"},
 	"bat_small": {"file": "npc_bat_small_idle.png", "kind": "anim", "frame": Vector2i(192, 192), "fps": 8.0, "loop": true, "pos": Vector2(300, 150), "size": 64.0, "emote": "?"},
 	"gargoyle": {"file": "npc_gargoyle_idle.png", "kind": "anim", "frame": Vector2i(256, 256), "fps": 7.0, "loop": true, "pos": Vector2(800, 175), "size": 84.0, "emote": "!"},
-	"white_mage": {"file": "npc_white_mage_idle.png", "kind": "anim", "frame": Vector2i(256, 256), "fps": 5.0, "loop": true, "pos": Vector2(320, 520), "size": 78.0, "emote": "?"},
+	"white_mage": {"file": "npc_white_mage_idle.png", "kind": "anim", "frame": Vector2i(256, 256), "fps": 7.0, "loop": true, "pos": Vector2(322, 500), "size": 78.0, "emote": "?", "shadow": true},
 	"crimson_mystic": {"file": "npc_crimson_mystic_idle.png", "kind": "anim", "frame": Vector2i(256, 256), "fps": 6.0, "loop": true, "pos": Vector2(760, 520), "size": 78.0, "emote": "♥"},
 	"pink_drake": {"file": "npc_pink_drake_idle.png", "kind": "anim", "frame": Vector2i(192, 192), "fps": 6.0, "loop": true, "pos": Vector2(95, 845), "size": 64.0, "emote": "♥"},
 	"pink_imp": {"file": "npc_pink_imp_idle.png", "kind": "anim", "frame": Vector2i(192, 192), "fps": 8.0, "loop": true, "pos": Vector2(165, 828), "size": 54.0, "emote": "♥"},
@@ -27,6 +28,7 @@ const WORLD_SLOTS: Dictionary = {
 	"catapult_left": {"file": "obj_catapult_left_anim.png", "kind": "anim", "frame": Vector2i(256, 256), "fps": 8.0, "loop": false, "pos": Vector2(500, 650), "size": 72.0},
 	"catapult_right": {"file": "obj_catapult_right_anim.png", "kind": "anim", "frame": Vector2i(256, 256), "fps": 8.0, "loop": false, "pos": Vector2(700, 560), "size": 72.0},
 	"smoke_puff": {"file": "obj_smoke_puff_anim.png", "kind": "anim", "frame": Vector2i(256, 256), "fps": 8.0, "loop": false, "pos": Vector2(170, 590), "size": 64.0},
+	"abyss_pit_front": {"file": "obj_abyss_pit_front.png", "kind": "static", "pos": Vector2(522.07, 1518.49), "size": 411.33}, # передний край ямы Короля Бездны над чудищем (tools/make_pit_front.gd)
 	"watchtower": {"file": "obj_watchtower.png", "kind": "static", "pos": Vector2(393, 392), "size": 64.0},
 	"island_sword": {"file": "prop_island_sword.png", "kind": "static", "pos": Vector2(108, 205), "size": 44.0, "float": 3.0},
 	"island_bow": {"file": "prop_island_bow.png", "kind": "static", "pos": Vector2(171, 198), "size": 44.0, "float": 3.0},
@@ -169,7 +171,7 @@ func reload_world() -> void:
 			var sf := SpriteFrames.new()
 			sf.remove_animation("default")
 			sf.add_animation("anim")
-			sf.set_animation_speed("anim", slot["fps"])
+			sf.set_animation_speed("anim", float(slot["fps"]) * (NPC_FPS_MUL if slot.has("emote") else 1.0))
 			sf.set_animation_loop("anim", slot["loop"])
 			for i in count:
 				var at := AtlasTexture.new()
@@ -190,6 +192,8 @@ func reload_world() -> void:
 			spr.texture = tex
 			spr.scale = Vector2.ONE * (float(slot["size"]) / maxf(tex.get_width(), tex.get_height()))
 			node = spr
+		if slot.get("shadow", false):
+			node.add_child(_make_shadow(slot, node))
 		node.name = "Slot_" + id
 		node.position = slot["pos"]
 		node.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
@@ -197,6 +201,23 @@ func reload_world() -> void:
 		_slot_nodes[id] = node
 		_slot_base[id] = slot["pos"]
 	_place_portal()
+
+# Мягкая тень-овал под ступнями миньона (рисуется за спрайтом, в координатах кадра; ступни у ~92% высоты кадра)
+func _make_shadow(slot: Dictionary, node: Node2D) -> Polygon2D:
+	var fs: Vector2i = slot["frame"]
+	var shadow := Polygon2D.new()
+	shadow.name = "Shadow"
+	shadow.show_behind_parent = true
+	var pts := PackedVector2Array()
+	var rx: float = fs.x * 0.2
+	var ry: float = fs.x * 0.05
+	var cy: float = fs.y * (0.92 - 0.5)
+	for i in 28:
+		var a: float = TAU * float(i) / 28.0
+		pts.append(Vector2(cos(a) * rx, cy + sin(a) * ry))
+	shadow.polygon = pts
+	shadow.color = Color(0.0, 0.0, 0.0, 0.34)
+	return shadow
 
 func slot_loaded(id: String) -> bool:
 	return _slot_nodes.has(id)
@@ -295,7 +316,7 @@ func _draw_ambient(c: Node2D) -> void:
 		return
 	var t: float = _time
 	# вулкан: тёплое пульсирующее свечение кратера и восходящие угольки
-	var crater := Vector2(539, 236)
+	var crater := Vector2(558, 232)
 	var pulse: float = 0.5 + 0.5 * sin(t * 1.7)
 	c.draw_circle(crater, 46.0 + 6.0 * pulse, Color(1.0, 0.45, 0.1, 0.18 + 0.12 * pulse))
 	_particles(c, crater, 16, 0.22, 110.0, 34.0, Color(1.0, 0.6, 0.2), 3.4, -1.0)
