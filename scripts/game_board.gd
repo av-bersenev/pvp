@@ -29,6 +29,9 @@ signal _intro_done
 
 enum TurnPhase { PRE_ROLL, POST_MOVE } # до броска / после движения (до «ЗАВЕРШИТЬ ХОД»)
 const AUTO_SKIP_PAUSE: float = 0.6 # баннер «пропускает ход» (быстрее прежних 1.05 с)
+# Паузы стартового драфта в игровых секундах (на 1x в жизни на четверть дольше)
+const DRAFT_PICK_PAUSE: float = 0.4 # между выборами людей; не даёт двойному клику выбрать за второго
+const DRAFT_AI_PAUSE: float = 1.2 # чтобы успеть прочитать, что взял ИИ
 const RECENT_KEEP: int = 20 # записей ленты в памяти
 const RECENT_SHOWN: int = 5
 const RECENT_SAVED: int = 10
@@ -703,8 +706,14 @@ func _ai_announce_choice(title: String, options: Array, value: Variant) -> void:
 		text = I18n.t("ai.picks_artifact") % GameData.artifact_name(value)
 	if text.is_empty():
 		return
+	# в драфте о выбранном артефакте скажет сообщение о получении, здесь не повторяемся
+	if _in_draft and value is String and GameData.ARTIFACTS.has(value):
+		return
 	status_label.text = text
-	await _ai_pause()
+	if _in_draft:
+		await _wait_readable(DRAFT_AI_PAUSE)
+	else:
+		await _ai_pause()
 
 # Только показ вопроса и получение ответа. Решения игры идут через _decide, чтобы попасть в запись.
 func _ask_modal(title: String, desc: String, options: Array, use_grid: bool = false, who: int = -1, header_art: Texture2D = null, hero_line: String = "", about: Dictionary = {}) -> Variant:
@@ -1572,7 +1581,11 @@ func _grant_artifact_choice(player_idx: int, title: String, starter: bool = fals
 		var aname: String = GameData.artifact_name(chosen)
 		_push_event(I18n.t("log.got") % [players[player_idx].display_name(), aname])
 		print("Артефакт: %s выбрал «%s»" % [players[player_idx].display_name(), aname])
-		await _wait_readable(0.7, _take_event_text())
+		var event_text: String = _take_event_text()
+		if not starter:
+			await _wait_readable(0.7, event_text)
+		else: # в драфте без паузы на чтение: следующее окно само показывает, чья очередь
+			await _wait_readable(DRAFT_AI_PAUSE if _is_ai_player(player_idx) else DRAFT_PICK_PAUSE)
 
 # Сыграть артефакт. Возвращает true, если артефакт разыгран (даже если его отменили реакцией).
 func _use_artifact(player_idx: int, aid: String, reactive: bool = false) -> bool:
