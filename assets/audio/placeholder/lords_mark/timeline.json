@@ -1,0 +1,67 @@
+{
+  "fps": 30,
+  "duration": 5.4,
+  "from_cell": 13,
+  "to_cell": 11,
+  "distance": -2,
+  "walk_start": 1.55,
+  "walk_end": 4.35,
+  "sounds": [
+    {
+      "file": "sound/summon.wav",
+      "start_seconds": 0.03
+    },
+    {
+      "file": "sound/drop.wav",
+      "start_seconds": 0.27
+    },
+    {
+      "file": "sound/strike.wav",
+      "start_seconds": 0.692
+    },
+    {
+      "file": "sound/bind.wav",
+      "start_seconds": 0.9
+    },
+    {
+      "file": "sound/spell.wav",
+      "start_seconds": 1.02
+    },
+    {
+      "file": "sound/step_1.wav",
+      "start_seconds": 1.695
+    },
+    {
+      "file": "sound/step_2.wav",
+      "start_seconds": 2.045
+    },
+    {
+      "file": "sound/step_3.wav",
+      "start_seconds": 2.395
+    },
+    {
+      "file": "sound/step_4.wav",
+      "start_seconds": 2.745
+    },
+    {
+      "file": "sound/step_5.wav",
+      "start_seconds": 3.095
+    },
+    {
+      "file": "sound/step_6.wav",
+      "start_seconds": 3.445
+    },
+    {
+      "file": "sound/step_7.wav",
+      "start_seconds": 3.795
+    },
+    {
+      "file": "sound/step_8.wav",
+      "start_seconds": 4.145
+    },
+    {
+      "file": "sound/release.wav",
+      "start_seconds": 4.35
+    }
+  ]
+}

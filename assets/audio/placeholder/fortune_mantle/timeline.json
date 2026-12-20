@@ -1,0 +1,221 @@
+{
+  "fps": 30,
+  "duration": 4.5,
+  "reference_size": [
+    1440,
+    810
+  ],
+  "example_choice": 6,
+  "demo_click_s": 1.76,
+  "wait_for_input": true,
+  "choice_texture_px": 256,
+  "gem_px": [
+    234,
+    233
+  ],
+  "choices": [
+    {
+      "value": 1,
+      "image": "art/face_1.png",
+      "pips_from_center_px": [
+        [
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "value": 2,
+      "image": "art/face_2.png",
+      "pips_from_center_px": [
+        [
+          -46.25,
+          -48.75
+        ],
+        [
+          46.25,
+          48.75
+        ]
+      ]
+    },
+    {
+      "value": 3,
+      "image": "art/face_3.png",
+      "pips_from_center_px": [
+        [
+          -46.25,
+          -48.75
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          46.25,
+          48.75
+        ]
+      ]
+    },
+    {
+      "value": 4,
+      "image": "art/face_4.png",
+      "pips_from_center_px": [
+        [
+          -46.25,
+          -48.75
+        ],
+        [
+          46.25,
+          -48.75
+        ],
+        [
+          -46.25,
+          48.75
+        ],
+        [
+          46.25,
+          48.75
+        ]
+      ]
+    },
+    {
+      "value": 5,
+      "image": "art/face_5.png",
+      "pips_from_center_px": [
+        [
+          -46.25,
+          -48.75
+        ],
+        [
+          46.25,
+          -48.75
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          -46.25,
+          48.75
+        ],
+        [
+          46.25,
+          48.75
+        ]
+      ]
+    },
+    {
+      "value": 6,
+      "image": "art/face_6.png",
+      "pips_from_center_px": [
+        [
+          -46.25,
+          -48.75
+        ],
+        [
+          46.25,
+          -48.75
+        ],
+        [
+          -46.25,
+          0
+        ],
+        [
+          46.25,
+          0
+        ],
+        [
+          -46.25,
+          48.75
+        ],
+        [
+          46.25,
+          48.75
+        ]
+      ]
+    }
+  ],
+  "sounds": [
+    {
+      "file": "sound/summon.wav",
+      "start_seconds": 0.02,
+      "phase": "intro"
+    },
+    {
+      "file": "sound/choices.wav",
+      "start_seconds": 0.44,
+      "phase": "intro"
+    },
+    {
+      "file": "sound/aura.wav",
+      "start_seconds": 0.28,
+      "phase": "intro"
+    },
+    {
+      "file": "sound/select.wav",
+      "start_seconds": 1.76,
+      "phase": "post_choice",
+      "after_click_s": 0.0
+    },
+    {
+      "file": "sound/chime.wav",
+      "start_seconds": 1.82,
+      "phase": "post_choice",
+      "after_click_s": 0.06
+    },
+    {
+      "file": "sound/focus.wav",
+      "start_seconds": 1.9,
+      "phase": "post_choice",
+      "after_click_s": 0.14
+    },
+    {
+      "file": "sound/pip_1.wav",
+      "start_seconds": 2.53,
+      "phase": "post_choice",
+      "after_click_s": 0.77
+    },
+    {
+      "file": "sound/pip_2.wav",
+      "start_seconds": 2.613,
+      "phase": "post_choice",
+      "after_click_s": 0.853
+    },
+    {
+      "file": "sound/pip_3.wav",
+      "start_seconds": 2.696,
+      "phase": "post_choice",
+      "after_click_s": 0.936
+    },
+    {
+      "file": "sound/pip_4.wav",
+      "start_seconds": 2.779,
+      "phase": "post_choice",
+      "after_click_s": 1.019
+    },
+    {
+      "file": "sound/pip_5.wav",
+      "start_seconds": 2.862,
+      "phase": "post_choice",
+      "after_click_s": 1.102
+    },
+    {
+      "file": "sound/pip_6.wav",
+      "start_seconds": 2.945,
+      "phase": "post_choice",
+      "after_click_s": 1.185
+    },
+    {
+      "file": "sound/confirm.wav",
+      "start_seconds": 2.975,
+      "phase": "post_choice",
+      "after_click_s": 1.215
+    },
+    {
+      "file": "sound/fade.wav",
+      "start_seconds": 3.47,
+      "phase": "post_choice",
+      "after_click_s": 1.71
+    }
+  ]
+}

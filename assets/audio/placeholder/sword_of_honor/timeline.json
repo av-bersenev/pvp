@@ -1,0 +1,34 @@
+{
+  "duration": 2.6,
+  "fps": 30,
+  "demo": [
+    9,
+    12
+  ],
+  "sounds": [
+    {
+      "file": "sound/summon.wav",
+      "start_seconds": 0.015
+    },
+    {
+      "file": "sound/rush.wav",
+      "start_seconds": 0.22
+    },
+    {
+      "file": "sound/cell.wav",
+      "start_seconds": 0.63
+    },
+    {
+      "file": "sound/cell.wav",
+      "start_seconds": 0.93
+    },
+    {
+      "file": "sound/hit.wav",
+      "start_seconds": 1.23
+    },
+    {
+      "file": "sound/land.wav",
+      "start_seconds": 1.66
+    }
+  ]
+}

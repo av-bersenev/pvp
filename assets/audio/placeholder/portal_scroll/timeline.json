@@ -1,0 +1,1132 @@
+{
+  "fps": 30,
+  "columns": 4,
+  "rows": 3,
+  "loop": false,
+  "demo_size": [
+    1440,
+    810
+  ],
+  "cell_diameter": 136,
+  "hero_height": 217,
+  "frames": 123,
+  "layers": [
+    {
+      "id": "scroll",
+      "start_frame": 1,
+      "end_frame_inclusive": 39,
+      "frame_size": [
+        512,
+        512
+      ],
+      "pivot": [
+        80,
+        410
+      ],
+      "demo_anchor": [
+        379.5,
+        456
+      ],
+      "z": -3,
+      "files": [
+        "fx/scroll_1.png",
+        "fx/scroll_2.png",
+        "fx/scroll_3.png",
+        "fx/scroll_4.png"
+      ]
+    },
+    {
+      "id": "in_back",
+      "start_frame": 21,
+      "end_frame_inclusive": 78,
+      "frame_size": [
+        480,
+        288
+      ],
+      "pivot": [
+        240,
+        144
+      ],
+      "demo_anchor": [
+        379.5,
+        478
+      ],
+      "z": -2,
+      "files": [
+        "fx/in_back_1.png",
+        "fx/in_back_2.png",
+        "fx/in_back_3.png",
+        "fx/in_back_4.png",
+        "fx/in_back_5.png"
+      ]
+    },
+    {
+      "id": "in_front",
+      "start_frame": 21,
+      "end_frame_inclusive": 78,
+      "frame_size": [
+        480,
+        320
+      ],
+      "pivot": [
+        240,
+        160
+      ],
+      "demo_anchor": [
+        379.5,
+        478
+      ],
+      "z": 2,
+      "files": [
+        "fx/in_front_1.png",
+        "fx/in_front_2.png",
+        "fx/in_front_3.png",
+        "fx/in_front_4.png",
+        "fx/in_front_5.png"
+      ]
+    },
+    {
+      "id": "out_back",
+      "start_frame": 62,
+      "end_frame_inclusive": 100,
+      "frame_size": [
+        448,
+        600
+      ],
+      "pivot": [
+        224,
+        240
+      ],
+      "demo_anchor": [
+        744,
+        160
+      ],
+      "z": -2,
+      "files": [
+        "fx/out_back_1.png",
+        "fx/out_back_2.png",
+        "fx/out_back_3.png",
+        "fx/out_back_4.png"
+      ]
+    },
+    {
+      "id": "out_front",
+      "start_frame": 62,
+      "end_frame_inclusive": 100,
+      "frame_size": [
+        448,
+        320
+      ],
+      "pivot": [
+        224,
+        160
+      ],
+      "demo_anchor": [
+        744,
+        160
+      ],
+      "z": 2,
+      "files": [
+        "fx/out_front_1.png",
+        "fx/out_front_2.png",
+        "fx/out_front_3.png",
+        "fx/out_front_4.png"
+      ]
+    },
+    {
+      "id": "land",
+      "start_frame": 90,
+      "end_frame_inclusive": 108,
+      "frame_size": [
+        448,
+        352
+      ],
+      "pivot": [
+        224,
+        184
+      ],
+      "demo_anchor": [
+        744,
+        456
+      ],
+      "z": 3,
+      "files": [
+        "fx/land_1.png",
+        "fx/land_2.png"
+      ]
+    }
+  ],
+  "sounds": [
+    {
+      "file": "sound/summon.wav",
+      "start_seconds": 0.05
+    },
+    {
+      "file": "sound/unroll.wav",
+      "start_seconds": 0.18
+    },
+    {
+      "file": "sound/runes.wav",
+      "start_seconds": 0.44
+    },
+    {
+      "file": "sound/open_in.wav",
+      "start_seconds": 0.6
+    },
+    {
+      "file": "sound/sink.wav",
+      "start_seconds": 1.14
+    },
+    {
+      "file": "sound/vanish.wav",
+      "start_seconds": 1.99
+    },
+    {
+      "file": "sound/open_out.wav",
+      "start_seconds": 2.058
+    },
+    {
+      "file": "sound/fall.wav",
+      "start_seconds": 2.54
+    },
+    {
+      "file": "sound/land.wav",
+      "start_seconds": 3
+    },
+    {
+      "file": "sound/resolve.wav",
+      "start_seconds": 3.11
+    }
+  ],
+  "hero_track": [
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 217,
+      "mask": null
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 217.133,
+      "mask": null
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 217.264,
+      "mask": null
+    },
+    {
+      "image": "art/jane/action_seal1.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 217.389,
+      "mask": null
+    },
+    {
+      "image": "art/jane/action_seal1.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 217.508,
+      "mask": null
+    },
+    {
+      "image": "art/jane/action_seal1.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 217.618,
+      "mask": null
+    },
+    {
+      "image": "art/jane/action_seal2.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 217.717,
+      "mask": null
+    },
+    {
+      "image": "art/jane/action_seal2.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 217.804,
+      "mask": null
+    },
+    {
+      "image": "art/jane/action_seal2.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 217.876,
+      "mask": null
+    },
+    {
+      "image": "art/jane/action_seal3.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 217.932,
+      "mask": null
+    },
+    {
+      "image": "art/jane/action_seal3.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 217.972,
+      "mask": null
+    },
+    {
+      "image": "art/jane/action_seal3.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 217.995,
+      "mask": null
+    },
+    {
+      "image": "art/jane/action_seal3.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 218,
+      "mask": null
+    },
+    {
+      "image": "art/jane/action_seal3.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 217.987,
+      "mask": null
+    },
+    {
+      "image": "art/jane/action_seal3.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 217.957,
+      "mask": null
+    },
+    {
+      "image": "art/jane/action_seal3.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 217.909,
+      "mask": null
+    },
+    {
+      "image": "art/jane/action_seal3.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 217.846,
+      "mask": null
+    },
+    {
+      "image": "art/jane/action_seal3.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 217.767,
+      "mask": null
+    },
+    {
+      "image": "art/jane/action_seal3.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 217.675,
+      "mask": null
+    },
+    {
+      "image": "art/jane/action_seal3.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 217.571,
+      "mask": null
+    },
+    {
+      "image": "art/jane/action_seal3.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 217.457,
+      "mask": null
+    },
+    {
+      "image": "art/jane/action_seal3.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 217.335,
+      "mask": null
+    },
+    {
+      "image": "art/jane/action_seal3.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 217.207,
+      "mask": null
+    },
+    {
+      "image": "art/jane/action_seal3.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 217.075,
+      "mask": null
+    },
+    {
+      "image": "art/jane/action_seal3.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 216.942,
+      "mask": null
+    },
+    {
+      "image": "art/jane/action_seal3.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 216.809,
+      "mask": null
+    },
+    {
+      "image": "art/jane/action_seal3.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 216.681,
+      "mask": null
+    },
+    {
+      "image": "art/jane/action_seal3.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 216.557,
+      "mask": null
+    },
+    {
+      "image": "art/jane/action_seal2.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 216.442,
+      "mask": null
+    },
+    {
+      "image": "art/jane/action_seal2.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 216.337,
+      "mask": null
+    },
+    {
+      "image": "art/jane/action_seal1.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 216.243,
+      "mask": null
+    },
+    {
+      "image": "art/jane/action_seal1.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 216.163,
+      "mask": null
+    },
+    {
+      "image": "art/jane/action_seal1.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 216.098,
+      "mask": null
+    },
+    {
+      "image": "art/jane/action_seal1.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 216.048,
+      "mask": null
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 0.106,
+      "height": 217,
+      "mask": "in"
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 1.278,
+      "height": 217,
+      "mask": "in"
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 3.69,
+      "height": 217,
+      "mask": "in"
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 7.271,
+      "height": 217,
+      "mask": "in"
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 11.954,
+      "height": 217,
+      "mask": "in"
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 17.669,
+      "height": 217,
+      "mask": "in"
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 24.347,
+      "height": 217,
+      "mask": "in"
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 31.919,
+      "height": 217,
+      "mask": "in"
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 40.315,
+      "height": 217,
+      "mask": "in"
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 49.466,
+      "height": 217,
+      "mask": "in"
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 59.303,
+      "height": 217,
+      "mask": "in"
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 69.757,
+      "height": 217,
+      "mask": "in"
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 80.759,
+      "height": 217,
+      "mask": "in"
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 92.24,
+      "height": 217,
+      "mask": "in"
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 104.13,
+      "height": 217,
+      "mask": "in"
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 116.36,
+      "height": 217,
+      "mask": "in"
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 128.861,
+      "height": 217,
+      "mask": "in"
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 141.563,
+      "height": 217,
+      "mask": "in"
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 154.399,
+      "height": 217,
+      "mask": "in"
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 167.297,
+      "height": 217,
+      "mask": "in"
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 180.19,
+      "height": 217,
+      "mask": "in"
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 193.008,
+      "height": 217,
+      "mask": "in"
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 205.682,
+      "height": 217,
+      "mask": "in"
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 218.143,
+      "height": 217,
+      "mask": "in"
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 230.321,
+      "height": 217,
+      "mask": "in"
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 242.147,
+      "height": 217,
+      "mask": "in"
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 253.553,
+      "height": 217,
+      "mask": "in"
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "source",
+      "dx": 0,
+      "bottom_y_offset": 264.468,
+      "height": 217,
+      "mask": "in"
+    },
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "target",
+      "dx": 0,
+      "bottom_y_offset": -290.794,
+      "height": 217,
+      "mask": "out"
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "target",
+      "dx": 0,
+      "bottom_y_offset": -279.495,
+      "height": 217,
+      "mask": "out"
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "target",
+      "dx": 0,
+      "bottom_y_offset": -267.75,
+      "height": 217,
+      "mask": "out"
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "target",
+      "dx": 0,
+      "bottom_y_offset": -255.561,
+      "height": 217,
+      "mask": "out"
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "target",
+      "dx": 0,
+      "bottom_y_offset": -242.927,
+      "height": 217,
+      "mask": "out"
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "target",
+      "dx": 0,
+      "bottom_y_offset": -229.847,
+      "height": 217,
+      "mask": "out"
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "target",
+      "dx": 0,
+      "bottom_y_offset": -216.323,
+      "height": 217,
+      "mask": "out"
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "target",
+      "dx": 0,
+      "bottom_y_offset": -202.353,
+      "height": 217,
+      "mask": "out"
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "target",
+      "dx": 0,
+      "bottom_y_offset": -187.938,
+      "height": 217,
+      "mask": "out"
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "target",
+      "dx": 0,
+      "bottom_y_offset": -173.079,
+      "height": 217,
+      "mask": "out"
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "target",
+      "dx": 0,
+      "bottom_y_offset": -157.774,
+      "height": 217,
+      "mask": "out"
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "target",
+      "dx": 0,
+      "bottom_y_offset": -142.024,
+      "height": 217,
+      "mask": "out"
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "target",
+      "dx": 0,
+      "bottom_y_offset": -125.828,
+      "height": 217,
+      "mask": "out"
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "target",
+      "dx": 0,
+      "bottom_y_offset": -109.188,
+      "height": 217,
+      "mask": "out"
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "target",
+      "dx": 0,
+      "bottom_y_offset": -92.103,
+      "height": 215.774,
+      "mask": "out"
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "target",
+      "dx": 0,
+      "bottom_y_offset": -74.573,
+      "height": 211.265,
+      "mask": "out"
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "target",
+      "dx": 0,
+      "bottom_y_offset": -56.597,
+      "height": 206.305,
+      "mask": "out"
+    },
+    {
+      "image": "art/jane/smoke_slam_final6.png",
+      "anchor": "target",
+      "dx": -5,
+      "bottom_y_offset": -38.176,
+      "height": 192,
+      "mask": "out"
+    },
+    {
+      "image": "art/jane/smoke_slam_final6.png",
+      "anchor": "target",
+      "dx": -5,
+      "bottom_y_offset": -19.311,
+      "height": 192,
+      "mask": "out"
+    },
+    {
+      "image": "art/jane/smoke_slam_final7.png",
+      "anchor": "target",
+      "dx": -5,
+      "bottom_y_offset": 0,
+      "height": 175,
+      "mask": null
+    },
+    {
+      "image": "art/jane/smoke_slam_final7.png",
+      "anchor": "target",
+      "dx": -5,
+      "bottom_y_offset": 0,
+      "height": 170.351,
+      "mask": null
+    },
+    {
+      "image": "art/jane/smoke_slam_final7.png",
+      "anchor": "target",
+      "dx": -5,
+      "bottom_y_offset": 0,
+      "height": 166.574,
+      "mask": null
+    },
+    {
+      "image": "art/jane/smoke_slam_final7.png",
+      "anchor": "target",
+      "dx": -5,
+      "bottom_y_offset": 0,
+      "height": 164.375,
+      "mask": null
+    },
+    {
+      "image": "art/jane/smoke_slam_final7.png",
+      "anchor": "target",
+      "dx": -5,
+      "bottom_y_offset": 0,
+      "height": 164.167,
+      "mask": null
+    },
+    {
+      "image": "art/jane/smoke_slam_final7.png",
+      "anchor": "target",
+      "dx": -5,
+      "bottom_y_offset": 0,
+      "height": 165.989,
+      "mask": null
+    },
+    {
+      "image": "art/jane/smoke_slam_final7.png",
+      "anchor": "target",
+      "dx": -5,
+      "bottom_y_offset": 0,
+      "height": 169.5,
+      "mask": null
+    },
+    {
+      "image": "art/jane/smoke_slam_final7.png",
+      "anchor": "target",
+      "dx": -5,
+      "bottom_y_offset": 0,
+      "height": 174.041,
+      "mask": null
+    },
+    {
+      "image": "art/jane/sneak_124.png",
+      "anchor": "target",
+      "dx": -6,
+      "bottom_y_offset": 0,
+      "height": 177.444,
+      "mask": null
+    },
+    {
+      "image": "art/jane/sneak_124.png",
+      "anchor": "target",
+      "dx": -6,
+      "bottom_y_offset": 0,
+      "height": 178.898,
+      "mask": null
+    },
+    {
+      "image": "art/jane/sneak_124.png",
+      "anchor": "target",
+      "dx": -6,
+      "bottom_y_offset": 0,
+      "height": 180.743,
+      "mask": null
+    },
+    {
+      "image": "art/jane/sneak_124.png",
+      "anchor": "target",
+      "dx": -6,
+      "bottom_y_offset": 0,
+      "height": 182.327,
+      "mask": null
+    },
+    {
+      "image": "art/jane/action_seal1.png",
+      "anchor": "target",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 211,
+      "mask": null
+    },
+    {
+      "image": "art/jane/action_seal1.png",
+      "anchor": "target",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 212.556,
+      "mask": null
+    },
+    {
+      "image": "art/jane/action_seal1.png",
+      "anchor": "target",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 215.444,
+      "mask": null
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "target",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 218.486,
+      "mask": null
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "target",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 218.5,
+      "mask": null
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "target",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 218.487,
+      "mask": null
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "target",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 218.448,
+      "mask": null
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "target",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 218.384,
+      "mask": null
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "target",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 218.295,
+      "mask": null
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "target",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 218.182,
+      "mask": null
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "target",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 218.049,
+      "mask": null
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "target",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 217.897,
+      "mask": null
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "target",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 217.73,
+      "mask": null
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "target",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 217.549,
+      "mask": null
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "target",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 217.358,
+      "mask": null
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "target",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 217.162,
+      "mask": null
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "target",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 216.962,
+      "mask": null
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "target",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 216.763,
+      "mask": null
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "target",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 216.568,
+      "mask": null
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "target",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 216.381,
+      "mask": null
+    },
+    {
+      "image": "art/jane/ranger.png",
+      "anchor": "target",
+      "dx": 0,
+      "bottom_y_offset": 0,
+      "height": 216.205,
+      "mask": null
+    }
+  ],
+  "mask_pivot": [
+    128,
+    320
+  ],
+  "portal_y_from_feet": {
+    "in": 22,
+    "out": -296
+  }
+}

@@ -1,0 +1,54 @@
+{
+  "duration": 3.6,
+  "fps": 30,
+  "demo": [
+    13,
+    10
+  ],
+  "sounds": [
+    {
+      "file": "sound/summon.wav",
+      "start_seconds": 0.03
+    },
+    {
+      "file": "sound/pull.wav",
+      "start_seconds": 0.18
+    },
+    {
+      "file": "sound/release.wav",
+      "start_seconds": 0.765
+    },
+    {
+      "file": "sound/hit.wav",
+      "start_seconds": 0.933
+    },
+    {
+      "file": "sound/frost.wav",
+      "start_seconds": 1.006
+    },
+    {
+      "file": "sound/break.wav",
+      "start_seconds": 1.435
+    },
+    {
+      "file": "sound/land.wav",
+      "start_seconds": 1.83
+    },
+    {
+      "file": "sound/land.wav",
+      "start_seconds": 2.19
+    },
+    {
+      "file": "sound/thaw.wav",
+      "start_seconds": 2.545
+    },
+    {
+      "file": "sound/land.wav",
+      "start_seconds": 2.58
+    },
+    {
+      "file": "sound/end.wav",
+      "start_seconds": 2.59
+    }
+  ]
+}
