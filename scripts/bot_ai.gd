@@ -41,31 +41,32 @@ static func _top_half(values: Array, score: Callable, rng: GameRng) -> Variant:
 	sorted.sort_custom(func(a, b): return score.call(a) > score.call(b))
 	return sorted[rng.range_i(0, ceili(sorted.size() / 2.0) - 1)]
 
-# Ответ бота на модальное окно. options — варианты ({label, value, disabled, ...}).
+# Ответ бота на вопрос игры. about — вид вопроса и подробности (см. game_board._decide),
+# options — варианты ({label, value, disabled, ...}).
 # Возвращает значение варианта или null, если у бота нет мнения (тогда выбор случайный).
-static func pick(board: Node, who: int, title: String, desc: String, options: Array, grid: bool) -> Variant:
+static func pick(board: Node, who: int, about: Dictionary, options: Array) -> Variant:
 	# недоступные варианты и отмена бота не интересуют
 	var valid: Array = options.filter(func(o): return not o.get("disabled", false) and not (o["value"] == null or (o["value"] is String and o["value"] == "__cancel__")))
 	if valid.is_empty():
 		return null
 	if who < 0 or who >= board.players.size():
 		who = board.current_turn
-	if grid:
-		return pick_trap_cell(board, who, valid)
 	var values: Array = []
 	for o in valid:
 		values.append(o["value"])
-	if title.begins_with(I18n.t("modal.reaction_prefix")):
-		return _pick_reaction(values, board)
-	if title.begins_with(I18n.t("modal.reroll_prefix")):
-		return _pick_reroll(desc, values, board)
-	var aid: String = artifact_id_by_name(title)
-	if not aid.is_empty():
-		return _pick_param(board, who, aid, values)
-	if _all_in(values, GameData.HEROES):
-		return pick_hero(values, board)
-	if _all_in(values, GameData.ARTIFACTS):
-		return pick_artifact(board, who, values)
+	match str(about.get("kind", "")):
+		"cell":
+			return pick_trap_cell(board, who, valid)
+		"reaction":
+			return _pick_reaction(values, board)
+		"reroll":
+			return _pick_reroll(int(about["result"]), values, board)
+		"param":
+			return _pick_param(board, who, str(about["artifact"]), values)
+		"hero":
+			return pick_hero(values, board) if _all_in(values, GameData.HEROES) else null
+		"artifact":
+			return pick_artifact(board, who, values) if _all_in(values, GameData.ARTIFACTS) else null
 	return null
 
 static func _all_in(values: Array, dict: Dictionary) -> bool:
@@ -73,19 +74,6 @@ static func _all_in(values: Array, dict: Dictionary) -> bool:
 		if not (v is String) or not dict.has(v):
 			return false
 	return not values.is_empty()
-
-static func artifact_id_by_name(aname: String) -> String:
-	for aid in GameData.ARTIFACTS.keys():
-		if GameData.artifact_name(aid) == aname:
-			return aid
-	return ""
-
-# Первое число из текста окна (на любом языке): «… выбросил 5 (…). Перебросить?»
-static func _first_number(text: String) -> int:
-	var re := RegEx.new()
-	re.compile("\\d+")
-	var m: RegExMatch = re.search(text)
-	return int(m.get_string()) if m != null else -1
 
 # --- ДРАФТ ---
 static func pick_hero(values: Array, board: Node = null) -> Variant:
@@ -131,10 +119,7 @@ static func _pick_reaction(values: Array, board: Node = null) -> Variant:
 	return null
 
 # Фатих: перебросить, если у соперника выпало 4 и больше
-static func _pick_reroll(desc: String, values: Array, board: Node = null) -> Variant:
-	var result: int = _first_number(desc)
-	if result < 0:
-		return null
+static func _pick_reroll(result: int, values: Array, board: Node = null) -> Variant:
 	return result >= (6 if is_novice(board) else 4) if (true in values and false in values) else null
 
 # Параметры артефактов: сколько клеток, в какую сторону, какое число назначить

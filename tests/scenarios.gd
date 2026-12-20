@@ -141,6 +141,7 @@ func _run() -> void:
 	await _t_sword_fx()
 	print("== Эффекты стрелы, щита, свитка, метки и мантии")
 	await _t_artifact_fx()
+	await _t_replay()
 	await _t_seed() # последним: начинает новые партии, p0 и p1 после него недействительны
 
 	print(">>> СЦЕНАРИИ: пройдено %d, провалено %d" % [passed, failed])
@@ -940,35 +941,35 @@ func _t_stage2_ai() -> void:
 	var hero_vals: Array = []
 	for h in GameData.HEROES.keys():
 		hero_vals.append({"label": h, "value": h})
-	_check(BotAI.pick(board, 1, "Выбор героя: Синий", "", hero_vals, false) == "fatih", "драфт: из всех героев ИИ берёт Фатиха")
+	_check(BotAI.pick(board, 1, {"kind": "hero"}, hero_vals) == "fatih", "драфт: из всех героев ИИ берёт Фатиха")
 	hero_vals = hero_vals.filter(func(o): return o["value"] != "fatih")
-	_check(BotAI.pick(board, 1, "Выбор героя: Синий", "", hero_vals, false) == "skairon", "драфт: Фатих занят — ИИ берёт Скайрона")
+	_check(BotAI.pick(board, 1, {"kind": "hero"}, hero_vals) == "skairon", "драфт: Фатих занят — ИИ берёт Скайрона")
 	_setup(0, 0)
 	var art_vals: Array = []
 	for a in GameData.ARTIFACTS.keys():
 		art_vals.append({"label": a, "value": a})
-	_check(BotAI.pick(board, 1, "Стартовый артефакт: Синий", "", art_vals, false) == "sorcery_curse", "драфт: приоритетный артефакт — Колдовские чары")
+	_check(BotAI.pick(board, 1, {"kind": "artifact"}, art_vals) == "sorcery_curse", "драфт: приоритетный артефакт — Колдовские чары")
 	var some: Array = [{"label": "a", "value": "diamond_arrow"}, {"label": "b", "value": "hero_shield"}, {"label": "c", "value": "pathfinder_boots"}]
-	_check(BotAI.pick(board, 1, "Клетка 23 — Новый артефакт", "", some, false) == "pathfinder_boots", "награда: Сапоги следопыта важнее Щита и Стрелы")
+	_check(BotAI.pick(board, 1, {"kind": "artifact"}, some) == "pathfinder_boots", "награда: Сапоги следопыта важнее Щита и Стрелы")
 	var syn: Array = [{"label": "v", "value": "void_lasso"}, {"label": "s", "value": "hero_shield"}]
-	_check(BotAI.pick(board, 1, "Стартовый артефакт", "", syn, false) == "void_lasso", "без синергии Аркан пустоты важнее Щита героя")
+	_check(BotAI.pick(board, 1, {"kind": "artifact"}, syn) == "void_lasso", "без синергии Аркан пустоты важнее Щита героя")
 	p1.hero_id = "fatih"
-	_check(BotAI.pick(board, 1, "Стартовый артефакт", "", syn, false) == "hero_shield", "синергия: Фатих предпочитает Щит героя")
+	_check(BotAI.pick(board, 1, {"kind": "artifact"}, syn) == "hero_shield", "синергия: Фатих предпочитает Щит героя")
 	p1.hero_id = "charlie"
 
 	print("== ИИ: клетки для ловушек")
 	_setup(40, 10)
-	var cell: Variant = BotAI.pick(board, 1, "Ловушка Джокера (1/2)", "", _cells(32, 89), true)
+	var cell: Variant = BotAI.pick(board, 1, {"kind": "cell"}, _cells(32, 89))
 	_check(cell > 40 and cell <= 46, "ловушка встаёт на 1–6 клеток впереди соперника (выбрана %s)" % str(cell))
-	var cell2: Variant = BotAI.pick(board, 1, "Ловушка Джокера (2/2)", "", _cells(32, 89, [cell]), true)
+	var cell2: Variant = BotAI.pick(board, 1, {"kind": "cell"}, _cells(32, 89, [cell]))
 	_check(cell2 != cell and cell2 > 40 and cell2 <= 46, "вторая ловушка тоже впереди соперника и на другой клетке (%s)" % str(cell2))
-	var behind: Variant = BotAI.pick(board, 1, "Бросить кости (1/2)", "", _cells(32, 89, range(41, 47)), true)
+	var behind: Variant = BotAI.pick(board, 1, {"kind": "cell"}, _cells(32, 89, range(41, 47)))
 	_check(behind > 46, "если зона 1–6 занята, берётся ближайшая клетка впереди (%s)" % str(behind))
 	_setup(20, 10)
-	_check(BotAI.pick(board, 1, "Бросить кости (1/2)", "", _cells(32, 89), true) == 32, "соперник ещё на ветке: скелет на ближайшей клетке общего трека")
+	_check(BotAI.pick(board, 1, {"kind": "cell"}, _cells(32, 89)) == 32, "соперник ещё на ветке: скелет на ближайшей клетке общего трека")
 	_setup(60, 10)
 	p0.dice_modifier = 1
-	var boosted: Variant = BotAI.pick(board, 1, "Ловушка Джокера (1/2)", "", _cells(32, 89), true)
+	var boosted: Variant = BotAI.pick(board, 1, {"kind": "cell"}, _cells(32, 89))
 	_check(boosted > 60 and boosted <= 66, "ловушка учитывает бонус кубика соперника (%s)" % str(boosted))
 	p0.dice_modifier = 0
 
@@ -977,8 +978,8 @@ func _t_stage2_ai() -> void:
 	var five: Array = []
 	for n in range(1, 6):
 		five.append({"label": str(n), "value": n})
-	_check(BotAI.pick(board, 1, GameData.ARTIFACTS["diamond_arrow"]["name"], "", five, false) == 5, "Алмазная стрела: отодвигает на максимум")
-	_check(BotAI.pick(board, 1, GameData.ARTIFACTS["sword_of_honor"]["name"], "", five, false) == 3, "Меч чести: с клетки 40 обходит логово паука (44–47) и берёт 3")
+	_check(BotAI.pick(board, 1, {"kind": "param", "artifact": "diamond_arrow"}, five) == 5, "Алмазная стрела: отодвигает на максимум")
+	_check(BotAI.pick(board, 1, {"kind": "param", "artifact": "sword_of_honor"}, five) == 3, "Меч чести: с клетки 40 обходит логово паука (44–47) и берёт 3")
 	_setup(10, 80)
 	_give(1, "double_dragon")
 	_give(1, "spellbook")
@@ -990,10 +991,10 @@ func _t_stage2_ai() -> void:
 	p1.double_next_roll = false
 	board.current_turn = 0
 	var react: Array = [{"label": "r", "value": "black_king_rod"}, {"label": "v", "value": "void_lasso"}, {"label": "p", "value": "__pass__"}]
-	_check(BotAI.pick(board, 1, "Реакция: Синий", "", react, false) == "void_lasso", "реакция: ИИ отвечает, а не пропускает")
+	_check(BotAI.pick(board, 1, {"kind": "reaction"}, react) == "void_lasso", "реакция: ИИ отвечает, а не пропускает")
 	var fatih_opts: Array = [{"label": "y", "value": true}, {"label": "n", "value": false}]
-	_check(BotAI.pick(board, 1, "Невидимые страницы (Синий)", "Красный выбросил 6. Перебросить?", fatih_opts, false) == true, "Фатих перебрасывает высокий бросок")
-	_check(BotAI.pick(board, 1, "Невидимые страницы (Синий)", "Красный выбросил 2. Перебросить?", fatih_opts, false) == false, "Фатих оставляет низкий бросок")
+	_check(BotAI.pick(board, 1, {"kind": "reroll", "result": 6}, fatih_opts) == true, "Фатих перебрасывает высокий бросок")
+	_check(BotAI.pick(board, 1, {"kind": "reroll", "result": 2}, fatih_opts) == false, "Фатих оставляет низкий бросок")
 	p1.hero_id = "charlie"
 	p1.hero_uses = 1
 	_setup(50, 40)
@@ -1820,7 +1821,7 @@ func _t_monster_escape() -> void:
 	var deltas: Array = []
 	for d in [-3, -2, -1, 1, 2, 3]:
 		deltas.append({"label": str(d), "value": d})
-	var picked: Variant = BotAI.pick(board, 0, GameData.ARTIFACTS["portal_scroll"]["name"], "", deltas, false)
+	var picked: Variant = BotAI.pick(board, 0, {"kind": "param", "artifact": "portal_scroll"}, deltas)
 	_check(picked in [-3, -2, 3], "ИИ: Свиток портала выводит из логова (%s)" % str(picked))
 
 	var data: Dictionary = JSON.parse_string(JSON.stringify(board._serialize_state()))
@@ -2404,8 +2405,8 @@ func _t_ai_difficulty() -> void:
 				texts.append_array(chip.find_children("*", "Label", true, false).map(func(l): return l.text))
 		_check(level[1] in texts, "чип «%s»" % level[1])
 
-	var reroll := func(n: int): return BotAI.pick(board, 1, "Невидимые страницы (x)", "A выбросил %d. Перебросить?" % n,
-		[{"label": "да", "value": true}, {"label": "нет", "value": false}], false)
+	var reroll := func(n: int): return BotAI.pick(board, 1, {"kind": "reroll", "result": n},
+		[{"label": "да", "value": true}, {"label": "нет", "value": false}])
 	board.ai_difficulty = "novice"
 	_check(reroll.call(4) == false and reroll.call(6) == true, "Фатих-новичок: 4 оставляет, 6 перебрасывает")
 	_give(0, "sword_of_honor")
@@ -2749,8 +2750,8 @@ func _t_localization() -> void:
 	board._close_player_info()
 	board._show_victory(p1)
 	_check(_russian_texts(board.victory_overlay).is_empty() and board.victory_header.text == "DEFEAT", "экран победы по-английски: %s" % str(_russian_texts(board.victory_overlay)))
-	# бот разбирает заголовки окон и на английском
-	_check(BotAI.pick(board, 1, I18n.t("modal.reroll_title") % "x", I18n.t("modal.reroll_desc") % ["A", 6, ""], [{"label": "y", "value": true}, {"label": "n", "value": false}], false) == true, "бот понимает окно переброса на EN")
+	# бот читает вид вопроса, а не текст окна, поэтому язык ему не важен
+	_check(BotAI.pick(board, 1, {"kind": "reroll", "result": 6}, [{"label": "y", "value": true}, {"label": "n", "value": false}]) == true, "бот отвечает на переброс и на EN")
 	p1.is_ai = false
 	board.game_mode = "hotseat"
 	_give(0, "sword_of_honor")
@@ -3825,3 +3826,87 @@ func _take_rolls(count: int) -> Array:
 	for i in count:
 		out.append(board._base_roll())
 	return out
+
+# Ведёт партию за людей через те же входы, что и экран: кнопка, окно героя, окна вопросов, тайм-аут
+func _drive_humans(max_steps: int) -> Dictionary:
+	var seen: Dictionary = {"panel": 0, "timeout": 0, "answers": 0}
+	var panel_turn: String = ""
+	var steps: int = 0
+	while not board.game_over and steps < max_steps:
+		await process_frame
+		if board.is_modal_open:
+			var pick: Variant = "__cancel__"
+			for o in board.last_modal_options:
+				if not o.get("disabled", false) and not board._is_cancel(o["value"]):
+					pick = o["value"]
+					break
+			seen["answers"] += 1
+			board._modal_selected.emit(pick)
+			continue
+		if board.is_busy or board._auto_skip_running or board._timeout_pending:
+			continue
+		var p = board.players[board.current_turn]
+		if p.skip_turns > 0 and board.turn_phase == board.TurnPhase.PRE_ROLL:
+			continue # пропуск проходит сам
+		steps += 1
+		var phase_key: String = "%d:%d" % [board.turn_count, board.turn_phase]
+		if phase_key != panel_turn and (not p.artifacts.is_empty() or board._hero_power_block_reason(board.current_turn).is_empty()):
+			panel_turn = phase_key
+			seen["panel"] += 1
+			board._on_player_panel_pressed(board.current_turn)
+		elif steps % 7 == 0:
+			seen["timeout"] += 1
+			board._on_turn_timeout()
+		else:
+			board._on_roll_button_pressed()
+			if steps % 11 == 0 and board.is_busy and not board.is_modal_open:
+				seen["timeout"] += 1
+				board._on_turn_timeout() # время вышло во время движения
+	return seen
+
+# Состояние партии для сравнения: без того, что зависит от способа игры и устройства
+func _snapshot() -> String:
+	var state: Dictionary = board._serialize_state()
+	for key in ["rng_choices", "recent_events", "decisions"]:
+		state.erase(key)
+	return JSON.stringify(state)
+
+func _t_replay() -> void:
+	print("== Повтор партии по записи решений")
+	_human(true)
+	board.game_mode = "hotseat"
+	board.test_rolls.clear()
+	board.test_choices.clear()
+	board.next_seed = 31
+	await board.start_new_game(true)
+	var seen: Dictionary = await _drive_humans(600)
+	_check(board.game_over and seen["panel"] > 0 and seen["timeout"] > 0 and seen["answers"] > 0,
+		"партия за людей доиграна: окно героя %d, тайм-ауты %d, ответы %d" % [seen["panel"], seen["timeout"], seen["answers"]])
+
+	var record: Dictionary = JSON.parse_string(JSON.stringify(board.game_record()))
+	var played: String = _snapshot()
+	var written: String = JSON.stringify(DecisionLog.from_entries(record["decisions"]).entries)
+	var ok: bool = await board.replay_record(record)
+	_check(ok and board.game_over, "повтор по записи проходит до конца (%s)" % board.replay_error)
+	_check(_snapshot() == played, "после повтора состояние партии то же")
+	_check(JSON.stringify(board.decision_log.entries) == written, "повтор записывает те же решения")
+
+	var broken: Dictionary = record.duplicate(true)
+	broken["decisions"].insert(0, {"a": "reaction", "p": 0, "v": "__pass__"})
+	ok = await board.replay_record(broken)
+	_check(not ok and not board.replay_error.is_empty() and board.replay == null, "испорченная запись замечена, повтор выключен")
+
+	# сохранение посреди партии не теряет запись
+	board.next_seed = 32
+	await board.start_new_game(true)
+	await _drive_humans(20)
+	await _wait_idle(board.current_turn)
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(board._serialize_state()))
+	var before: String = JSON.stringify(board.decision_log.entries)
+	board._restore_state(saved)
+	_check(JSON.stringify(board.decision_log.entries) == before and not board.game_record().is_empty(), "запись решений переживает сохранение и загрузку")
+	saved.erase("decisions")
+	board._restore_state(saved)
+	_check(board.game_record().is_empty() and board._serialize_state()["decisions"] == null, "у старого сохранения записи нет, и это видно")
+	_human(false)
+

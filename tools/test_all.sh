@@ -1,6 +1,7 @@
 #!/bin/sh
 # Все проверки проекта одной командой: импорт, затем одновременно сценарии, два автопрогона
-# со случайными номерами партий и партии с постоянными номерами, журнал которых сверяется с tests/golden/.
+# со случайными номерами партий (каждая ещё и повторяется по записи решений) и партии с постоянными
+# номерами, журнал которых сверяется с tests/golden/.
 # Код выхода 0 — всё зелёное. Журналы лежат в $LOG_DIR (по умолчанию новая временная папка).
 # --update-golden перезаписывает эталонные журналы: только после осознанной правки правил, бота или текстов лога.
 cd "$(dirname "$0")/.." || exit 1
@@ -34,8 +35,8 @@ if [ "$failed" != 0 ]; then
 fi
 
 run scenarios --script res://tests/scenarios.gd &
-run autorun --script res://tests/autorun.gd -- --games=25 &
-run autorun_ai --script res://tests/autorun.gd -- --games=10 --ai &
+run autorun --script res://tests/autorun.gd -- --games=25 --replay &
+run autorun_ai --script res://tests/autorun.gd -- --games=10 --ai --replay &
 run hotseat --script res://tests/autorun.gd -- --games=20 --seed=1 --journal="$LOG_DIR/hotseat.txt" &
 run ai_novice --script res://tests/autorun.gd -- --games=10 --seed=1001 --ai --novice --journal="$LOG_DIR/ai_novice.txt" &
 run solo --script res://tests/autorun.gd -- --games=1 --seed=20 --journal="$LOG_DIR/solo.txt" &

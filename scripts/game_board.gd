@@ -5,6 +5,7 @@ const SESSION_SCRIPT := preload("res://scripts/game_session.gd")
 const AUTO_TEST_HERO_CHANCE: float = 0.2 # шанс применить силу героя перед ходом в автотесте
 const AUTO_TEST_DEFER_CHANCE: float = 0.5 # шанс придержать силу или артефакт на ход после движения
 const MAX_CHAIN_DEPTH: int = 12
+const REPLAY_TIME_SCALE: float = 40.0 # повтор партии идёт без зрителя
 const CHOICES_SEED_SALT: int = 0x2545F4914F6CDD1D # разводит два потока случайности одной партии
 
 # --- Камера и зоны поля ---
@@ -226,6 +227,11 @@ var game_seed: int = 0
 var next_seed: int = 0 # номер следующей новой партии (тесты, повтор); 0 — случайный
 var rng_rules := GameRng.new()
 var rng_choices := GameRng.new()
+# Решения партии (scripts/decisions/decision_log.gd): по номеру и записи партия проигрывается заново
+var decision_log := DecisionLog.new()
+var replay: DecisionLog = null # не null — идёт повтор: решения берутся из записи
+var replay_error: String = ""
+var _auto_draft: bool = false # был ли драфт случайным с самого начала (входит в запись партии)
 # Тестовые подстановки (tests/scenarios.gd): значения кубика и ответы на модальные окна по порядку
 var test_rolls: Array[int] = []
 var test_choices: Array = []
@@ -653,7 +659,7 @@ func _hero_card(hid: String) -> Dictionary:
 
 # Ответ бота на окно выбора: сценарные ответы теста (test_choices), решение BotAI или случайный вариант.
 # who — индекс игрока, которому адресовано окно (-1 — не определён).
-func _bot_answer(title: String, desc: String, options: Array, use_grid: bool, who: int) -> Variant:
+func _bot_answer(about: Dictionary, title: String, options: Array, who: int) -> Variant:
 	var valid: Array = options.filter(func(o): return not o.get("disabled", false) and not _is_cancel(o.get("value")))
 	if valid.is_empty():
 		return null
@@ -667,7 +673,7 @@ func _bot_answer(title: String, desc: String, options: Array, use_grid: bool, wh
 		print("ТЕСТ: ответ «%s» не найден среди вариантов окна «%s»" % [str(want), title])
 	var is_ai_player: bool = who >= 0 and who < players.size() and players[who].is_ai
 	if bot_smart or is_ai_player:
-		var smart: Variant = BotAI.pick(self, who, title, desc, valid, use_grid)
+		var smart: Variant = BotAI.pick(self, who, about, valid)
 		if smart != null:
 			return smart
 	return rng_choices.pick(valid)["value"]
@@ -700,14 +706,15 @@ func _ai_announce_choice(title: String, options: Array, value: Variant) -> void:
 	status_label.text = text
 	await _ai_pause()
 
-func _ask_modal(title: String, desc: String, options: Array, use_grid: bool = false, who: int = -1, header_art: Texture2D = null, hero_line: String = "") -> Variant:
+# Только показ вопроса и получение ответа. Решения игры идут через _decide, чтобы попасть в запись.
+func _ask_modal(title: String, desc: String, options: Array, use_grid: bool = false, who: int = -1, header_art: Texture2D = null, hero_line: String = "", about: Dictionary = {}) -> Variant:
 	last_modal_options = options
 	if is_auto_test:
 		await get_tree().create_timer(0.15).timeout
-		return _bot_answer(title, desc, options, use_grid, who)
+		return _bot_answer(about, title, options, who)
 	# Окно адресовано ИИ: решение принимает BotAI, человеку окно не показывается
 	if _is_ai_player(who):
-		var ai_value: Variant = _bot_answer(title, desc, options, use_grid, who)
+		var ai_value: Variant = _bot_answer(about, title, options, who)
 		await _ai_announce_choice(title, options, ai_value)
 		return ai_value
 	# Время хода уже вышло: за текущего игрока отвечает игра, артефакты не тратятся
@@ -863,6 +870,114 @@ func _seed_game(value: int) -> void:
 static func _random_seed() -> int:
 	return randi_range(1, 999999999)
 
+# --- РЕШЕНИЯ ИГРОКОВ ---
+# Всё, что делает или выбирает игрок (человек, бот, тайм-аут, повтор), проходит через эти функции
+# и попадает в decision_log. Иначе партию не повторить и не передать сопернику по сети.
+
+# Действие по своей воле: ход, конец хода, сила героя, артефакт (формат — в decision_log.gd)
+func do_command(command: Dictionary) -> void:
+	decision_log.add_command(command)
+	match str(command["c"]):
+		"turn":
+			await _execute_turn()
+		"end":
+			await _end_turn()
+		"hero":
+			await _activate_hero_power(int(command["p"]))
+		"artifact":
+			await _use_artifact(int(command["p"]), str(command["id"]))
+
+# Вопрос игры окном выбора. about — {"kind": вид вопроса для BotAI и записи, …подробности};
+# "auto" / "ai" в нём — готовый ответ автотеста / ИИ там, где вопрос им не задаётся.
+func _decide(about: Dictionary, title: String, desc: String, options: Array, who: int, header_art: Texture2D = null, hero_line: String = "") -> Variant:
+	var known: Array = _known_answer(about, who, options)
+	var value: Variant = null
+	if known.is_empty():
+		value = await _ask_modal(title, desc, options, false, who, header_art, hero_line, about)
+	else:
+		value = known[0]
+	decision_log.add_answer(str(about["kind"]), who, value)
+	return value
+
+# То же для выбора клетки на карте
+func _decide_board(about: Dictionary, title: String, desc: String, options: Array, highlights: Array, who: int) -> Variant:
+	var known: Array = _known_answer(about, who, options)
+	var value: Variant = null
+	if known.is_empty():
+		value = await _ask_board_choice(title, desc, options, highlights, who, about)
+	else:
+		value = known[0]
+	decision_log.add_answer(str(about["kind"]), who, value)
+	return value
+
+# [значение], если спрашивать никого не нужно: идёт повтор или у бота ответ готов; иначе []
+func _known_answer(about: Dictionary, who: int, options: Array) -> Array:
+	if replay != null:
+		return [_replay_answer(str(about["kind"]), who, options)]
+	if is_auto_test and about.has("auto"):
+		return [about["auto"]]
+	if _is_ai_player(who) and about.has("ai"):
+		return [about["ai"]]
+	return []
+
+func _replay_answer(kind: String, who: int, options: Array) -> Variant:
+	var entry: Dictionary = replay.take()
+	if str(entry.get("a", "")) == kind and int(entry.get("p", -2)) == who:
+		var value: Variant = entry.get("v")
+		if _is_cancel(value):
+			return value
+		for o in options:
+			if not o.get("disabled", false) and typeof(o["value"]) == typeof(value) and o["value"] == value:
+				return value
+	_replay_fail("на вопрос «%s» игроку %d в записи: %s" % [kind, who, entry])
+	# ответ всё равно должен быть допустимым, чтобы действие дошло до конца и повтор остановился
+	for o in options:
+		if not o.get("disabled", false):
+			return o["value"]
+	return "__cancel__"
+
+func _replay_fail(text: String) -> void:
+	if replay_error.is_empty():
+		replay_error = text
+		print("ПОВТОР РАЗОШЁЛСЯ: " + text)
+
+# Запись партии для replay_record. {} — начало партии не записано (старое сохранение)
+func game_record() -> Dictionary:
+	if not decision_log.complete:
+		return {}
+	return {"build": BuildInfo.STAMP, "seed": game_seed, "mode": game_mode, "ai_difficulty": ai_difficulty,
+		"auto_draft": _auto_draft, "decisions": decision_log.entries.duplicate(true)}
+
+# Проиграть записанную партию заново (в тестах; в онлайне — вернуть соперника после обрыва связи).
+# Возвращает false, если повтор разошёлся с записью. Партия остаётся там, где запись кончилась.
+func replay_record(record: Dictionary) -> bool:
+	var speed: float = Engine.time_scale
+	Engine.time_scale = REPLAY_TIME_SCALE
+	replay = DecisionLog.from_entries(record["decisions"])
+	replay_error = ""
+	game_mode = str(record["mode"])
+	ai_difficulty = str(record["ai_difficulty"])
+	next_seed = int(record["seed"])
+	await start_new_game(bool(record["auto_draft"]))
+	while replay_error.is_empty() and replay.has_next() and not game_over:
+		var command: Dictionary = replay.take()
+		if not command.has("c"):
+			_replay_fail("ждали действие, в записи %s" % command)
+			break
+		var from_menu: bool = command["c"] in ["hero", "artifact"] # как из окна героя: партия занята
+		if from_menu:
+			is_busy = true
+		await do_command(command)
+		if from_menu:
+			is_busy = false
+			_prepare_turn_ui()
+	if replay_error.is_empty() and replay.has_next():
+		_replay_fail("партия закончилась, а в записи остались решения")
+	replay = null
+	Engine.time_scale = speed
+	_prepare_turn_ui()
+	return replay_error.is_empty()
+
 # --- НОВАЯ ПАРТИЯ И ДРАФТ ---
 func start_new_game(auto_draft: bool = false) -> void:
 	_turn_zoom_depth = 0
@@ -911,6 +1026,8 @@ func start_new_game(auto_draft: bool = false) -> void:
 		_make_actor(p)
 	players[1].is_ai = (game_mode == "ai") # человек — игрок 1, бот — игрок 2
 	
+	decision_log.clear()
+	_auto_draft = auto_draft or is_auto_test
 	print("=== НОВАЯ ПАРТИЯ №%d (%s) ===" % [game_seed, "против ИИ" if game_mode == "ai" else "2 игрока"])
 	_in_draft = true
 	await _run_draft(auto_draft)
@@ -947,7 +1064,7 @@ func _run_draft(force_random: bool = false) -> void:
 				"card": _hero_card(hid)
 			})
 		
-		var chosen = await _ask_modal(I18n.t("draft.hero_title") % I18n.player_name(players[i].base_name), I18n.t("draft.hero_desc"), opts, false, i,
+		var chosen = await _decide({"kind": "hero"}, I18n.t("draft.hero_title") % I18n.player_name(players[i].base_name), I18n.t("draft.hero_desc"), opts, i,
 			null, I18n.t("draft.player_line") % [i + 1, I18n.player_name(players[i].base_name)])
 		if chosen == "__random_all__":
 			quick_random = true
@@ -1039,7 +1156,7 @@ func _prepare_turn_ui() -> void:
 	
 	var p: PlayerState = players[current_turn]
 	var post: bool = turn_phase == TurnPhase.POST_MOVE
-	_set_main_buttons_disabled(is_auto_test or p.is_ai)
+	_set_main_buttons_disabled(is_auto_test or replay != null or p.is_ai)
 	auto_test_button.disabled = p.is_ai
 	if _follow_enabled():
 		_view_zone(_zone_of(p.step))
@@ -1053,7 +1170,7 @@ func _prepare_turn_ui() -> void:
 	_refresh_passive_highlights()
 	_update_onboarding()
 	
-	if is_auto_test: # ходы автотеста ведёт _run_auto_test
+	if is_auto_test or replay != null: # ходы ведёт _run_auto_test или replay_record
 		return
 	if p.is_ai: # ход ИИ начинается сам
 		_ai_take_turn.call_deferred()
@@ -1131,7 +1248,7 @@ func _auto_skip_turn() -> void:
 	if turn_before != turn_count or idx != current_turn or p != players[idx]:
 		return # партию успели перезапустить
 	_skip_announced = true
-	await _execute_turn()
+	await do_command({"c": "turn"})
 
 # Заметный неблокирующий баннер «пропускает ход» по центру карты (~1 с); в быстром режиме без задержек
 func _show_skip_toast(p: PlayerState) -> void:
@@ -1221,15 +1338,15 @@ func _set_end_turn_highlight(on: bool) -> void:
 
 # --- ОБРАБОТЧИКИ КНОПОК ---
 func _on_roll_button_pressed() -> void:
-	if is_auto_test or is_busy or is_modal_open or (not game_over and players[current_turn].is_ai):
+	if is_auto_test or replay != null or is_busy or is_modal_open or (not game_over and players[current_turn].is_ai):
 		return
 	if game_over:
 		await start_new_game(false)
 		return
 	if turn_phase == TurnPhase.POST_MOVE:
-		await _end_turn()
+		await do_command({"c": "end"})
 		return
-	await _execute_turn()
+	await do_command({"c": "turn"})
 
 # Служебные кнопки (автотест) есть в редакторе и Debug-сборках, в Release скрыты
 func _dev_tools_enabled() -> bool:
@@ -1252,7 +1369,7 @@ func _on_auto_test_button_pressed() -> void:
 	if game_over:
 		await start_new_game(true)
 	elif turn_phase == TurnPhase.POST_MOVE:
-		await _end_turn()
+		await do_command({"c": "end"})
 	
 	_run_auto_test()
 
@@ -1278,7 +1395,7 @@ func _run_auto_test() -> void:
 		if game_over or not is_auto_test:
 			break
 		
-		await _execute_turn()
+		await do_command({"c": "turn"})
 		if is_auto_test and not game_over:
 			await get_tree().create_timer(0.35).timeout
 	
@@ -1290,7 +1407,7 @@ func _auto_hero_power(idx: int) -> void:
 	var use: bool = BotAI.should_use_hero(self, idx) if bot_smart else (_hero_power_block_reason(idx).is_empty() and rng_choices.chance(AUTO_TEST_HERO_CHANCE))
 	if use:
 		print("Автотест: %s применяет силу героя" % players[idx].display_name())
-		await _activate_hero_power(idx)
+		await do_command({"c": "hero", "p": idx})
 
 # Бот автотеста играет артефакты: умный — все подходящие, обычный — с шансом 40% один случайный.
 # До броска часть придерживается (auto_defer_chance), чтобы прогоны проходили и ход после движения.
@@ -1315,7 +1432,7 @@ func _auto_artifacts(idx: int) -> void:
 			continue
 		if before_roll and rng_choices.chance(auto_defer_chance):
 			continue
-		await _use_artifact(idx, aid)
+		await do_command({"c": "artifact", "p": idx, "id": aid})
 
 # Ход после движения у бота автотеста (у человека это кнопки до «ЗАВЕРШИТЬ ХОД»)
 func _auto_post_move(idx: int) -> void:
@@ -1351,7 +1468,7 @@ func _on_player_panel_pressed(player_idx: int) -> void:
 	if _intro_active or is_modal_open or victory_overlay.visible:
 		return
 	var can_act: bool = player_idx == current_turn and not players[player_idx].is_ai \
-		and not (is_busy or game_over or is_auto_test or _auto_skip_running)
+		and not (is_busy or game_over or is_auto_test or replay != null or _auto_skip_running)
 	if can_act:
 		_open_hero_panel(player_idx)
 	else:
@@ -1391,9 +1508,9 @@ func _open_hero_panel(player_idx: int) -> void:
 
 	is_busy = true
 	if chosen == "__hero__":
-		await _activate_hero_power(player_idx)
+		await do_command({"c": "hero", "p": player_idx})
 	else:
-		await _use_artifact(player_idx, chosen)
+		await do_command({"c": "artifact", "p": player_idx, "id": chosen})
 	is_busy = false
 	_prepare_turn_ui()
 
@@ -1446,7 +1563,7 @@ func _grant_artifact_choice(player_idx: int, title: String, starter: bool = fals
 	_starter_choice = starter and not is_auto_test and not _is_ai_player(player_idx)
 	if _starter_choice and _onboarding_enabled():
 		desc = I18n.t("draft.pick_start")
-	var chosen = await _ask_modal(title, desc, opts, false, player_idx)
+	var chosen = await _decide({"kind": "artifact"}, title, desc, opts, player_idx)
 	_starter_choice = false
 	draft_recommend_button.visible = false
 	if chosen != null and chosen in pool:
@@ -1478,7 +1595,7 @@ func _use_artifact(player_idx: int, aid: String, reactive: bool = false) -> bool
 				opts.append({"label": I18n.t("choice.back_n") % n, "value": n})
 				moves.append({"value": n, "delta": -n, "label": "-%d" % n})
 			opts.append({"label": I18n.t("ui.cancel"), "value": "__cancel__"})
-			chosen_val = await _ask_board_choice(aname, I18n.t("choice.push_back") % opp.display_name(), opts, _move_highlights(opp_idx, moves, "enemy"), player_idx)
+			chosen_val = await _decide_board({"kind": "param", "artifact": aid}, aname, I18n.t("choice.push_back") % opp.display_name(), opts, _move_highlights(opp_idx, moves, "enemy"), player_idx)
 		"sword_of_honor":
 			var opts := []
 			var moves := []
@@ -1486,7 +1603,7 @@ func _use_artifact(player_idx: int, aid: String, reactive: bool = false) -> bool
 				opts.append({"label": I18n.t("choice.fwd_n") % n, "value": n})
 				moves.append({"value": n, "delta": n, "label": "+%d" % n})
 			opts.append({"label": I18n.t("ui.cancel"), "value": "__cancel__"})
-			chosen_val = await _ask_board_choice(aname, I18n.t("choice.own_fwd"), opts, _move_highlights(player_idx, moves, "self"), player_idx)
+			chosen_val = await _decide_board({"kind": "param", "artifact": aid}, aname, I18n.t("choice.own_fwd"), opts, _move_highlights(player_idx, moves, "self"), player_idx)
 		"lords_mark", "portal_scroll":
 			var own: bool = aid == "portal_scroll"
 			var opts := []
@@ -1497,7 +1614,7 @@ func _use_artifact(player_idx: int, aid: String, reactive: bool = false) -> bool
 				moves.append({"value": delta, "delta": delta, "label": "%+d" % delta})
 			opts.append({"label": I18n.t("ui.cancel"), "value": "__cancel__"})
 			var question: String = I18n.t("choice.own_where") if own else I18n.t("choice.opp_where") % opp.display_name()
-			chosen_val = await _ask_board_choice(aname, question, opts, _move_highlights(player_idx if own else opp_idx, moves, "self" if own else "enemy"), player_idx)
+			chosen_val = await _decide_board({"kind": "param", "artifact": aid}, aname, question, opts, _move_highlights(player_idx if own else opp_idx, moves, "self" if own else "enemy"), player_idx)
 		"fortune_mantle":
 			var opts := []
 			var moves := []
@@ -1505,13 +1622,12 @@ func _use_artifact(player_idx: int, aid: String, reactive: bool = false) -> bool
 				opts.append({"label": I18n.t("choice.roll_n") % n, "value": n, "icon": load("res://assets/art/fx/fortune_mantle/art/face_%d.png" % n)})
 				moves.append({"value": n, "delta": maxi(0, n + p.dice_modifier), "label": str(n)})
 			opts.append({"label": I18n.t("ui.cancel"), "value": "__cancel__"})
-			chosen_val = await _ask_board_choice(aname, I18n.t("choice.roll_pick"), opts, _move_highlights(player_idx, moves, "self"), player_idx)
+			chosen_val = await _decide_board({"kind": "param", "artifact": aid}, aname, I18n.t("choice.roll_pick"), opts, _move_highlights(player_idx, moves, "self"), player_idx)
 		"poison_arrow":
-			# предпросмотр с подтверждением нужен только человеку
-			if not is_auto_test and not p.is_ai:
-				var opts := [{"label": I18n.t("choice.confirm3"), "value": 3}, {"label": I18n.t("ui.cancel"), "value": "__cancel__"}]
-				chosen_val = await _ask_board_choice(aname, I18n.t("choice.poison") % opp.display_name(), opts,
-					_move_highlights(player_idx, [{"value": 3, "delta": 3, "label": "+3"}], "self"), player_idx)
+			# предпросмотр с подтверждением нужен только человеку: боты отвечают «да» сразу
+			var opts := [{"label": I18n.t("choice.confirm3"), "value": 3}, {"label": I18n.t("ui.cancel"), "value": "__cancel__"}]
+			chosen_val = await _decide_board({"kind": "param", "artifact": aid, "auto": 3, "ai": 3}, aname, I18n.t("choice.poison") % opp.display_name(), opts,
+				_move_highlights(player_idx, [{"value": 3, "delta": 3, "label": "+3"}], "self"), player_idx)
 		"joker_trap":
 			for slot in range(1, 3):
 				var picked = await _pick_trap_cell(player_idx, "%s (%d/2)" % [aname, slot], I18n.t("choice.shared_cell"), GameData.SHARED_START, picked_cells)
@@ -1803,12 +1919,9 @@ func _roll_dice_for(player_idx: int, is_turn_roll: bool = false) -> int:
 				{"label": I18n.t("modal.force_reroll") % opp.hero_uses, "value": true},
 				{"label": I18n.t("modal.keep") % result, "value": false}
 			]
-			var reroll: bool = false
-			if is_auto_test:
-				reroll = result >= 5
-			else:
-				var ans = await _ask_modal(I18n.t("modal.reroll_title") % opp.display_name(), I18n.t("modal.reroll_desc") % [p.display_name(), result, mod_note], opts, false, opp_idx)
-				reroll = (ans == true)
+			var ans = await _decide({"kind": "reroll", "result": result, "auto": result >= 5},
+				I18n.t("modal.reroll_title") % opp.display_name(), I18n.t("modal.reroll_desc") % [p.display_name(), result, mod_note], opts, opp_idx)
+			var reroll: bool = (ans == true)
 
 			if reroll:
 				opp.hero_uses -= 1
@@ -1886,11 +1999,15 @@ func _execute_turn_body() -> void:
 		is_busy = false
 		_prepare_turn_ui()
 		return
-	if _turn_timed_out:
-		await _end_turn()
-		return
 	turn_phase = TurnPhase.POST_MOVE
 	_turn_executing = false
+	if replay != null: # дальше решает запись
+		is_busy = false
+		_prepare_turn_ui()
+		return
+	if _turn_timed_out: # время вышло: игра сама завершает ход — обычным действием, оно попадёт в запись
+		await do_command({"c": "end"})
+		return
 	if is_auto_test:
 		# боты цикла автотеста играют и ход после движения; сценарии завершают ход сразу
 		if _auto_running:
@@ -1900,7 +2017,7 @@ func _execute_turn_body() -> void:
 				_prepare_turn_ui()
 				return
 		if is_auto_test: # автотест могли остановить во время действий бота
-			await _end_turn()
+			await do_command({"c": "end"})
 			return
 	if p.is_ai:
 		await _ai_finish_turn()
@@ -2703,8 +2820,8 @@ func _artifact_negated(actor_idx: int, aid: String) -> bool:
 		return false
 	opts.append({"label": I18n.t("react.pass"), "value": "__pass__"})
 
-	var ans = await _ask_modal(I18n.t("react.title") % victim.display_name(),
-		I18n.t("react.art_desc") % [players[actor_idx].display_name(), aname], opts, false, victim_idx)
+	var ans = await _decide({"kind": "reaction"}, I18n.t("react.title") % victim.display_name(),
+		I18n.t("react.art_desc") % [players[actor_idx].display_name(), aname], opts, victim_idx)
 	if ans == "black_king_rod" or ans == "hero_shield":
 		_consume_artifact(victim_idx, ans)
 		_push_event(I18n.t("log.cancelled") % [GameData.artifact_name(ans), aname])
@@ -2734,8 +2851,8 @@ func _hero_negated(hero_owner_idx: int) -> bool:
 		{"label": I18n.t("react.shield") % ability, "value": "hero_shield"},
 		{"label": I18n.t("react.pass"), "value": "__pass__"},
 	]
-	var ans = await _ask_modal(I18n.t("react.title") % victim.display_name(),
-		I18n.t("react.hero_desc") % [players[hero_owner_idx].display_name(), ability], opts, false, victim_idx)
+	var ans = await _decide({"kind": "reaction"}, I18n.t("react.title") % victim.display_name(),
+		I18n.t("react.hero_desc") % [players[hero_owner_idx].display_name(), ability], opts, victim_idx)
 	if ans == "hero_shield":
 		_consume_artifact(victim_idx, "hero_shield")
 		_push_event(I18n.t("log.shield_art") % ability)
@@ -2764,8 +2881,8 @@ func _monster_window(victim_idx: int, monster_id: String) -> String:
 		return ""
 	opts.append({"label": I18n.t("react.pass"), "value": "__pass__"})
 
-	var ans = await _ask_modal(I18n.t("react.title") % victim.display_name(),
-		I18n.t("react.monster_desc") % [GameData.monster_name(monster_id), m["skip"]], opts, false, victim_idx, ArtAssets.monster_icon(monster_id))
+	var ans = await _decide({"kind": "reaction"}, I18n.t("react.title") % victim.display_name(),
+		I18n.t("react.monster_desc") % [GameData.monster_name(monster_id), m["skip"]], opts, victim_idx, ArtAssets.monster_icon(monster_id))
 	if ans == "hero_shield":
 		_consume_artifact(victim_idx, "hero_shield")
 		return "negated"
@@ -2789,8 +2906,8 @@ func _turn_start_window(roller_idx: int) -> void:
 			return
 		opts.append({"label": I18n.t("react.pass"), "value": "__pass__"})
 
-		var ans = await _ask_modal(I18n.t("react.title") % responder.display_name(),
-			I18n.t("react.roll_desc") % players[roller_idx].display_name(), opts, false, responder_idx)
+		var ans = await _decide({"kind": "reaction"}, I18n.t("react.title") % responder.display_name(),
+			I18n.t("react.roll_desc") % players[roller_idx].display_name(), opts, responder_idx)
 		if ans is String and GameData.ARTIFACTS.has(ans):
 			await _use_artifact(responder_idx, ans, true)
 			if turn_cancelled or game_over:
@@ -2808,7 +2925,7 @@ func _stat(key: String) -> void:
 # --- КАМЕРА ---
 # В автотесте и в headless (tests/) все анимации камеры и паузы вступления пропускаются
 func _fast_mode() -> bool:
-	return not force_cinematic and (is_auto_test or DisplayServer.get_name() == "headless")
+	return not force_cinematic and (is_auto_test or replay != null or DisplayServer.get_name() == "headless")
 
 # --- ЧИТАЕМЫЕ ПАУЗЫ ---
 # Пауза после события. С текстом длится не меньше clamp(1.4 + 0.022 * длина, 1.6, 2.8) с, чтобы сообщение успели прочитать.
@@ -3372,7 +3489,7 @@ func _play_intro() -> void:
 # --- АВТОСОХРАНЕНИЕ И ВОССТАНОВЛЕНИЕ ПАРТИИ ---
 # Файл user://autosave.json: см. scripts/save_manager.gd. В headless и в автотесте запись отключена.
 func _save_enabled() -> bool:
-	return SaveManager.enabled() and not is_auto_test
+	return SaveManager.enabled() and not is_auto_test and replay == null
 
 func _autosave() -> void:
 	if not _save_enabled() or not _game_started or game_over or players.size() < 2:
@@ -3421,6 +3538,8 @@ func _serialize_state() -> Dictionary:
 		"seed": game_seed,
 		"rng_rules": rng_rules.state_text(),
 		"rng_choices": rng_choices.state_text(),
+		"auto_draft": _auto_draft,
+		"decisions": decision_log.entries.duplicate(true) if decision_log.complete else null,
 		"recent_events": recent_events.slice(maxi(0, recent_events.size() - RECENT_SAVED)).duplicate(true),
 	}
 
@@ -3435,6 +3554,10 @@ func _restore_state(d: Dictionary) -> void:
 	if d.has("rng_rules") and d.has("rng_choices"):
 		rng_rules.restore(str(d["rng_rules"]))
 		rng_choices.restore(str(d["rng_choices"]))
+	_auto_draft = bool(d.get("auto_draft", false))
+	var saved_decisions: Variant = d.get("decisions")
+	decision_log = DecisionLog.from_entries(saved_decisions if saved_decisions is Array else [])
+	decision_log.complete = saved_decisions is Array
 	ai_difficulty = "novice" if str(d.get("ai_difficulty", "")) == "novice" else "experienced"
 	_reset_match_stats()
 	_reset_onboarding()
@@ -3508,7 +3631,7 @@ func _continue_game(d: Dictionary) -> void:
 # Бот ходит как игрок: сила героя, артефакты, бросок. Каждое действие объявляется в статусе и
 # предваряется паузой 0.6–0.9 с, чтобы человек успевал следить. Решения принимает BotAI.
 func _ai_take_turn() -> void:
-	if _ai_turn_running or game_over or is_auto_test or players.size() < 2:
+	if _ai_turn_running or game_over or is_auto_test or replay != null or players.size() < 2:
 		return
 	var idx: int = current_turn
 	var p: PlayerState = players[idx]
@@ -3535,7 +3658,7 @@ func _ai_take_turn() -> void:
 		status_label.text = I18n.t("ai.rolls")
 		await _ai_pause()
 	_ai_turn_running = false
-	await _execute_turn()
+	await do_command({"c": "turn"})
 
 # Сила героя и артефакты бота (до броска или после движения)
 func _ai_actions(idx: int) -> void:
@@ -3543,7 +3666,7 @@ func _ai_actions(idx: int) -> void:
 	if BotAI.should_use_hero(self, idx):
 		status_label.text = I18n.t("ai.power") % GameData.hero_ability(p.hero_id)
 		await _ai_pause()
-		await _activate_hero_power(idx)
+		await do_command({"c": "hero", "p": idx})
 	for aid in BotAI.artifacts_to_play(self, idx):
 		if game_over:
 			break
@@ -3551,7 +3674,7 @@ func _ai_actions(idx: int) -> void:
 			continue
 		status_label.text = I18n.t("ai.plays") % GameData.artifact_name(aid)
 		await _ai_pause()
-		await _use_artifact(idx, aid)
+		await do_command({"c": "artifact", "p": idx, "id": aid})
 
 # Фаза после движения у бота: доиграть карты и завершить ход
 func _ai_finish_turn() -> void:
@@ -3561,13 +3684,13 @@ func _ai_finish_turn() -> void:
 		is_busy = false
 		_prepare_turn_ui()
 		return
-	await _end_turn()
+	await do_command({"c": "end"})
 
 # --- МЕНЮ ПАУЗЫ ---
 # Меню ≡ закрыто во время анимаций, окон и хода ИИ; после конца партии доступно всегда
 func _pause_blocked() -> bool:
 	var ai_turn: bool = not game_over and players.size() == 2 and players[current_turn].is_ai
-	return is_busy or is_modal_open or is_auto_test or victory_overlay.visible or ai_turn
+	return is_busy or is_modal_open or is_auto_test or replay != null or victory_overlay.visible or ai_turn
 
 func _on_results_pressed() -> void:
 	if game_over and not is_busy and not is_modal_open:
@@ -3672,7 +3795,7 @@ func _on_draft_recommend_pressed() -> void:
 
 # Может ли подсказка вообще появиться: не в автотесте и не в headless-прогонах без принудительного флага
 func _onboarding_possible() -> bool:
-	if is_auto_test or game_over:
+	if is_auto_test or replay != null or game_over:
 		return false
 	return DisplayServer.get_name() != "headless" or force_onboarding_in_tests
 
@@ -4013,23 +4136,23 @@ func _pick_trap_cell(player_idx: int, title: String, desc: String, from_cell: in
 			marks.append({"cell": c, "pos": opp.route[c], "kind": "trap", "label": "", "value": c})
 		elif c in picked:
 			marks.append({"cell": c, "pos": opp.route[c], "kind": "picked", "label": "1", "value": null})
-	return await _ask_board_choice(title, desc, opts, marks, player_idx)
+	return await _decide_board({"kind": "cell"}, title, desc, opts, marks, player_idx)
 
 # Выбор прямо на карте. Контракт тот же, что у _ask_modal: options/value, «__cancel__» — отмена.
 # Бот, автотест и сценарии (test_choices) отвечают без показа подсказки.
-func _ask_board_choice(title: String, desc: String, options: Array, highlights: Array, who: int) -> Variant:
+func _ask_board_choice(title: String, desc: String, options: Array, highlights: Array, who: int, about: Dictionary = {}) -> Variant:
 	last_modal_options = options
 	last_board_highlights = highlights
 	var grid: bool = highlights.any(func(h): return h["kind"] == "trap")
 	if is_auto_test:
 		await get_tree().create_timer(0.15).timeout
-		return _bot_answer(title, desc, options, grid, who)
+		return _bot_answer(about, title, options, who)
 	if _is_ai_player(who):
-		var ai_value: Variant = _bot_answer(title, desc, options, grid, who)
+		var ai_value: Variant = _bot_answer(about, title, options, who)
 		await _ai_announce_choice(title, options, ai_value)
 		return ai_value
 	if not test_choices.is_empty():
-		return _bot_answer(title, desc, options, grid, who)
+		return _bot_answer(about, title, options, who)
 	if _turn_timed_out and who == current_turn:
 		return "__cancel__"
 
@@ -4063,7 +4186,7 @@ func _ask_board_choice(title: String, desc: String, options: Array, highlights: 
 		var list: Array = options.duplicate()
 		if not list.any(func(o): return o["value"] is String and o["value"] == "__cancel__"):
 			list.append({"label": I18n.t("ui.cancel"), "value": "__cancel__"})
-		chosen = await _ask_modal(title, desc, list, grid, who)
+		chosen = await _ask_modal(title, desc, list, grid, who, null, "", about)
 		last_modal_options = options
 	return chosen
 
@@ -4416,7 +4539,7 @@ func _sync_turn_timer() -> void:
 
 # Относится ли сейчас таймер к партии: ход человека, есть лимит
 func _timer_applies() -> bool:
-	return _turn_limit() > 0 and _game_started and not game_over and not is_auto_test \
+	return _turn_limit() > 0 and _game_started and not game_over and not is_auto_test and replay == null \
 		and players.size() == 2 and not players[current_turn].is_ai
 
 func _should_tick_turn_timer() -> bool:
@@ -4513,6 +4636,6 @@ func _run_timeout_action() -> void:
 	if game_over:
 		return
 	if turn_phase == TurnPhase.POST_MOVE:
-		await _end_turn()
+		await do_command({"c": "end"})
 	else:
-		_execute_turn()
+		do_command({"c": "turn"})

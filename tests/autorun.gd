@@ -8,6 +8,7 @@ extends SceneTree
 # Номера партий: --seed=N задаёт номер первой, дальше N+1, N+2…; без него номер случайный.
 # Партия с тем же номером и флагами повторяется один в один: --seed=<номер из журнала> --games=1.
 # --journal=<файл> пишет в файл всё, что напечатала игра в партиях (для сравнения прогонов).
+# --replay после каждой партии проигрывает её заново по записи решений и сверяет ход и итог.
 #
 # Кроме «партия дошла до конца» после каждой партии проверяются инварианты правил,
 # а в конце печатается покрытие: какие артефакты, герои и события реально сыграли.
@@ -17,17 +18,33 @@ const DEFAULT_GAMES: int = 25
 const TEST_TIME_SCALE: float = 40.0
 const MAX_FRAMES_PER_GAME: int = 200000 # защита от зависания одной партии
 
-# Копия всех print() в файл: в общем выводе есть ещё сообщения движка, а журнал сравнивается побайтово
+# Перехват всех print(): в файл журнала (в общем выводе есть ещё сообщения движка, а журнал
+# сравнивается побайтово) и в память — чтобы сравнить партию с её повтором
 class JournalLogger extends Logger:
 	var file: FileAccess
+	var to_file: bool = true
+	var lines: PackedStringArray = []
 	var mutex := Mutex.new()
 
 	func _log_message(message: String, error: bool) -> void:
-		if error or file == null:
+		if error:
 			return
 		mutex.lock()
-		file.store_string(message)
+		lines.append(message)
+		if to_file and file != null:
+			file.store_string(message)
 		mutex.unlock()
+
+	# Напечатанное с прошлого вызова; реплики самого автотеста («Автотест: …») повтор не говорит
+	func take_game_text() -> PackedStringArray:
+		mutex.lock()
+		var out: PackedStringArray = []
+		for line in lines:
+			if not line.begins_with("Автотест:"):
+				out.append(line)
+		lines.clear()
+		mutex.unlock()
+		return out
 
 var violations: int = 0
 var total_stats: Dictionary = {}
@@ -138,6 +155,41 @@ func _check_invariants(board: Node) -> void:
 	for text in problems:
 		print("!!! ИНВАРИАНТ (партия №%d): %s" % [board.game_seed, text])
 	violations += problems.size()
+
+# Состояние партии для сравнения: без того, что зависит от способа игры
+func _snapshot(board: Node) -> String:
+	var state: Dictionary = board._serialize_state()
+	for key in ["rng_choices", "recent_events", "decisions"]:
+		state.erase(key)
+	return JSON.stringify(state)
+
+# --replay: партия проигрывается по записи решений и должна пройти так же
+func _check_replay(board: Node, logger: JournalLogger) -> void:
+	var played: PackedStringArray = logger.take_game_text()
+	var record: Dictionary = JSON.parse_string(JSON.stringify(board.game_record()))
+	var state: String = _snapshot(board)
+	logger.to_file = false
+	var ok: bool = await board.replay_record(record)
+	var replayed: PackedStringArray = logger.take_game_text()
+	logger.to_file = true
+	var problem: String = ""
+	if played.size() < 10: # пустое сравнение ничего не доказывает
+		problem = "журнал партии не перехвачен"
+	elif not ok:
+		problem = board.replay_error
+	elif _snapshot(board) != state:
+		problem = "итог партии другой"
+	elif replayed != played:
+		var i: int = 0
+		while i < mini(played.size(), replayed.size()) and played[i] == replayed[i]:
+			i += 1
+		problem = "журнал другой со строки %d: «%s» вместо «%s»" % [i,
+			replayed[i].strip_edges() if i < replayed.size() else "", played[i].strip_edges() if i < played.size() else ""]
+	if not problem.is_empty():
+		print("!!! ИНВАРИАНТ (партия №%d): повтор разошёлся — %s" % [board.game_seed, problem])
+		violations += 1
+	board.play_stats.clear() # события повтора в покрытие не считаем
+	logger.take_game_text()
 
 # Запись партии для отчёта по балансу
 func _record_game(board: Node) -> void:
@@ -298,14 +350,16 @@ func _run() -> void:
 
 	print(">>> НОМЕРА ПАРТИЙ: %d..%d" % [first_seed, first_seed + games - 1])
 
+	var replay_check: bool = "--replay" in OS.get_cmdline_user_args()
 	var logger: JournalLogger = null
-	if not _arg("--journal").is_empty():
+	if replay_check or not _arg("--journal").is_empty():
 		logger = JournalLogger.new()
-		logger.file = FileAccess.open(_arg("--journal"), FileAccess.WRITE)
-		if logger.file == null:
-			push_error("Не открыт файл журнала: " + _arg("--journal"))
-			quit(1)
-			return
+		if not _arg("--journal").is_empty():
+			logger.file = FileAccess.open(_arg("--journal"), FileAccess.WRITE)
+			if logger.file == null:
+				push_error("Не открыт файл журнала: " + _arg("--journal"))
+				quit(1)
+				return
 		OS.add_logger(logger)
 
 	var finished: int = 0
@@ -314,6 +368,8 @@ func _run() -> void:
 			await process_frame
 		# каждая партия стартует одинаково, поэтому повторяется и отдельно от серии
 		board.next_seed = first_seed + g
+		if replay_check:
+			logger.take_game_text() # в сравнение идёт только сама партия
 		await board.start_new_game(true)
 		board._on_auto_test_button_pressed()
 		Engine.time_scale = TEST_TIME_SCALE
@@ -330,12 +386,15 @@ func _run() -> void:
 			_check_invariants(board)
 			_record_game(board)
 		_collect_stats(board)
+		if replay_check and board.game_over:
+			await _check_replay(board, logger)
 		if games <= 50 or (g + 1) % 50 == 0:
 			print(">>> ПАРТИЯ №%d ЗАВЕРШЕНА, game_over=%s" % [board.game_seed, board.game_over])
 
 	if logger != null:
 		OS.remove_logger(logger)
-		logger.file.close()
+		if logger.file != null:
+			logger.file.close()
 
 	if not _arg("--dump").is_empty():
 		_dump(_arg("--dump"), games, finished)
