@@ -26,6 +26,7 @@ const ZONE_FREE: String = "free" # камеру сдвинули мышкой/п
 
 signal _modal_selected(value: Variant)
 signal _intro_done
+signal _net_halt # не срабатывает никогда: на нём замирает партия, которую нельзя продолжать
 
 enum TurnPhase { PRE_ROLL, POST_MOVE } # до броска / после движения (до «ЗАВЕРШИТЬ ХОД»)
 const AUTO_SKIP_PAUSE: float = 0.6 # баннер «пропускает ход» (быстрее прежних 1.05 с)
@@ -109,6 +110,7 @@ var victory_overlay: ColorRect
 var victory_title: Label
 var victory_desc: Label
 var victory_header: Label # «ПОБЕДА» / «ПОРАЖЕНИЕ»
+var victory_again_button: Button
 var victory_portrait: TextureRect
 var victory_stats_grid: GridContainer
 var ai_difficulty: String = "experienced" # сложность бота: "novice" | "experienced" (GameSession.AI_*)
@@ -222,6 +224,10 @@ var is_busy: bool = false
 var is_modal_open: bool = false
 var game_over: bool = false
 var is_auto_test: bool = false
+var net: NetSession = null # партия по сети; null — обычная
+var net_error: String = "" # непустая — сетевая партия остановлена
+var _net_waiting: bool = false # уже ждём действие соперника
+var _pause_menu_open: bool = false
 var _auto_running: bool = false # идёт цикл _run_auto_test (сценарии ставят is_auto_test и без него)
 var auto_defer_chance: float = AUTO_TEST_DEFER_CHANCE # 0 — боты играют всё сразу (прогоны баланса)
 var turn_cancelled: bool = false # «Сфера безмолвия» отменила текущий ход
@@ -280,7 +286,10 @@ func _ready() -> void:
 	if sess != null and sess.mode == sess.MODE_AI:
 		game_mode = "ai"
 		ai_difficulty = sess.ai_difficulty
-	if sess != null and sess.mode == sess.MODE_CONTINUE and not SaveManager.read().is_empty():
+	if sess != null and sess.mode == sess.MODE_ONLINE:
+		_setup_online(sess.online)
+		start_new_game()
+	elif sess != null and sess.mode == sess.MODE_CONTINUE and not SaveManager.read().is_empty():
 		_continue_game(SaveManager.read())
 	else:
 		start_new_game()
@@ -834,6 +843,8 @@ func _is_cancel(val: Variant) -> bool:
 
 # Перед выходом в меню: законченную партию не оставляем в «Продолжить», идущую сохраняем
 func _save_before_menu() -> void:
+	if net != null: # сетевая партия не сохраняется и чужое сохранение не трогает
+		return
 	if game_over:
 		SaveManager.delete()
 	elif _save_enabled():
@@ -885,7 +896,10 @@ static func _random_seed() -> int:
 
 # Действие по своей воле: ход, конец хода, сила героя, артефакт (формат — в decision_log.gd)
 func do_command(command: Dictionary) -> void:
+	var share: bool = net != null and not _is_remote(current_turn)
 	decision_log.add_command(command)
+	if share: # вместе с отпечатком состояния: соперник сверит его со своим
+		_share_decision({"h": state_hash()})
 	match str(command["c"]):
 		"turn":
 			await _execute_turn()
@@ -899,24 +913,36 @@ func do_command(command: Dictionary) -> void:
 # Вопрос игры окном выбора. about — {"kind": вид вопроса для BotAI и записи, …подробности};
 # "auto" / "ai" в нём — готовый ответ автотеста / ИИ там, где вопрос им не задаётся.
 func _decide(about: Dictionary, title: String, desc: String, options: Array, who: int, header_art: Texture2D = null, hero_line: String = "") -> Variant:
+	if _is_remote(who):
+		return await _remote_answer(about, who, options)
 	var known: Array = _known_answer(about, who, options)
 	var value: Variant = null
 	if known.is_empty():
 		value = await _ask_modal(title, desc, options, false, who, header_art, hero_line, about)
 	else:
 		value = known[0]
+	if not net_error.is_empty(): # окно закрылось уже после остановки сетевой партии
+		await _net_halt
 	decision_log.add_answer(str(about["kind"]), who, value)
+	if net != null:
+		_share_decision()
 	return value
 
 # То же для выбора клетки на карте
 func _decide_board(about: Dictionary, title: String, desc: String, options: Array, highlights: Array, who: int) -> Variant:
+	if _is_remote(who):
+		return await _remote_answer(about, who, options)
 	var known: Array = _known_answer(about, who, options)
 	var value: Variant = null
 	if known.is_empty():
 		value = await _ask_board_choice(title, desc, options, highlights, who, about)
 	else:
 		value = known[0]
+	if not net_error.is_empty(): # окно закрылось уже после остановки сетевой партии
+		await _net_halt
 	decision_log.add_answer(str(about["kind"]), who, value)
+	if net != null:
+		_share_decision()
 	return value
 
 # [значение], если спрашивать никого не нужно: идёт повтор или у бота ответ готов; иначе []
@@ -973,19 +999,98 @@ func replay_record(record: Dictionary) -> bool:
 		if not command.has("c"):
 			_replay_fail("ждали действие, в записи %s" % command)
 			break
-		var from_menu: bool = command["c"] in ["hero", "artifact"] # как из окна героя: партия занята
-		if from_menu:
-			is_busy = true
-		await do_command(command)
-		if from_menu:
-			is_busy = false
-			_prepare_turn_ui()
+		await _apply_command(command)
 	if replay_error.is_empty() and replay.has_next():
 		_replay_fail("партия закончилась, а в записи остались решения")
 	replay = null
 	Engine.time_scale = speed
 	_prepare_turn_ui()
 	return replay_error.is_empty()
+
+# Действие не с кнопки (повтор, сеть). Сила и артефакт — как из окна героя: партия на это время занята
+func _apply_command(command: Dictionary) -> void:
+	var from_menu: bool = command["c"] in ["hero", "artifact"]
+	if from_menu:
+		is_busy = true
+	await do_command(command)
+	if from_menu:
+		is_busy = false
+		_prepare_turn_ui()
+
+# --- ПАРТИЯ ПО СЕТИ ---
+# Оба телефона ведут одну и ту же партию и пересылают друг другу только решения (scripts/net/net_session.gd).
+# Решение принимает тот, кому оно адресовано; второй ждёт его из сети вместо окна.
+
+func _setup_online(data: Dictionary) -> void:
+	net = NetSession.new()
+	add_child(net)
+	net.setup(data)
+	net.failed.connect(func(reason: String): _net_fail("обмен прерван: " + reason, "online.lost"))
+	game_mode = "online"
+	next_seed = net.seed_value
+
+# Игрок who играет на другом телефоне
+func _is_remote(who: int) -> bool:
+	return net != null and who >= 0 and who != net.player
+
+# Отправить сопернику только что записанное решение
+func _share_decision(extra: Dictionary = {}) -> void:
+	var index: int = decision_log.entries.size() - 1
+	var entry: Dictionary = decision_log.entries[index].duplicate()
+	entry.merge(extra)
+	net.send(index, entry)
+
+# Отпечаток партии без того, что у телефонов может различаться
+func state_hash() -> String:
+	var state: Dictionary = _serialize_state()
+	for key in ["rng_choices", "recent_events", "decisions", "ai_difficulty"]:
+		state.erase(key)
+	return JSON.stringify(state).md5_text()
+
+# Ответ соперника на вопрос игры: ждём его из сети и записываем, как свой
+func _remote_answer(about: Dictionary, who: int, options: Array) -> Variant:
+	status_label.text = I18n.t("online.wait_opponent")
+	var entry: Dictionary = await net.wait_entry(decision_log.entries.size())
+	var kind: String = str(about["kind"])
+	var value: Variant = entry.get("v")
+	var fits: bool = str(entry.get("a", "")) == kind and int(entry.get("p", -2)) == who and (_is_cancel(value) \
+		or options.any(func(o): return not o.get("disabled", false) and typeof(o["value"]) == typeof(value) and o["value"] == value))
+	if not fits:
+		if not entry.is_empty():
+			_net_fail("партии разошлись: на вопрос «%s» игроку %d пришло %s" % [kind, who, entry], "online.desync")
+		await _net_halt
+	decision_log.add_answer(kind, who, value)
+	return value
+
+# Ход соперника: его действия приходят из сети по одному
+func _net_take_command() -> void:
+	if _net_waiting or net == null or not net_error.is_empty() or game_over or is_busy \
+			or not _game_started or not _is_remote(current_turn):
+		return
+	_net_waiting = true
+	var entry: Dictionary = await net.wait_entry(decision_log.entries.size())
+	# пока открыто меню или окно, чужое действие подождёт
+	while is_modal_open or _pause_menu_open or overlay_layer.get_child_count() > 0:
+		await get_tree().process_frame
+	_net_waiting = false
+	if entry.is_empty():
+		return
+	if not entry.has("c") or str(entry.get("h", "")) != state_hash():
+		_net_fail("партии разошлись: перед действием соперника %s состояние другое" % entry, "online.desync")
+		return
+	var command: Dictionary = entry.duplicate()
+	command.erase("h")
+	await _apply_command(command)
+
+# Продолжать нельзя: показываем причину и отпускаем только в меню
+func _net_fail(log_text: String, message_key: String) -> void:
+	if not net_error.is_empty():
+		return
+	net_error = log_text
+	print("СЕТЬ: " + log_text)
+	_set_main_buttons_disabled(true)
+	await _ask_modal(I18n.t("online.stopped"), I18n.t(message_key), [{"label": I18n.t("victory.menu"), "value": "menu"}])
+	_on_draft_menu_pressed()
 
 # --- НОВАЯ ПАРТИЯ И ДРАФТ ---
 func start_new_game(auto_draft: bool = false) -> void:
@@ -1037,7 +1142,8 @@ func start_new_game(auto_draft: bool = false) -> void:
 	
 	decision_log.clear()
 	_auto_draft = auto_draft or is_auto_test
-	print("=== НОВАЯ ПАРТИЯ №%d (%s) ===" % [game_seed, "против ИИ" if game_mode == "ai" else "2 игрока"])
+	var mode_name: String = {"ai": "против ИИ", "online": "по сети"}.get(game_mode, "2 игрока")
+	print("=== НОВАЯ ПАРТИЯ №%d (%s) ===" % [game_seed, mode_name])
 	_in_draft = true
 	await _run_draft(auto_draft)
 	_in_draft = false
@@ -1064,7 +1170,7 @@ func _run_draft(force_random: bool = false) -> void:
 			continue
 		
 		var opts: Array = []
-		if i == 0:
+		if i == 0 and net == null: # в сети каждый выбирает только за себя
 			opts.append({"label": I18n.t("draft.random"), "value": "__random_all__"})
 		for hid in free_heroes:
 			opts.append({
@@ -1156,8 +1262,10 @@ func _prepare_turn_ui() -> void:
 		hud.set_roll_mode(false)
 		hud.set_roll_text(I18n.t("hud.again"))
 		hud.set_turn_status(I18n.t("hud.over"), turn_count)
-		roll_button.disabled = is_auto_test
-		auto_test_button.disabled = false
+		roll_button.disabled = is_auto_test or net != null # реванша по сети пока нет
+		if net != null:
+			hud.set_roll_text(I18n.t("hud.over"))
+		auto_test_button.disabled = net != null
 		highlight_layer.clear()
 		_set_end_turn_highlight(false)
 		_close_onboarding()
@@ -1165,8 +1273,9 @@ func _prepare_turn_ui() -> void:
 	
 	var p: PlayerState = players[current_turn]
 	var post: bool = turn_phase == TurnPhase.POST_MOVE
-	_set_main_buttons_disabled(is_auto_test or replay != null or p.is_ai)
-	auto_test_button.disabled = p.is_ai
+	var remote: bool = _is_remote(current_turn)
+	_set_main_buttons_disabled(is_auto_test or replay != null or p.is_ai or remote)
+	auto_test_button.disabled = p.is_ai or net != null
 	if _follow_enabled():
 		_view_zone(_zone_of(p.step))
 	_autosave()
@@ -1175,13 +1284,15 @@ func _prepare_turn_ui() -> void:
 	_refresh_hero_slots()
 	_refresh_turn_texts()
 	
-	_set_end_turn_highlight(post and not p.is_ai and not is_auto_test and not _has_post_move_actions(current_turn))
+	_set_end_turn_highlight(post and not p.is_ai and not remote and not is_auto_test and not _has_post_move_actions(current_turn))
 	_refresh_passive_highlights()
 	_update_onboarding()
 	
 	if is_auto_test or replay != null: # ходы ведёт _run_auto_test или replay_record
 		return
-	if p.is_ai: # ход ИИ начинается сам
+	if remote:
+		_net_take_command.call_deferred()
+	elif p.is_ai: # ход ИИ начинается сам
 		_ai_take_turn.call_deferred()
 	elif not post and p.skip_turns > 0 and not _auto_skip_running:
 		_set_main_buttons_disabled(true)
@@ -1196,10 +1307,14 @@ func _refresh_turn_texts() -> void:
 	var turn_title: String = I18n.t("hud.turn_of") % p.display_name()
 	if game_mode == "ai":
 		turn_title = I18n.t("hud.ai_turn") if p.is_ai else I18n.t("hud.your_turn")
+	elif net != null:
+		turn_title = I18n.t("hud.opp_turn") if _is_remote(current_turn) else I18n.t("hud.your_turn")
 	hud.set_turn_status(turn_title, _turn_number())
 
 	hud.set_roll_mode(post)
-	if post:
+	if _is_remote(current_turn):
+		hud.set_roll_text(I18n.t("online.waiting"))
+	elif post:
 		hud.set_roll_text(I18n.t("hud.end_turn"))
 	else:
 		hud.set_roll_text(I18n.t("hud.skipping") if p.skip_turns > 0 else I18n.t("hud.roll"))
@@ -1347,7 +1462,8 @@ func _set_end_turn_highlight(on: bool) -> void:
 
 # --- ОБРАБОТЧИКИ КНОПОК ---
 func _on_roll_button_pressed() -> void:
-	if is_auto_test or replay != null or is_busy or is_modal_open or (not game_over and players[current_turn].is_ai):
+	if is_auto_test or replay != null or is_busy or is_modal_open or (not game_over and players[current_turn].is_ai) \
+			or (net != null and (game_over or _is_remote(current_turn))):
 		return
 	if game_over:
 		await start_new_game(false)
@@ -1476,7 +1592,7 @@ func _on_player_panel_pressed(player_idx: int) -> void:
 		return
 	if _intro_active or is_modal_open or victory_overlay.visible:
 		return
-	var can_act: bool = player_idx == current_turn and not players[player_idx].is_ai \
+	var can_act: bool = player_idx == current_turn and not players[player_idx].is_ai and not _is_remote(player_idx) \
 		and not (is_busy or game_over or is_auto_test or replay != null or _auto_skip_running)
 	if can_act:
 		_open_hero_panel(player_idx)
@@ -1569,7 +1685,7 @@ func _grant_artifact_choice(player_idx: int, title: String, starter: bool = fals
 		opts.append({"label": "%s\n%s" % [GameData.artifact_name(aid), GameData.artifact_desc(aid)], "value": aid, "card": _artifact_card(aid, GameData.artifact_name(aid))})
 	
 	var desc: String = I18n.t("draft.pick_one")
-	_starter_choice = starter and not is_auto_test and not _is_ai_player(player_idx)
+	_starter_choice = starter and not is_auto_test and not _is_ai_player(player_idx) and not _is_remote(player_idx)
 	if _starter_choice and _onboarding_enabled():
 		desc = I18n.t("draft.pick_start")
 	var chosen = await _decide({"kind": "artifact"}, title, desc, opts, player_idx)
@@ -1585,7 +1701,7 @@ func _grant_artifact_choice(player_idx: int, title: String, starter: bool = fals
 		if not starter:
 			await _wait_readable(0.7, event_text)
 		else: # в драфте без паузы на чтение: следующее окно само показывает, чья очередь
-			await _wait_readable(DRAFT_AI_PAUSE if _is_ai_player(player_idx) else DRAFT_PICK_PAUSE)
+			await _wait_readable(DRAFT_AI_PAUSE if _is_ai_player(player_idx) or _is_remote(player_idx) else DRAFT_PICK_PAUSE)
 
 # Сыграть артефакт. Возвращает true, если артефакт разыгран (даже если его отменили реакцией).
 func _use_artifact(player_idx: int, aid: String, reactive: bool = false) -> bool:
@@ -2156,7 +2272,8 @@ func _move_player_body(player_idx: int, new_step: int, is_teleport: bool = false
 		_close_player_info()
 		_show_victory(p)
 		# и под автотестом: сохранение могло остаться от ручной части той же партии
-		SaveManager.delete() # партия окончена — «Продолжить» больше не нужно
+		if net == null:
+			SaveManager.delete() # партия окончена — «Продолжить» больше не нужно
 		print("ПОБЕДА: %s достиг клетки %d" % [p.display_name(), p.step])
 		return
 
@@ -3348,6 +3465,7 @@ func _build_victory_overlay() -> void:
 	again.set_meta("i18n_key", "victory.rematch")
 	again.pressed.connect(_on_victory_again_pressed)
 	vb.add_child(again)
+	victory_again_button = again
 	var menu := UITheme.make_button(I18n.t("victory.menu"), "stone", 30, 90.0)
 	menu.set_meta("i18n_key", "victory.menu")
 	menu.pressed.connect(_on_draft_menu_pressed)
@@ -3359,7 +3477,9 @@ func _build_victory_overlay() -> void:
 
 # Заполняет экран итогов; показывается только вне быстрого режима
 func _show_victory(p: PlayerState) -> void:
-	victory_header.text = I18n.t("victory.lose") if game_mode == "ai" and p.is_ai else I18n.t("victory.win")
+	var lost: bool = (game_mode == "ai" and p.is_ai) or _is_remote(players.find(p))
+	victory_header.text = I18n.t("victory.lose") if lost else I18n.t("victory.win")
+	victory_again_button.visible = net == null
 	victory_portrait.texture = ArtAssets.hero_portrait(p.hero_id)
 	victory_title.text = p.display_name()
 	victory_title.add_theme_color_override("font_color", _token_color(p))
@@ -3502,7 +3622,7 @@ func _play_intro() -> void:
 # --- АВТОСОХРАНЕНИЕ И ВОССТАНОВЛЕНИЕ ПАРТИИ ---
 # Файл user://autosave.json: см. scripts/save_manager.gd. В headless и в автотесте запись отключена.
 func _save_enabled() -> bool:
-	return SaveManager.enabled() and not is_auto_test and replay == null
+	return SaveManager.enabled() and not is_auto_test and replay == null and net == null
 
 func _autosave() -> void:
 	if not _save_enabled() or not _game_started or game_over or players.size() < 2:
@@ -3724,6 +3844,7 @@ func _finished_menu_options() -> Array:
 func _on_pause_pressed() -> void:
 	if _pause_blocked():
 		return
+	_pause_menu_open = true
 	while true:
 		var opts: Array = [
 			{"label": I18n.t("pause.resume"), "value": "resume", "gold": true},
@@ -3735,6 +3856,8 @@ func _on_pause_pressed() -> void:
 		]
 		if game_over:
 			opts = _finished_menu_options()
+		if net != null: # переиграть по сети пока нельзя
+			opts = opts.filter(func(o): return o["value"] != "restart")
 		var title: String = I18n.t("hud.over") if game_over else I18n.t("pause.title")
 		var choice: Variant = await _ask_modal(title, I18n.t("hud.turn_n") % _turn_number(), opts)
 		match choice:
@@ -3757,6 +3880,7 @@ func _on_pause_pressed() -> void:
 				if game_over or await _confirm_in_game(I18n.t("pause.restart_title"), I18n.t("pause.restart_text"), I18n.t("pause.restart")):
 					if _save_enabled():
 						SaveManager.delete()
+					_pause_menu_open = false
 					await start_new_game(false)
 					return
 				continue
@@ -3769,6 +3893,7 @@ func _on_pause_pressed() -> void:
 					get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
 				return
 		break # «Продолжить» или закрытие окна
+	_pause_menu_open = false
 	_prepare_turn_ui()
 
 # Показать оверлей (памятка, энциклопедия, настройки) и дождаться его закрытия
@@ -3808,7 +3933,7 @@ func _on_draft_recommend_pressed() -> void:
 
 # Может ли подсказка вообще появиться: не в автотесте и не в headless-прогонах без принудительного флага
 func _onboarding_possible() -> bool:
-	if is_auto_test or replay != null or game_over:
+	if is_auto_test or replay != null or game_over or net != null:
 		return false
 	return DisplayServer.get_name() != "headless" or force_onboarding_in_tests
 
@@ -4553,7 +4678,7 @@ func _sync_turn_timer() -> void:
 # Относится ли сейчас таймер к партии: ход человека, есть лимит
 func _timer_applies() -> bool:
 	return _turn_limit() > 0 and _game_started and not game_over and not is_auto_test and replay == null \
-		and players.size() == 2 and not players[current_turn].is_ai
+		and players.size() == 2 and not players[current_turn].is_ai and not _is_remote(current_turn)
 
 func _should_tick_turn_timer() -> bool:
 	if _onboarding_popup != null: # пока игрок читает подсказку, время не идёт

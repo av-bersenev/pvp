@@ -1,7 +1,7 @@
 #!/bin/sh
 # Все проверки проекта одной командой: импорт, затем одновременно сценарии, два автопрогона
 # со случайными номерами партий (каждая ещё и повторяется по записи решений) и партии с постоянными
-# номерами, журнал которых сверяется с tests/golden/.
+# номерами, журнал которых сверяется с tests/golden/; одновременно с ними — онлайн (tools/test_net.sh).
 # Код выхода 0 — всё зелёное. Журналы лежат в $LOG_DIR (по умолчанию новая временная папка).
 # --update-golden перезаписывает эталонные журналы: только после осознанной правки правил, бота или текстов лога.
 cd "$(dirname "$0")/.." || exit 1
@@ -40,9 +40,11 @@ run autorun_ai --script res://tests/autorun.gd -- --games=10 --ai --replay &
 run hotseat --script res://tests/autorun.gd -- --games=20 --seed=1 --journal="$LOG_DIR/hotseat.txt" &
 run ai_novice --script res://tests/autorun.gd -- --games=10 --seed=1001 --ai --novice --journal="$LOG_DIR/ai_novice.txt" &
 run solo --script res://tests/autorun.gd -- --games=1 --seed=20 --journal="$LOG_DIR/solo.txt" &
+{ SKIP_IMPORT=1 LOG_DIR="$LOG_DIR" tools/test_net.sh >"$LOG_DIR/net.log" 2>&1; echo $? >"$LOG_DIR/net.code"; } &
 wait
 
-for name in scenarios autorun autorun_ai hotseat ai_novice solo; do report "$name"; done
+for name in scenarios autorun autorun_ai hotseat ai_novice solo net; do report "$name"; done
+grep -E 'по сети|расхождение|FAIL' "$LOG_DIR/net.log"
 
 # последняя партия серии, сыгранная отдельно, обязана совпасть: иначе партию не повторить по номеру
 if ! sed -n '/^=== НОВАЯ ПАРТИЯ №20 /,$p' "$LOG_DIR/hotseat.txt" | cmp -s - "$LOG_DIR/solo.txt"; then

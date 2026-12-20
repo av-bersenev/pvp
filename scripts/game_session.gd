@@ -6,7 +6,7 @@ extends Node
 const MODE_HOTSEAT: String = "hotseat"
 const MODE_CONTINUE: String = "continue"
 const MODE_AI: String = "ai" # «Против ИИ»: игрок 1 — человек, игрок 2 — бот (scripts/bot_ai.gd)
-const MODE_ONLINE: String = "online" # зарезервировано для этапа 8
+const MODE_ONLINE: String = "online" # партия по сети, данные комнаты — в online
 
 const AI_NOVICE: String = "novice" # мягкий ИИ
 const AI_EXPERIENCED: String = "experienced" # тактический ИИ (по умолчанию)
@@ -23,6 +23,7 @@ const BASE_ANIM_SCALE: float = 0.8 # темп «1x»: на 20% спокойне�
 const LANGUAGES: Array[String] = ["auto", "ru", "en"]
 
 var mode: String = MODE_HOTSEAT
+var online: Dictionary = {} # NetSession.config() для партии по сети
 var language: String = "auto" # «auto» — по языку системы
 var ai_difficulty: String = AI_EXPERIENCED
 var anim_speed: float = 1.0 # скорость анимаций: 1x или 2x
@@ -31,9 +32,56 @@ var sound_volume: float = 1.0 # громкость звуков 0..1, 0 — вы
 var onboarding_done: bool = false # подсказки первой партии пройдены или пропущены
 var turn_time_limit: int = 45 # лимит времени на ход человека, см. TURN_LIMITS
 
+const DEFAULT_SERVER: String = "http://127.0.0.1:8765"
+
 func _ready() -> void:
 	load_settings()
 	apply_language()
+	_start_online_from_args()
+
+# Пока нет экранов комнаты (этап 3, шаг 2), партия по сети запускается ключами:
+# `-- --online=host|join --room=КОД [--server=URL]` (так делает tools/online_local.sh)
+func _start_online_from_args() -> void:
+	var args: Dictionary = {}
+	for arg in OS.get_cmdline_user_args():
+		var parts: PackedStringArray = arg.trim_prefix("--").split("=", true, 1)
+		if parts.size() == 2:
+			args[parts[0]] = parts[1]
+	if not args.has("online"):
+		return
+	var layer := CanvasLayer.new()
+	layer.layer = 100
+	add_child(layer)
+	var back := ColorRect.new() # закрывает меню под собой
+	back.color = UITheme.SLATE_DARK
+	back.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(back)
+	var label: Label = UITheme.make_label(I18n.t("online.connecting"), 48, UITheme.PARCHMENT)
+	label.set_anchors_preset(Control.PRESET_FULL_RECT)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	back.add_child(label)
+
+	var link := NetSession.new()
+	add_child(link)
+	var server: String = args.get("server", DEFAULT_SERVER)
+	var room: String = args.get("room", "")
+	var ok: bool = false
+	if args["online"] == "host":
+		ok = await link.create_room(server, BuildInfo.STAMP, randi_range(1, 999999999), room)
+		if ok:
+			label.text = I18n.t("online.room_wait") % link.code
+			ok = await link.wait_opponent()
+	else:
+		ok = await link.join_room(server, room, BuildInfo.STAMP)
+	if not ok:
+		label.text = I18n.t("online.failed") % link.error
+		return
+	online = link.config()
+	link.queue_free()
+	layer.queue_free()
+	start_game(MODE_ONLINE)
 
 # «ru» или «en»: что реально показывать при текущей настройке
 func resolved_language() -> String:

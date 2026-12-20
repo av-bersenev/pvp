@@ -137,6 +137,15 @@ hud.over,Партия окончена,Match over
 hud.turn_of,Ходит %s,%s's turn
 hud.ai_turn,Ход ИИ,AI's turn
 hud.your_turn,Твой ход,Your turn
+hud.opp_turn,Ход соперника,Opponent's turn
+online.connecting,Подключаемся…,Connecting…
+online.room_wait,Комната %s. Ждём соперника…,Room %s. Waiting for the opponent…
+online.failed,Не удалось подключиться (%s),Could not connect (%s)
+online.waiting,ЖДЁМ СОПЕРНИКА,WAITING
+online.wait_opponent,Ждём соперника…,Waiting for the opponent…
+online.stopped,Игра остановлена,Game stopped
+online.lost,Связь с комнатой потеряна.,The room connection was lost.
+online.desync,Партии на телефонах разошлись.,The two games no longer match.
 hud.end_turn,ЗАВЕРШИТЬ ХОД,END TURN
 hud.skip,ПРОПУСТИТЬ,SKIP
 hud.roll,БРОСИТЬ,ROLL

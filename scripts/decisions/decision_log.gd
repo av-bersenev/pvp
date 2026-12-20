@@ -31,15 +31,18 @@ func take() -> Dictionary:
 	cursor += 1
 	return entries[cursor - 1]
 
-# Записи из JSON (сохранение, сеть): целые числа приходят как float
+# Запись из JSON (сохранение, сеть): целые числа приходят как float
+static func normalize(source: Dictionary) -> Dictionary:
+	var entry: Dictionary = {}
+	for key in source:
+		var value: Variant = source[key]
+		if value is float and value == floorf(value):
+			value = int(value)
+		entry[key] = value
+	return entry
+
 static func from_entries(list: Array) -> DecisionLog:
 	var log := DecisionLog.new()
 	for source in list:
-		var entry: Dictionary = {}
-		for key in source:
-			var value: Variant = source[key]
-			if value is float and value == floorf(value):
-				value = int(value)
-			entry[key] = value
-		log.entries.append(entry)
+		log.entries.append(normalize(source))
 	return log
