@@ -2,6 +2,7 @@ class_name BotAI
 extends RefCounted
 # Искусственный интеллект: решения бота в режиме «Против ИИ» и «умных» ботов автотеста (tests/autorun.gd).
 # Класс без состояния: board — сцена партии (game_board.gd), who — индекс игрока-бота.
+# Случайность берёт только из board.rng_choices, чтобы партия повторялась по номеру.
 # Игровые правила не меняет: бот только выбирает среди вариантов, которые игра ему предлагает.
 
 # Приоритет героев на драфте (по результатам симуляции баланса: чем выше, тем сильнее)
@@ -33,12 +34,12 @@ static func is_novice(board: Node) -> bool:
 	return board != null and "ai_difficulty" in board and board.ai_difficulty == "novice"
 
 # Случайный элемент из верхней половины списка, отсортированного по убыванию оценки
-static func _top_half(values: Array, score: Callable) -> Variant:
+static func _top_half(values: Array, score: Callable, rng: GameRng) -> Variant:
 	if values.is_empty():
 		return null
 	var sorted: Array = values.duplicate()
 	sorted.sort_custom(func(a, b): return score.call(a) > score.call(b))
-	return sorted[randi() % ceili(sorted.size() / 2.0)]
+	return sorted[rng.range_i(0, ceili(sorted.size() / 2.0) - 1)]
 
 # Ответ бота на модальное окно. options — варианты ({label, value, disabled, ...}).
 # Возвращает значение варианта или null, если у бота нет мнения (тогда выбор случайный).
@@ -89,7 +90,7 @@ static func _first_number(text: String) -> int:
 # --- ДРАФТ ---
 static func pick_hero(values: Array, board: Node = null) -> Variant:
 	if is_novice(board):
-		return _top_half(values, func(h): return float(HERO_PRIORITY.get(h, 0.0)))
+		return _top_half(values, func(h): return float(HERO_PRIORITY.get(h, 0.0)), board.rng_choices)
 	var best: Variant = null
 	var best_s: float = -INF
 	for hid in values:
@@ -102,7 +103,7 @@ static func pick_hero(values: Array, board: Node = null) -> Variant:
 static func pick_artifact(board: Node, who: int, values: Array) -> Variant:
 	var hero_id: String = board.players[who].hero_id
 	if is_novice(board):
-		return _top_half(values, func(aid): return _artifact_score(aid, hero_id))
+		return _top_half(values, func(aid): return _artifact_score(aid, hero_id), board.rng_choices)
 	var best: Variant = null
 	var best_s: float = -INF
 	for aid in values:
@@ -119,7 +120,7 @@ static func _artifact_score(aid: String, hero_id: String) -> float:
 
 # --- РЕАКЦИИ И ОКНА ВО ВРЕМЯ ХОДА ---
 static func _pick_reaction(values: Array, board: Node = null) -> Variant:
-	if is_novice(board) and "__pass__" in values and randf() < 0.45:
+	if is_novice(board) and "__pass__" in values and board.rng_choices.chance(0.45):
 		return "__pass__" # новичок часто даёт сопернику реализовать ход
 	for aid in REACTION_PRIORITY:
 		if aid in values:
@@ -169,11 +170,11 @@ static func _pick_param(board: Node, who: int, aid: String, values: Array) -> Va
 			best_s = s
 			best = v
 	# новичок в 40% случаев берёт 2-й или 3-й по силе вариант, но не шагает в логово без защиты
-	if is_novice(board) and scored.size() > 1 and randf() < 0.4:
+	if is_novice(board) and scored.size() > 1 and board.rng_choices.chance(0.4):
 		scored.sort_custom(func(a, b): return a[0] > b[0])
 		var alt: Array = scored.slice(1, 3).filter(func(e): return not _leads_into_lair(board, who, aid, e[1]))
 		if not alt.is_empty():
-			return alt.pick_random()[1]
+			return board.rng_choices.pick(alt)[1]
 	return best
 
 # Ведёт ли собственное передвижение в логово чудища без Щита/Аркана (чужие передвижения не в счёт)
@@ -225,7 +226,7 @@ static func pick_trap_cell(board: Node, who: int, valid: Array) -> Variant:
 	if is_novice(board): # просто любая свободная клетка на 1–12 шагов впереди
 		var ahead: Array = valid.filter(func(o): return typeof(o["value"]) == TYPE_INT and o["value"] > os and o["value"] <= os + 12)
 		if not ahead.is_empty():
-			return ahead.pick_random()["value"]
+			return board.rng_choices.pick(ahead)["value"]
 	var best: Variant = null
 	var best_s: float = -INF
 	for o in valid:
@@ -291,7 +292,7 @@ static func artifacts_to_play(board: Node, idx: int) -> Array:
 		out.append(aid)
 	out.sort_custom(func(a, b): return ARTIFACT_PRIORITY.find(a) < ARTIFACT_PRIORITY.find(b))
 	var escaping: bool = _must_escape(board, idx)
-	if escaping and is_novice(board) and randf() >= 0.65:
+	if escaping and is_novice(board) and not board.rng_choices.chance(0.65):
 		escaping = false # новичок не всегда уходит из логова: передвижения себя в этот раз не играет
 		out = out.filter(func(a): return not SELF_MOVES.has(a))
 	if escaping:

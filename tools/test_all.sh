@@ -1,10 +1,14 @@
 #!/bin/sh
-# Все проверки проекта одной командой: импорт, затем сценарии и два автопрогона (одновременно).
+# Все проверки проекта одной командой: импорт, затем одновременно сценарии, два автопрогона
+# со случайными номерами партий и партии с постоянными номерами, журнал которых сверяется с tests/golden/.
 # Код выхода 0 — всё зелёное. Журналы лежат в $LOG_DIR (по умолчанию новая временная папка).
+# --update-golden перезаписывает эталонные журналы: только после осознанной правки правил, бота или текстов лога.
 cd "$(dirname "$0")/.." || exit 1
 GODOT="${GODOT:-/Applications/Godot.app/Contents/MacOS/Godot}"
 LOG_DIR="${LOG_DIR:-$(mktemp -d)}"
 LIMIT=900 # секунд на один прогон: зависший не должен ждать вечно
+UPDATE=0
+[ "$1" = "--update-golden" ] && UPDATE=1
 
 run() { # имя, аргументы Godot
 	name=$1
@@ -32,10 +36,32 @@ fi
 run scenarios --script res://tests/scenarios.gd &
 run autorun --script res://tests/autorun.gd -- --games=25 &
 run autorun_ai --script res://tests/autorun.gd -- --games=10 --ai &
+run hotseat --script res://tests/autorun.gd -- --games=20 --seed=1 --journal="$LOG_DIR/hotseat.txt" &
+run ai_novice --script res://tests/autorun.gd -- --games=10 --seed=1001 --ai --novice --journal="$LOG_DIR/ai_novice.txt" &
+run solo --script res://tests/autorun.gd -- --games=1 --seed=20 --journal="$LOG_DIR/solo.txt" &
 wait
 
-for name in scenarios autorun autorun_ai; do report "$name"; done
-grep -hE '>>> СЦЕНАРИИ|>>> ИТОГ|post_move|lair_escape' "$LOG_DIR"/scenarios.log "$LOG_DIR"/autorun.log
+for name in scenarios autorun autorun_ai hotseat ai_novice solo; do report "$name"; done
+
+# последняя партия серии, сыгранная отдельно, обязана совпасть: иначе партию не повторить по номеру
+if ! sed -n '/^=== НОВАЯ ПАРТИЯ №20 /,$p' "$LOG_DIR/hotseat.txt" | cmp -s - "$LOG_DIR/solo.txt"; then
+	echo "FAIL: партия №20 отдельно и в серии идёт по-разному"
+	failed=1
+fi
+
+mkdir -p tests/golden
+for name in hotseat ai_novice; do
+	if [ "$UPDATE" = 1 ]; then
+		if [ "$failed" = 0 ]; then cp "$LOG_DIR/$name.txt" "tests/golden/$name.txt"; echo "эталон $name перезаписан"; fi
+	elif cmp -s "tests/golden/$name.txt" "$LOG_DIR/$name.txt"; then
+		echo "журнал $name совпал с эталоном"
+	else
+		echo "FAIL: журнал $name разошёлся с эталоном:"
+		diff "tests/golden/$name.txt" "$LOG_DIR/$name.txt" | head -10
+		failed=1
+	fi
+done
+grep -hE '>>> СЦЕНАРИИ|>>> НОМЕРА|>>> ИТОГ|post_move|lair_escape' "$LOG_DIR"/scenarios.log "$LOG_DIR"/autorun.log "$LOG_DIR"/autorun_ai.log
 grep -hE '  FAIL|!!! ИНВАРИАНТ' "$LOG_DIR"/*.log | head -20
 grep -hE 'SCRIPT ERROR' -A3 "$LOG_DIR"/*.log | head -20
 echo "Журналы: $LOG_DIR"

@@ -5,6 +5,9 @@ extends SceneTree
 # Большой прогон баланса в несколько процессов: tools/balance.sh (пишет --dump=, складывает --merge=).
 # С --no-defer боты не придерживают силы и артефакты до конца хода: цифры баланса без искажения.
 # Ошибки скриптов (SCRIPT ERROR) печатаются движком в вывод — ищите их grep'ом.
+# Номера партий: --seed=N задаёт номер первой, дальше N+1, N+2…; без него номер случайный.
+# Партия с тем же номером и флагами повторяется один в один: --seed=<номер из журнала> --games=1.
+# --journal=<файл> пишет в файл всё, что напечатала игра в партиях (для сравнения прогонов).
 #
 # Кроме «партия дошла до конца» после каждой партии проверяются инварианты правил,
 # а в конце печатается покрытие: какие артефакты, герои и события реально сыграли.
@@ -13,6 +16,18 @@ extends SceneTree
 const DEFAULT_GAMES: int = 25
 const TEST_TIME_SCALE: float = 40.0
 const MAX_FRAMES_PER_GAME: int = 200000 # защита от зависания одной партии
+
+# Копия всех print() в файл: в общем выводе есть ещё сообщения движка, а журнал сравнивается побайтово
+class JournalLogger extends Logger:
+	var file: FileAccess
+	var mutex := Mutex.new()
+
+	func _log_message(message: String, error: bool) -> void:
+		if error or file == null:
+			return
+		mutex.lock()
+		file.store_string(message)
+		mutex.unlock()
 
 var violations: int = 0
 var total_stats: Dictionary = {}
@@ -76,7 +91,7 @@ func _report(games: int, finished: int) -> void:
 	quit(0 if finished == games and violations == 0 else 1)
 
 # Инварианты правил на конец партии
-func _check_invariants(board: Node, game_no: int) -> void:
+func _check_invariants(board: Node) -> void:
 	var problems: Array[String] = []
 	var max_index: int = board.players[0].route.size() - 1
 
@@ -121,7 +136,7 @@ func _check_invariants(board: Node, game_no: int) -> void:
 		problems.append("на финише %d героев вместо одного" % winners)
 
 	for text in problems:
-		print("!!! ИНВАРИАНТ (партия %d): %s" % [game_no, text])
+		print("!!! ИНВАРИАНТ (партия №%d): %s" % [board.game_seed, text])
 	violations += problems.size()
 
 # Запись партии для отчёта по балансу
@@ -262,12 +277,15 @@ func _run() -> void:
 		_merge(_arg("--merge").split(",", false))
 		return
 	var games: int = _parse_games()
+	var first_seed: int = _arg("--seed").to_int() if not _arg("--seed").is_empty() else randi_range(1, 900000000)
 	var board = load("res://scenes/game_board.tscn").instantiate()
 	root.add_child(board)
 	await process_frame
 	await process_frame
-	# Первая партия стартует с ручного драфта — выбираем «Случайный драфт»
+	# При открытии сцены идёт ручной драфт: завершаем его, партии ниже начинаются заново
 	board._modal_selected.emit("__random_all__")
+	while board.is_busy or board.is_modal_open:
+		await process_frame
 	board.bot_smart = true # осмысленные боты: силы, артефакты и реакции применяются всегда
 	if "--no-defer" in OS.get_cmdline_user_args():
 		board.auto_defer_chance = 0.0
@@ -278,10 +296,25 @@ func _run() -> void:
 			board.ai_difficulty = "novice"
 	print(">>> СЛОЖНОСТЬ ИИ: %s, режим: %s" % [board.ai_difficulty, "против ИИ" if _ai_mode() else "2 игрока"])
 
+	print(">>> НОМЕРА ПАРТИЙ: %d..%d" % [first_seed, first_seed + games - 1])
+
+	var logger: JournalLogger = null
+	if not _arg("--journal").is_empty():
+		logger = JournalLogger.new()
+		logger.file = FileAccess.open(_arg("--journal"), FileAccess.WRITE)
+		if logger.file == null:
+			push_error("Не открыт файл журнала: " + _arg("--journal"))
+			quit(1)
+			return
+		OS.add_logger(logger)
+
 	var finished: int = 0
 	for g in games:
 		while board.is_busy or board.is_modal_open:
 			await process_frame
+		# каждая партия стартует одинаково, поэтому повторяется и отдельно от серии
+		board.next_seed = first_seed + g
+		await board.start_new_game(true)
 		board._on_auto_test_button_pressed()
 		Engine.time_scale = TEST_TIME_SCALE
 		var frames: int = 0
@@ -289,16 +322,20 @@ func _run() -> void:
 			frames += 1
 			await process_frame
 		if frames >= MAX_FRAMES_PER_GAME:
-			push_error("Партия %d зависла (превышен лимит кадров)" % (g + 1))
+			push_error("Партия №%d зависла (превышен лимит кадров)" % board.game_seed)
 			quit(1)
 			return
 		if board.game_over:
 			finished += 1
-			_check_invariants(board, g + 1)
+			_check_invariants(board)
 			_record_game(board)
 		_collect_stats(board)
 		if games <= 50 or (g + 1) % 50 == 0:
-			print(">>> ПАРТИЯ %d/%d ЗАВЕРШЕНА, game_over=%s" % [g + 1, games, board.game_over])
+			print(">>> ПАРТИЯ №%d ЗАВЕРШЕНА, game_over=%s" % [board.game_seed, board.game_over])
+
+	if logger != null:
+		OS.remove_logger(logger)
+		logger.file.close()
 
 	if not _arg("--dump").is_empty():
 		_dump(_arg("--dump"), games, finished)

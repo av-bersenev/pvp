@@ -79,6 +79,7 @@ func _run() -> void:
 	await process_frame
 	Engine.time_scale = TEST_TIME_SCALE
 	board.is_auto_test = true # модальные окна отвечают случайно и сразу
+	board.next_seed = 1 # сценарии повторяются один в один
 	await board.start_new_game(true)
 	board.is_auto_test = true
 	# окно драфта, открытое при создании сцены, не должно ловить ответы поздних сценариев
@@ -140,6 +141,7 @@ func _run() -> void:
 	await _t_sword_fx()
 	print("== Эффекты стрелы, щита, свитка, метки и мантии")
 	await _t_artifact_fx()
+	await _t_seed() # последним: начинает новые партии, p0 и p1 после него недействительны
 
 	print(">>> СЦЕНАРИИ: пройдено %d, провалено %d" % [passed, failed])
 	quit(1 if failed > 0 else 0)
@@ -3775,3 +3777,51 @@ func _t_artifact_fx() -> void:
 	var blocked: Array = [false]
 	seen = await _watch_fx(func(): blocked[0] = await board._hero_negated(0))
 	_check(blocked[0] and seen == ["hero_shield"] and _fx_clean(), "щит отразил способность героя (%s)" % [seen])
+
+# Номер партии: с тем же номером расклад и броски повторяются
+func _t_seed() -> void:
+	print("== Номер партии (повторяемость)")
+	board.is_auto_test = true
+	board.game_mode = "hotseat"
+	board.test_rolls.clear()
+	var first: Array = await _deal(4242)
+	var second: Array = await _deal(4242)
+	_check(first == second, "один номер партии — те же цвета, герои, артефакты и 20 бросков")
+	var other: Array = await _deal(4243)
+	_check(first != other, "другой номер — другая партия")
+
+	board._seed_game(7)
+	var plain: Array = _take_rolls(10)
+	board._seed_game(7)
+	board._timeout_choice([{"value": "spellbook"}, {"value": "void_lasso"}], false)
+	board.rng_choices.chance(0.5)
+	_check(_take_rolls(10) == plain, "выбор по тайм-ауту и решения ботов не сдвигают броски")
+
+	board._seed_game(7)
+	_take_rolls(3)
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(board._serialize_state()))
+	var expected: Array = _take_rolls(10)
+	board._seed_game(999)
+	board._restore_state(saved)
+	_check(board.game_seed == 7 and _take_rolls(10) == expected, "после сохранения и загрузки броски продолжаются те же")
+
+	for key in ["seed", "rng_rules", "rng_choices"]:
+		saved.erase(key)
+	_check(SaveManager.validate(saved), "старое сохранение без номера партии проходит проверку")
+	board._restore_state(saved)
+	_check(board.game_seed > 0, "…и получает новый номер")
+
+func _deal(seed_no: int) -> Array:
+	board.next_seed = seed_no
+	await board.start_new_game(true)
+	var out: Array = []
+	for p in board.players:
+		out.append([p.base_name, p.hero_id, p.artifacts.duplicate()])
+	out.append(_take_rolls(20))
+	return out
+
+func _take_rolls(count: int) -> Array:
+	var out: Array = []
+	for i in count:
+		out.append(board._base_roll())
+	return out

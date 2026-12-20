@@ -5,6 +5,7 @@ const SESSION_SCRIPT := preload("res://scripts/game_session.gd")
 const AUTO_TEST_HERO_CHANCE: float = 0.2 # шанс применить силу героя перед ходом в автотесте
 const AUTO_TEST_DEFER_CHANCE: float = 0.5 # шанс придержать силу или артефакт на ход после движения
 const MAX_CHAIN_DEPTH: int = 12
+const CHOICES_SEED_SALT: int = 0x2545F4914F6CDD1D # разводит два потока случайности одной партии
 
 # --- Камера и зоны поля ---
 const WORLD_W: float = 1080.0
@@ -195,7 +196,7 @@ var _turn_timed_out: bool = false
 var _monster_pending: bool = false # ходящий встал в логово: чудище нападёт в конце хода, если он не уйдёт
 var _timeout_pending: bool = false # ждём освобождения партии, чтобы сделать автоход
 var _modal_who: int = -1 # кому адресовано открытое окно или выбор цели
-var _modal_timeout_value: Variant = "__cancel__"
+var _modal_timeout_call: Callable # чем закрыть окно по тайм-ауту; считается, только если время вышло
 const REACTION_TIME_LIMIT: float = 15.0 # на окно соперника: реакция или выбор не в свой ход
 var _reaction_time_left: float = 0.0
 var _reaction_timer_limit: float = 0.0
@@ -220,6 +221,11 @@ var is_auto_test: bool = false
 var _auto_running: bool = false # идёт цикл _run_auto_test (сценарии ставят is_auto_test и без него)
 var auto_defer_chance: float = AUTO_TEST_DEFER_CHANCE # 0 — боты играют всё сразу (прогоны баланса)
 var turn_cancelled: bool = false # «Сфера безмолвия» отменила текущий ход
+# Случайность партии (scripts/core/game_rng.gd): по номеру партии она повторяется
+var game_seed: int = 0
+var next_seed: int = 0 # номер следующей новой партии (тесты, повтор); 0 — случайный
+var rng_rules := GameRng.new()
+var rng_choices := GameRng.new()
 # Тестовые подстановки (tests/scenarios.gd): значения кубика и ответы на модальные окна по порядку
 var test_rolls: Array[int] = []
 var test_choices: Array = []
@@ -664,7 +670,7 @@ func _bot_answer(title: String, desc: String, options: Array, use_grid: bool, wh
 		var smart: Variant = BotAI.pick(self, who, title, desc, valid, use_grid)
 		if smart != null:
 			return smart
-	return valid.pick_random()["value"]
+	return rng_choices.pick(valid)["value"]
 
 # Плавная пауза в действиях ИИ (0.6–0.9 с). Таймер идёт со скоростью анимаций (1x/2x), в тестах пропускается.
 func _ai_pause() -> void:
@@ -711,7 +717,7 @@ func _ask_modal(title: String, desc: String, options: Array, use_grid: bool = fa
 	_close_player_info()
 	_close_cell_popover()
 	_modal_who = who
-	_modal_timeout_value = _timeout_choice(options, use_grid)
+	_modal_timeout_call = _timeout_choice.bind(options, use_grid)
 	_start_reaction_timer()
 	is_modal_open = true
 	_set_main_buttons_disabled(true)
@@ -803,7 +809,7 @@ func _timeout_choice(options: Array, use_grid: bool) -> Variant:
 		return false
 	if use_grid or values.is_empty():
 		return "__cancel__"
-	return values.pick_random()
+	return rng_choices.pick(values)
 
 # Безопасная проверка отмены: значения опций бывают int/bool/String,
 # а сравнение int == String в Godot 4 — ошибка выполнения.
@@ -848,6 +854,15 @@ func _reset_match_stats() -> void:
 func _count_stat(key: String, player_idx: int) -> void:
 	match_stats[key][player_idx] += 1
 
+# Номер партии задаёт оба потока случайности
+func _seed_game(value: int) -> void:
+	game_seed = value
+	rng_rules.reseed(value)
+	rng_choices.reseed(value ^ CHOICES_SEED_SALT)
+
+static func _random_seed() -> int:
+	return randi_range(1, 999999999)
+
 # --- НОВАЯ ПАРТИЯ И ДРАФТ ---
 func start_new_game(auto_draft: bool = false) -> void:
 	_turn_zoom_depth = 0
@@ -882,7 +897,9 @@ func start_new_game(auto_draft: bool = false) -> void:
 		{"name": "Синий", "sprite": _sprite_for_color("Синий")},
 		{"name": "Красный", "sprite": _sprite_for_color("Красный")}
 	]
-	candidates.shuffle()
+	_seed_game(next_seed if next_seed != 0 else _random_seed())
+	next_seed = 0
+	rng_rules.shuffle(candidates)
 	
 	players = [
 		PlayerState.new(candidates[0]["name"] + " Л", "left", candidates[0]["sprite"], left_route, Vector2(-TOKEN_SPREAD, 0)),
@@ -894,7 +911,7 @@ func start_new_game(auto_draft: bool = false) -> void:
 		_make_actor(p)
 	players[1].is_ai = (game_mode == "ai") # человек — игрок 1, бот — игрок 2
 	
-	print("=== НОВАЯ ПАРТИЯ (%s) ===" % ("против ИИ" if game_mode == "ai" else "2 игрока"))
+	print("=== НОВАЯ ПАРТИЯ №%d (%s) ===" % [game_seed, "против ИИ" if game_mode == "ai" else "2 игрока"])
 	_in_draft = true
 	await _run_draft(auto_draft)
 	_in_draft = false
@@ -915,7 +932,7 @@ func _run_draft(force_random: bool = false) -> void:
 	# 1. Выбор героев
 	for i in players.size():
 		if quick_random and not players[i].is_ai:
-			var hid: String = free_heroes.pick_random()
+			var hid: String = rng_rules.pick(free_heroes)
 			_assign_hero(players[i], hid)
 			free_heroes.erase(hid)
 			continue
@@ -934,7 +951,7 @@ func _run_draft(force_random: bool = false) -> void:
 			null, I18n.t("draft.player_line") % [i + 1, I18n.player_name(players[i].base_name)])
 		if chosen == "__random_all__":
 			quick_random = true
-			var hid: String = free_heroes.pick_random()
+			var hid: String = rng_rules.pick(free_heroes)
 			_assign_hero(players[i], hid)
 			free_heroes.erase(hid)
 		else:
@@ -944,7 +961,7 @@ func _run_draft(force_random: bool = false) -> void:
 	# 2. Выбор 1 стартового артефакта каждому игроку
 	for i in players.size():
 		if quick_random and not players[i].is_ai:
-			var aid: String = _artifact_pool(false).pick_random()
+			var aid: String = rng_rules.pick(_artifact_pool(false))
 			available_artifacts.erase(aid)
 			_give_artifact(i, aid)
 			print("Старт: %s получил «%s»" % [players[i].display_name(), GameData.ARTIFACTS[aid]["name"]])
@@ -1245,7 +1262,7 @@ func _run_auto_test() -> void:
 		# Силу героя можно применить и в чужой ход, поэтому перед каждым ходом
 		# каждый герой с доступной силой пробует её применить
 		for i in players.size():
-			if i == current_turn and players[i].skip_turns == 0 and randf() < auto_defer_chance:
+			if i == current_turn and players[i].skip_turns == 0 and rng_choices.chance(auto_defer_chance):
 				continue # ходящий придержит силу до хода после движения
 			is_busy = true
 			await _auto_hero_power(i)
@@ -1270,7 +1287,7 @@ func _run_auto_test() -> void:
 
 # Бот автотеста применяет силу героя, если она доступна
 func _auto_hero_power(idx: int) -> void:
-	var use: bool = BotAI.should_use_hero(self, idx) if bot_smart else (_hero_power_block_reason(idx).is_empty() and randf() < AUTO_TEST_HERO_CHANCE)
+	var use: bool = BotAI.should_use_hero(self, idx) if bot_smart else (_hero_power_block_reason(idx).is_empty() and rng_choices.chance(AUTO_TEST_HERO_CHANCE))
 	if use:
 		print("Автотест: %s применяет силу героя" % players[idx].display_name())
 		await _activate_hero_power(idx)
@@ -1280,7 +1297,7 @@ func _auto_hero_power(idx: int) -> void:
 func _auto_artifacts(idx: int) -> void:
 	var p: PlayerState = players[idx]
 	var before_roll: bool = turn_phase == TurnPhase.PRE_ROLL
-	if (before_roll and p.skip_turns > 0) or not (bot_smart or randf() < 0.4):
+	if (before_roll and p.skip_turns > 0) or not (bot_smart or rng_choices.chance(0.4)):
 		return
 	var usable: Array = []
 	if bot_smart:
@@ -1290,13 +1307,13 @@ func _auto_artifacts(idx: int) -> void:
 			if _artifact_block_reason(idx, aid).is_empty():
 				usable.append(aid)
 		if not usable.is_empty():
-			usable = [usable.pick_random()]
+			usable = [rng_choices.pick(usable)]
 	for aid in usable:
 		if game_over or not is_auto_test:
 			return
 		if not (aid in p.artifacts) or not _artifact_block_reason(idx, aid).is_empty():
 			continue
-		if before_roll and randf() < auto_defer_chance:
+		if before_roll and rng_choices.chance(auto_defer_chance):
 			continue
 		await _use_artifact(idx, aid)
 
@@ -2647,7 +2664,7 @@ func _build_finish_marker() -> void:
 func _base_roll() -> int:
 	if not test_rolls.is_empty():
 		return test_rolls.pop_front()
-	return randi_range(1, 6)
+	return rng_rules.range_i(1, 6)
 
 # Убрать артефакт из руки (сыгран в ответ на событие)
 func _consume_artifact(player_idx: int, aid: String) -> void:
@@ -3401,6 +3418,9 @@ func _serialize_state() -> Dictionary:
 		"event_log": event_log.duplicate(true),
 		"turn_phase": turn_phase,
 		"monster_pending": _monster_pending,
+		"seed": game_seed,
+		"rng_rules": rng_rules.state_text(),
+		"rng_choices": rng_choices.state_text(),
 		"recent_events": recent_events.slice(maxi(0, recent_events.size() - RECENT_SAVED)).duplicate(true),
 	}
 
@@ -3409,6 +3429,12 @@ func _restore_state(d: Dictionary) -> void:
 	game_over = false
 	victory_overlay.visible = false
 	game_mode = str(d.get("mode", "hotseat"))
+	# номер партии и положение в потоках случайности; в старых сохранениях их нет — берём новый номер
+	var saved_seed: int = int(d.get("seed", 0))
+	_seed_game(saved_seed if saved_seed != 0 else _random_seed())
+	if d.has("rng_rules") and d.has("rng_choices"):
+		rng_rules.restore(str(d["rng_rules"]))
+		rng_choices.restore(str(d["rng_choices"]))
 	ai_difficulty = "novice" if str(d.get("ai_difficulty", "")) == "novice" else "experienced"
 	_reset_match_stats()
 	_reset_onboarding()
@@ -4010,7 +4036,7 @@ func _ask_board_choice(title: String, desc: String, options: Array, highlights: 
 	_close_player_info()
 	_close_cell_popover()
 	_modal_who = who
-	_modal_timeout_value = "__cancel__"
+	_modal_timeout_call = func() -> Variant: return "__cancel__"
 	_start_reaction_timer()
 	is_modal_open = true
 	_set_main_buttons_disabled(true)
@@ -4435,7 +4461,7 @@ func _on_turn_timeout() -> void:
 	if not _turn_executing:
 		_timeout_pending = true
 	if is_modal_open and _modal_who == current_turn:
-		_modal_selected.emit(_modal_timeout_value)
+		_modal_selected.emit(_modal_timeout_call.call())
 
 # Ходящий пропускает этот ход: статичный остаток времени в плашке не показываем
 func _skip_pending() -> bool:
@@ -4462,7 +4488,7 @@ func _on_reaction_timeout() -> void:
 	var who_name: String = players[_modal_who].display_name()
 	_push_event(I18n.t("timer.react_over") % who_name)
 	print("Время реакции вышло: %s" % who_name)
-	_modal_selected.emit(_modal_timeout_value)
+	_modal_selected.emit(_modal_timeout_call.call())
 
 func _refresh_modal_timer() -> void:
 	if _modal_timer_box == null:
