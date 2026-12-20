@@ -1,0 +1,47 @@
+{
+	"demo": [
+		9.0,
+		9.0
+	],
+	"duration": 3.2,
+	"fps": 30.0,
+	"sounds": [
+		{
+			"file": "sound/summon.wav",
+			"start_seconds": 0.03
+		},
+		{
+			"file": "sound/pull.wav",
+			"start_seconds": 0.18
+		},
+		{
+			"file": "sound/raise.wav",
+			"start_seconds": 0.432
+		},
+		{
+			"file": "sound/field.wav",
+			"start_seconds": 0.6
+		},
+		{
+			"file": "sound/release.wav",
+			"start_seconds": 0.865
+		},
+		{
+			"file": "sound/block.wav",
+			"start_seconds": 1.067
+		},
+		{
+			"file": "sound/shards.wav",
+			"start_seconds": 1.098
+		},
+		{
+			"file": "sound/success.wav",
+			"start_seconds": 1.45
+		},
+		{
+			"file": "sound/fade.wav",
+			"start_seconds": 2.07
+		}
+	],
+	"texture_scale": 0.625
+}

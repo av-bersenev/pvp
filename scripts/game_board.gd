@@ -1458,7 +1458,7 @@ func _use_artifact(player_idx: int, aid: String, reactive: bool = false) -> bool
 			var opts := []
 			var moves := []
 			for n in range(1, 7):
-				opts.append({"label": I18n.t("choice.roll_n") % n, "value": n})
+				opts.append({"label": I18n.t("choice.roll_n") % n, "value": n, "icon": load("res://assets/art/fx/fortune_mantle/art/face_%d.png" % n)})
 				moves.append({"value": n, "delta": maxi(0, n + p.dice_modifier), "label": str(n)})
 			opts.append({"label": I18n.t("ui.cancel"), "value": "__cancel__"})
 			chosen_val = await _ask_board_choice(aname, I18n.t("choice.roll_pick"), opts, _move_highlights(player_idx, moves, "self"), player_idx)
@@ -1491,8 +1491,8 @@ func _use_artifact(player_idx: int, aid: String, reactive: bool = false) -> bool
 	_count_stat("artifacts_used", player_idx)
 	_push_event(I18n.t("log.uses") % [p.display_name(), aname])
 	p.actor.play_cast()
-	if aid in ["diamond_arrow", "poison_arrow", "lords_mark"]:
-		_fx_projectile(player_idx, opp_idx, Color("#9FE870") if aid == "poison_arrow" else Color("#FFE27A"))
+	if aid == "poison_arrow": # у стрелы и метки свои эффекты
+		_fx_projectile(player_idx, opp_idx, Color("#9FE870"))
 	
 	# 3) реакция соперника (Жезл чёрного короля / Щит героя) может отменить действие
 	if await _artifact_negated(player_idx, aid):
@@ -1501,10 +1501,13 @@ func _use_artifact(player_idx: int, aid: String, reactive: bool = false) -> bool
 	# 4) эффект
 	match aid:
 		"diamond_arrow":
-			opp.actor.play_hit()
+			if _fast_mode():
+				opp.actor.play_hit()
 			_push_event(I18n.t("log.art_back") % [aname, opp.display_name(), chosen_val])
 			await _wait_readable(0.7, _take_event_text())
+			_move_effect = aid
 			await _move_player_to(opp_idx, opp.step - int(chosen_val))
+			_move_effect = ""
 		"sword_of_honor":
 			_push_event(I18n.t("log.art_fwd") % [aname, p.display_name(), chosen_val])
 			await _wait_readable(0.7, _take_event_text())
@@ -1515,12 +1518,16 @@ func _use_artifact(player_idx: int, aid: String, reactive: bool = false) -> bool
 			var delta: int = int(chosen_val)
 			_push_event(I18n.t("log.art_shift") % [aname, opp.display_name(), delta])
 			await _wait_readable(0.7, _take_event_text())
+			_move_effect = aid
 			await _move_player_to(opp_idx, opp.step + delta)
+			_move_effect = ""
 		"portal_scroll":
 			var delta: int = int(chosen_val)
 			_push_event(I18n.t("log.art_shift") % [aname, p.display_name(), delta])
 			await _wait_readable(0.7, _take_event_text())
+			_move_effect = aid
 			await _move_player_to(player_idx, p.step + delta)
+			_move_effect = ""
 		"poison_arrow":
 			opp.actor.play_hit(true)
 			opp.skip_turns += 1
@@ -1550,6 +1557,7 @@ func _use_artifact(player_idx: int, aid: String, reactive: bool = false) -> bool
 		"fortune_mantle":
 			p.fixed_roll = int(chosen_val)
 			_push_event(I18n.t("log.art_fixed") % [aname, p.fixed_roll])
+			await _play_mantle(p.fixed_roll)
 			await _wait_readable(0.8, _take_event_text())
 		"double_dragon":
 			p.double_next_roll = true
@@ -1939,10 +1947,10 @@ func _move_player_body(player_idx: int, new_step: int, is_teleport: bool = false
 		await _animate_jump(p, new_step)
 	else:
 		_follow_move(p, new_step)
-		if effect_id == "sword_of_honor" and new_step > old_step and not _fast_mode():
-			await _animate_sword(p, old_step, new_step)
-		else:
+		if effect_id.is_empty() or _fast_mode():
 			await _animate_walk(p, old_step, new_step)
+		else:
+			await _animate_artifact(effect_id, player_idx, old_step, new_step)
 
 	p.step = new_step
 	if p.king_attacked and GameData.monster_at(p.step) != "abyss_king":
@@ -2037,6 +2045,90 @@ func _animate_walk(p: PlayerState, from_step: int, to_step: int) -> void:
 		prev = idx
 	await tween.finished
 	p.actor.play_idle()
+
+# Перемещение артефактом с его эффектом: картинка своя, фишку по-прежнему двигает поле
+func _animate_artifact(effect_id: String, player_idx: int, from_step: int, to_step: int) -> void:
+	var p: PlayerState = players[player_idx]
+	var direction: int = 1 if to_step > from_step else -1
+	var cells: Array[Vector2] = []
+	for i in range(from_step, to_step + direction, direction):
+		cells.append(p.route[i])
+	var heroes: Node = p.sprite.get_parent()
+	match effect_id:
+		"sword_of_honor":
+			await _animate_sword(p, from_step, to_step)
+		"diamond_arrow":
+			var arrow := ArrowFX.new()
+			var shooter: PlayerState = players[1 - player_idx]
+			arrow.start(self, heroes, p.actor, cells, shooter.route[shooter.step])
+			await arrow.until(ArrowFX.KNOCK_START)
+			# откат: герой не разворачивается, подскакивает на каждой клетке
+			for i in range(from_step + direction, to_step + direction, direction):
+				p.actor.step_hop(ArrowFX.STEP)
+				var tween := create_tween()
+				tween.tween_property(p.sprite, "global_position", p.route[i] + p.offset, ArrowFX.STEP)
+				await tween.finished
+			if is_instance_valid(arrow):
+				await arrow.wait_end()
+			p.actor.play_idle()
+		"lords_mark":
+			var mark := MarkFX.new()
+			mark.start(self, heroes, p.actor, cells, to_step - from_step)
+			await mark.until(MarkFX.WALK_START)
+			p.actor.play_run()
+			p.actor.set_run_speed(0.65)
+			var tween := create_tween()
+			for i in range(1, cells.size()):
+				var turn: float = cells[i].x - cells[i - 1].x
+				if absf(turn) > 0.5:
+					tween.tween_callback(p.actor.set_facing.bind(turn < 0.0))
+				tween.tween_property(p.sprite, "global_position", cells[i] + p.offset, MarkFX.CELL_TIME)
+			await tween.finished
+			p.actor.play_idle()
+			if is_instance_valid(mark):
+				await mark.wait_end()
+		"portal_scroll":
+			var scroll := ScrollFX.new()
+			scroll.start(self, heroes, p.actor, p.route[from_step], p.route[to_step], to_step - from_step)
+			await scroll.until(ScrollFX.SWAP)
+			p.sprite.global_position = p.route[to_step] + p.offset
+			if is_instance_valid(scroll):
+				await scroll.until(ScrollFX.LAND)
+			_shake_camera(5.0)
+			if is_instance_valid(scroll):
+				await scroll.wait_end()
+			p.actor.play_idle()
+		_:
+			await _animate_walk(p, from_step, to_step)
+
+# «Щит героя» в деле: щит встаёт со стороны source. during — что происходит во время удара (выпад чудища)
+func _play_shield(victim_idx: int, source: Vector2, with_arrow: bool, during: Callable = Callable()) -> void:
+	if _fast_mode():
+		if during.is_valid():
+			await during.call()
+		return
+	var p: PlayerState = players[victim_idx]
+	await _begin_turn_zoom(victim_idx)
+	var shield := ShieldFX.new()
+	shield.start(self, p.sprite.get_parent(), p.route[p.step], source, with_arrow)
+	if during.is_valid():
+		await shield.until(0.75)
+		await during.call()
+	if is_instance_valid(shield):
+		await shield.wait_end()
+	await _end_turn_zoom()
+
+func _hero_cell(player_idx: int) -> Vector2:
+	return players[player_idx].route[players[player_idx].step]
+
+# «Мантия фортуны»: подтверждение выбранной грани посреди видимого поля
+func _play_mantle(value: int) -> void:
+	if _fast_mode():
+		return
+	var mantle := MantleFX.new()
+	mantle.start(self, players[0].sprite.get_parent(), camera.get_screen_center_position(),
+		board_viewport.size.x / camera.zoom.x, value)
+	await mantle.wait_end()
 
 # «Меч чести»: меч летит по клеткам впереди, герой идёт следом тем же маршрутом
 func _animate_sword(p: PlayerState, from_step: int, to_step: int) -> void:
@@ -2189,7 +2281,12 @@ func _monster_attack(player_idx: int, monster_id: String) -> void:
 	if m.get("once", false):
 		p.king_attacked = true # атака «потрачена», даже если её отразили или перенаправили
 	var reaction: String = await _monster_window(player_idx, monster_id)
-	await _fx_monster_lunge(monster_id, p.route[p.step])
+	if reaction == "negated":
+		var lair: Variant = world_animator.monster_position(monster_id) if world_animator != null else null
+		await _play_shield(player_idx, lair if lair != null else p.route[p.step] + Vector2(1, 0), false,
+			_fx_monster_lunge.bind(monster_id, p.route[p.step]))
+	else:
+		await _fx_monster_lunge(monster_id, p.route[p.step])
 	if reaction == "negated":
 		_push_event(I18n.t("log.monster_blocked") % GameData.monster_name(monster_id))
 		p.actor.flash(Color("#6FB7FF"), 44.0, 0.5)
@@ -2534,6 +2631,7 @@ func _artifact_negated(actor_idx: int, aid: String) -> bool:
 		victim.shield_active = false
 		_push_event(I18n.t("log.shield_art") % aname)
 		print("Щит героя (%s) отразил артефакт «%s»" % [victim.display_name(), aname])
+		await _play_shield(victim_idx, _hero_cell(actor_idx), aid == "diamond_arrow")
 		await _wait_readable(0.8, _take_event_text())
 		return true
 
@@ -2551,6 +2649,8 @@ func _artifact_negated(actor_idx: int, aid: String) -> bool:
 	if ans == "black_king_rod" or ans == "hero_shield":
 		_consume_artifact(victim_idx, ans)
 		_push_event(I18n.t("log.cancelled") % [GameData.artifact_name(ans), aname])
+		if ans == "hero_shield":
+			await _play_shield(victim_idx, _hero_cell(actor_idx), aid == "diamond_arrow")
 		await _wait_readable(0.8, _take_event_text())
 		return true
 	return false
@@ -2565,6 +2665,7 @@ func _hero_negated(hero_owner_idx: int) -> bool:
 		victim.shield_active = false
 		_push_event(I18n.t("log.shield_art") % ability)
 		print("Щит героя (%s) отразил способность «%s»" % [victim.display_name(), ability])
+		await _play_shield(victim_idx, _hero_cell(hero_owner_idx), false)
 		await _wait_readable(0.8, _take_event_text())
 		return true
 	if not ("hero_shield" in victim.artifacts):
@@ -2579,6 +2680,7 @@ func _hero_negated(hero_owner_idx: int) -> bool:
 	if ans == "hero_shield":
 		_consume_artifact(victim_idx, "hero_shield")
 		_push_event(I18n.t("log.shield_art") % ability)
+		await _play_shield(victim_idx, _hero_cell(hero_owner_idx), false)
 		await _wait_readable(0.8, _take_event_text())
 		return true
 	return false
@@ -3915,7 +4017,8 @@ func _aim_at_choice(highlights: Array, who: int) -> void:
 	_update_view_buttons()
 	_camera_to(center, zoom, 0.6)
 	# если варианты оказались под панелью внизу, переносим её наверх
-	_board_hint_top = highlights.any(func(h): return (h["pos"].y - center.y) * zoom + vs.y / 2.0 > vs.y - 240.0)
+	var panel: float = 240.0 if _pictured_options().is_empty() else 540.0
+	_board_hint_top = highlights.any(func(h): return (h["pos"].y - center.y) * zoom + vs.y / 2.0 > vs.y - panel)
 	_place_board_hint.call_deferred()
 
 func _show_board_hint(title: String, desc: String, highlights: Array) -> void:
@@ -3930,6 +4033,22 @@ func _show_board_hint(title: String, desc: String, highlights: Array) -> void:
 		var lbl := UITheme.make_label(spec[0], spec[1], spec[2])
 		lbl.custom_minimum_size.x = 960 # без ширины перенос строк раздувает высоту панели
 		vb.add_child(lbl)
+	var pictured: Array = _pictured_options()
+	if not pictured.is_empty(): # грани «Мантии фортуны»: два ряда по три
+		var grid := GridContainer.new()
+		grid.columns = 3
+		grid.add_theme_constant_override("h_separation", 12)
+		grid.add_theme_constant_override("v_separation", 12)
+		vb.add_child(grid)
+		for o in pictured:
+			var face := UITheme.make_button("", "stone", 28, 132.0)
+			face.icon = o["icon"]
+			face.expand_icon = true
+			face.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			face.tooltip_text = o["label"]
+			face.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			face.pressed.connect(_on_modal_btn_pressed.bind(o["value"]))
+			grid.add_child(face)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
 	vb.add_child(row)
@@ -3944,6 +4063,10 @@ func _show_board_hint(title: String, desc: String, highlights: Array) -> void:
 	hud_layer.add_child(_board_hint)
 	_place_board_hint.call_deferred()
 	_board_hint.resized.connect(_place_board_hint)
+
+# Варианты текущего выбора, у которых есть картинка (тогда их можно нажать прямо в панели)
+func _pictured_options() -> Array:
+	return last_modal_options.filter(func(o): return o.has("icon"))
 
 # Панель-подсказка внизу поля, над нижними кнопками
 func _place_board_hint() -> void:

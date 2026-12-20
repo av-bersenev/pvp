@@ -138,6 +138,8 @@ func _run() -> void:
 	await _t_hero_select()
 	print("== Эффект «Меча чести»")
 	await _t_sword_fx()
+	print("== Эффекты стрелы, щита, свитка, метки и мантии")
+	await _t_artifact_fx()
 
 	print(">>> СЦЕНАРИИ: пройдено %d, провалено %d" % [passed, failed])
 	quit(1 if failed > 0 else 0)
@@ -3672,3 +3674,104 @@ func _t_sword_fx() -> void:
 	_check(p0.step == 43 and p0.sprite.global_position.is_equal_approx(p0.route[43] + p0.offset) and "sword_of_honor" not in p0.artifacts, "герой на клетке 43, меч потрачен")
 	_check(board.board_viewport.find_children("*", "SwordFX", true, false).is_empty() and board.board_viewport.find_child("SwordDim", true, false) == null and board._move_effect == "", "временные узлы убраны")
 
+# Играет действие с эффектами и запоминает, какие эффекты успели появиться
+func _watch_fx(action: Callable) -> Array:
+	var seen: Array = []
+	var watch := func():
+		for node in board.board_viewport.find_children("*", "ArtifactFX", true, false):
+			if node.effect_id not in seen:
+				seen.append(node.effect_id)
+	board.force_cinematic = true
+	process_frame.connect(watch)
+	await action.call()
+	process_frame.disconnect(watch)
+	for i in 5:
+		await process_frame
+	board.force_cinematic = false
+	return seen
+
+func _fx_clean() -> bool:
+	var left: Array = board.board_viewport.find_children("*", "ArtifactFX", true, false)
+	left.append_array(board.board_viewport.find_children("FxDim*", "Polygon2D", true, false))
+	left.append_array(board.board_viewport.find_children("FxBack*", "Node2D", true, false))
+	var restored: bool = [p0, p1].all(func(p): return p.actor.visible and p.actor.fx_ground and p.actor._anim.material == null \
+		and p.actor._anim.position == HeroActor.sprite_home() and p.actor._anim.rotation == 0.0 and p.actor._anim.scale == Vector2.ONE * HeroActor.SPRITE_SCALE)
+	return left.is_empty() and restored and board._move_effect == ""
+
+func _on_cell(p, step: int) -> bool:
+	return p.step == step and p.sprite.global_position.is_equal_approx(p.route[step] + p.offset)
+
+func _t_artifact_fx() -> void:
+	for id in ["diamond_arrow", "hero_shield", "portal_scroll", "lords_mark", "fortune_mantle"]:
+		var timeline: String = "res://assets/audio/placeholder/%s/timeline.json" % id
+		var sounds: Array = JSON.parse_string(FileAccess.get_file_as_string(timeline))["sounds"]
+		_check(sounds.all(func(s): return ResourceLoader.exists(Sfx.path(id, str(s["file"]).get_file().get_basename()))), "звуки на месте: " + id)
+
+	# стрела: соперник откатывается, стрелок слева и справа
+	for cells in [[40, 50], [60, 50]]:
+		_setup(cells[0], cells[1])
+		_give(0, "diamond_arrow")
+		_choices([3])
+		var seen: Array = await _watch_fx(func(): await board._use_artifact(0, "diamond_arrow"))
+		_check(seen == ["diamond_arrow"] and _on_cell(p1, 47) and _fx_clean(), "стрела %d → %d: эффект, откат на 3, всё убрано (%s)" % [cells[0], cells[1], seen])
+
+	# стрелу останавливает щит из окна реакции и заранее включённый щит
+	_setup(40, 50)
+	_give(0, "diamond_arrow")
+	_give(1, "hero_shield")
+	_choices([3, "hero_shield"])
+	var seen: Array = await _watch_fx(func(): await board._use_artifact(0, "diamond_arrow"))
+	_check(seen == ["hero_shield"] and _on_cell(p1, 50) and "hero_shield" not in p1.artifacts and _fx_clean(), "стрела в щит: сцена щита, цель на месте (%s)" % [seen])
+	_setup(40, 50)
+	p1.shield_active = true
+	_give(0, "lords_mark")
+	_choices([-2])
+	seen = await _watch_fx(func(): await board._use_artifact(0, "lords_mark"))
+	_check(seen == ["hero_shield"] and _on_cell(p1, 50) and not p1.shield_active and _fx_clean(), "метка в заранее включённый щит (%s)" % [seen])
+
+	# метка: вперёд и назад
+	for delta in [3, -2]:
+		_setup(40, 50)
+		_give(0, "lords_mark")
+		_choices([delta])
+		seen = await _watch_fx(func(): await board._use_artifact(0, "lords_mark"))
+		_check(seen == ["lords_mark"] and _on_cell(p1, 50 + delta) and _fx_clean(), "метка %+d: соперник дошёл сам (%s)" % [delta, seen])
+
+	# свиток: вперёд, назад и через портал (там остаётся обычный переход с выбором артефакта)
+	for delta in [2, -3]:
+		_setup(50, 70)
+		_give(0, "portal_scroll")
+		_choices([delta])
+		seen = await _watch_fx(func(): await board._use_artifact(0, "portal_scroll"))
+		_check(seen == ["portal_scroll"] and _on_cell(p0, 50 + delta) and _fx_clean(), "свиток %+d (%s)" % [delta, seen])
+	_setup(32, 70)
+	_give(0, "portal_scroll")
+	_choices([2, "spellbook"])
+	seen = await _watch_fx(func(): await board._use_artifact(0, "portal_scroll"))
+	_check(seen.is_empty() and p0.step == 35 and "spellbook" in p0.artifacts and _fx_clean(), "свиток через портал: прежний переход и артефакт (клетка %d, %s)" % [p0.step, seen])
+
+	# мантия: эффект только при успехе
+	_setup(40, 60)
+	_give(0, "fortune_mantle")
+	_choices([6])
+	seen = await _watch_fx(func(): await board._use_artifact(0, "fortune_mantle"))
+	_check(seen == ["fortune_mantle"] and p0.fixed_roll == 6 and _on_cell(p0, 40) and _fx_clean(), "мантия: подтверждение грани 6, фишка не двигается (%s)" % [seen])
+	_check(board._pictured_options().size() == 6, "в панели выбора мантии шесть граней")
+	_setup(40, 60)
+	_give(0, "fortune_mantle")
+	_give(1, "black_king_rod")
+	_choices([4, "black_king_rod"])
+	seen = await _watch_fx(func(): await board._use_artifact(0, "fortune_mantle"))
+	_check(seen.is_empty() and p0.fixed_roll == 0, "мантию отменили жезлом — без подтверждения")
+
+	# щит против чудища и против способности героя
+	_setup(40, 46)
+	_give(1, "hero_shield")
+	_choices(["hero_shield"])
+	seen = await _watch_fx(func(): await board._monster_attack(1, GameData.monster_at(46)))
+	_check(seen == ["hero_shield"] and p1.skip_turns == 0 and _on_cell(p1, 46) and _fx_clean(), "щит отразил чудище (%s)" % [seen])
+	_setup(40, 50)
+	p1.shield_active = true
+	var blocked: Array = [false]
+	seen = await _watch_fx(func(): blocked[0] = await board._hero_negated(0))
+	_check(blocked[0] and seen == ["hero_shield"] and _fx_clean(), "щит отразил способность героя (%s)" % [seen])

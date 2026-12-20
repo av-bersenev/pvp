@@ -131,6 +131,10 @@ func _on_monster_anim_finished(mid: String) -> void:
 func monster_uses_sprites(mid: String) -> bool:
 	return _monsters.has(mid) and _monsters[mid]["anim"] != null
 
+# Где стоит чудище (в координатах клеток); null — такого нет на карте
+func monster_position(mid: String) -> Variant:
+	return _monsters[mid]["base_pos"] if _monsters.has(mid) else null
+
 # Атака чудища: покадровый attack (если есть) и рывок к цели; затем возврат в покой
 func play_monster_attack(mid: String, target_pos: Vector2) -> void:
 	if fast_mode or not _monsters.has(mid):

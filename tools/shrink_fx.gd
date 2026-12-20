@@ -3,7 +3,8 @@ extends SceneTree
 #   • каждый кадр fx/*.png уменьшается отдельно (Lanczos с умножением цвета на альфу, чтобы не было ореолов
 #     и кадры не «затекали» друг в друга);
 #   • ряды сетки, где по catalog.json кадров нет, отрезаются;
-#   • мелкие одиночные картинки art/*.png копируются как есть (art/jane — кадры героя из ролика, игре не нужны);
+#   • одиночные картинки art/*.png и те из fx/, что не делятся на масштаб нацело, копируются как есть;
+#   • кадры героев из роликов (art/jane, art/charlie_*) игре не нужны и не копируются;
 #   • timeline.json: frame_size, pivot и mask_pivot слоёв пересчитаны, координаты ролика оставлены как были.
 # Запуск:
 #   godot --headless --path . --script res://tools/shrink_fx.gd -- \
@@ -39,7 +40,7 @@ func _run() -> void:
 	var before: int = 0
 	var after: int = 0
 	for file in textures:
-		if file.begins_with("art/jane/"):
+		if file.begins_with("art/jane/") or file.begins_with("art/charlie_"):
 			continue
 		var meta: Dictionary = textures[file]
 		var img := Image.load_from_file(ProjectSettings.globalize_path(input.path_join(file)))
@@ -49,7 +50,9 @@ func _run() -> void:
 		img.convert(Image.FORMAT_RGBA8)
 		before += img.get_width() * img.get_height() * 4
 		var out: Image = img
-		if file.begins_with("fx/"):
+		var single_fraction: bool = int(meta["frames"]) == 1 \
+			and not (Vector2(img.get_size()) * k).is_equal_approx((Vector2(img.get_size()) * k).round())
+		if file.begins_with("fx/") and not single_fraction:
 			var frame := Vector2i(int(meta["frame_px"][0]), int(meta["frame_px"][1]))
 			var small := Vector2i(roundi(frame.x * k), roundi(frame.y * k))
 			if not Vector2(small).is_equal_approx(Vector2(frame) * k):

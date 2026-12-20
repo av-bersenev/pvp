@@ -244,6 +244,7 @@ mark.skeleton,СК,SK
 mark.joker,ДЖ,JK
 mark.finish,ФИНИШ,FINISH
 log.shield_art,Щит героя отражает «%s»!,Hero's Shield blocks “%s”!
+fx.block,БЛОК,BLOCKED
 react.rod,Жезл чёрного короля: отменить «%s»,Black King's Rod: cancel “%s”
 react.shield,Щит героя: отразить «%s»,Hero's Shield: block “%s”
 react.pass,Пропустить,Pass

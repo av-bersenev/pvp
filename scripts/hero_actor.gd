@@ -34,8 +34,14 @@ var is_stunned: bool = false
 var has_guard: bool = false
 var has_shadow: bool = false
 var state: int = State.IDLE
+var fx_ground: bool = true: # тень и кольцо на клетке (эффект артефакта убирает их, пока герой в портале)
+	set(v):
+		if v != fx_ground:
+			fx_ground = v
+			queue_redraw()
 
 var _body: Node2D # дыхание, прыжки, поворот при портале
+var _fx_material: ShaderMaterial # иней, тон заклятия и маска портала; есть только во время эффекта
 var _medal: Sprite2D
 var _anim: AnimatedSprite2D
 var _over: Node2D # ауры и вспышки поверх героя
@@ -82,7 +88,7 @@ func _init() -> void:
 	_anim.name = "Sprite"
 	_anim.centered = false
 	_anim.scale = Vector2(SPRITE_SCALE, SPRITE_SCALE)
-	_anim.position = Vector2(-ArtAssets.FRAME_SIZE / 2.0 * SPRITE_SCALE, FEET_Y - ArtAssets.FRAME_SIZE * 0.9 * SPRITE_SCALE)
+	_anim.position = sprite_home()
 	_anim.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_anim.visible = false
 	_anim.animation_finished.connect(_on_anim_finished)
@@ -250,6 +256,77 @@ func play_run() -> void:
 		_anim.play("run")
 
 # Применение артефакта / победа: лист cast, если он есть, иначе обычное действие
+# --- эффекты артефактов (scripts/artifact_fx.gd) ---
+const FX_SHADER: String = """
+shader_type canvas_item;
+uniform float frost = 0.0;
+uniform float spell = 0.0;
+uniform bool use_mask = false;
+uniform sampler2D mask : filter_linear, repeat_disable;
+uniform vec2 mask_origin = vec2(0.0);
+uniform vec2 mask_size = vec2(1.0);
+varying vec2 world;
+void vertex() {
+	world = (MODEL_MATRIX * vec4(VERTEX, 0.0, 1.0)).xy;
+}
+void fragment() {
+	float light = dot(COLOR.rgb, vec3(0.299, 0.587, 0.114));
+	COLOR.rgb = mix(COLOR.rgb, mix(vec3(0.05, 0.16, 0.40), vec3(0.93, 0.98, 1.0), light), frost);
+	COLOR.rgb = mix(COLOR.rgb, COLOR.rgb * vec3(0.80, 0.48, 0.50) + vec3(0.14, 0.0, 0.02), spell);
+	if (use_mask) {
+		vec2 at = (world - mask_origin) / mask_size;
+		float inside = step(0.0, at.x) * step(at.x, 1.0) * step(0.0, at.y) * step(at.y, 1.0);
+		COLOR.a *= texture(mask, at).a * inside;
+	}
+}
+"""
+
+func _fx_shader() -> ShaderMaterial:
+	if _fx_material == null:
+		var shader := Shader.new()
+		shader.code = FX_SHADER
+		_fx_material = ShaderMaterial.new()
+		_fx_material.shader = shader
+		_anim.material = _fx_material
+	return _fx_material
+
+func set_fx_tint(frost: float, spell: float) -> void:
+	var m: ShaderMaterial = _fx_shader()
+	m.set_shader_parameter("frost", frost)
+	m.set_shader_parameter("spell", spell)
+
+# mask = null — без маски; origin и size — прямоугольник маски в мире
+func set_fx_mask(mask: Texture2D, origin: Vector2 = Vector2.ZERO, size: Vector2 = Vector2.ONE) -> void:
+	var m: ShaderMaterial = _fx_shader()
+	m.set_shader_parameter("use_mask", mask != null)
+	if mask != null:
+		m.set_shader_parameter("mask", mask)
+		m.set_shader_parameter("mask_origin", origin)
+		m.set_shader_parameter("mask_size", size)
+
+# Сдвиг, наклон вокруг центра клетки и приседание (1.0 — обычный рост)
+func set_fx_pose(shift: Vector2, lean: float, height: float) -> void:
+	_anim.scale = Vector2(SPRITE_SCALE, SPRITE_SCALE * height)
+	_anim.position = (sprite_home() * Vector2(1.0, height)).rotated(lean) + shift
+	_anim.rotation = lean
+
+# Обычное положение кадра относительно центра клетки
+static func sprite_home() -> Vector2:
+	return Vector2(-ArtAssets.FRAME_SIZE / 2.0 * SPRITE_SCALE, FEET_Y - ArtAssets.FRAME_SIZE * 0.9 * SPRITE_SCALE)
+
+# Замедленный бег под «Меткой Владыки»; любая следующая анимация возвращает обычную скорость
+func set_run_speed(speed: float) -> void:
+	_anim.speed_scale = speed
+
+# Вернуть обычный вид после эффекта
+func clear_fx() -> void:
+	set_fx_pose(Vector2.ZERO, 0.0, 1.0)
+	_anim.material = null
+	_anim.speed_scale = 1.0
+	_fx_material = null
+	fx_ground = true
+	visible = true
+
 func play_cast() -> void:
 	if not (uses_sprites() and _anim.sprite_frames.has_animation("cast")):
 		play_action()
@@ -410,6 +487,8 @@ func center() -> Vector2:
 # --- отрисовка ---
 func _draw() -> void:
 	# тень и кольцо принадлежности игроку на земле
+	if not fx_ground:
+		return
 	var ground := Vector2(0, GROUND_Y)
 	_draw_ellipse(ground, Vector2(28, 10.5), Color(0, 0, 0, 0.42), true)
 	if show_ground_ring: # на диораме кольцо не рисуется: оно закрывало бы номер клетки
