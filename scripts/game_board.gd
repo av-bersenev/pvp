@@ -3,6 +3,7 @@ extends Node2D
 const AUTO_TEST_SPEED: float = 3.0
 const SESSION_SCRIPT := preload("res://scripts/game_session.gd")
 const AUTO_TEST_HERO_CHANCE: float = 0.2 # шанс применить силу героя перед ходом в автотесте
+const AUTO_TEST_DEFER_CHANCE: float = 0.5 # шанс придержать силу или артефакт на ход после движения
 const MAX_CHAIN_DEPTH: int = 12
 
 # --- Камера и зоны поля ---
@@ -216,6 +217,8 @@ var is_busy: bool = false
 var is_modal_open: bool = false
 var game_over: bool = false
 var is_auto_test: bool = false
+var _auto_running: bool = false # идёт цикл _run_auto_test (сценарии ставят is_auto_test и без него)
+var auto_defer_chance: float = AUTO_TEST_DEFER_CHANCE # 0 — боты играют всё сразу (прогоны баланса)
 var turn_cancelled: bool = false # «Сфера безмолвия» отменила текущий ход
 # Тестовые подстановки (tests/scenarios.gd): значения кубика и ответы на модальные окна по порядку
 var test_rolls: Array[int] = []
@@ -1157,6 +1160,8 @@ func _end_turn() -> void:
 			await _begin_turn_zoom(current_turn)
 			await _monster_attack(current_turn, monster_id)
 			await _end_turn_zoom()
+		else:
+			_stat("lair_escape")
 	var opp: PlayerState = players[1 - current_turn]
 	opp.guard_active = false
 	turn_phase = TurnPhase.PRE_ROLL
@@ -1235,49 +1240,71 @@ func _on_auto_test_button_pressed() -> void:
 	_run_auto_test()
 
 func _run_auto_test() -> void:
+	_auto_running = true
 	while is_auto_test and not game_over:
 		# Силу героя можно применить и в чужой ход, поэтому перед каждым ходом
 		# каждый герой с доступной силой пробует её применить
 		for i in players.size():
-			var use_hero: bool = BotAI.should_use_hero(self, i) if bot_smart else (_hero_power_block_reason(i).is_empty() and randf() < AUTO_TEST_HERO_CHANCE)
-			if use_hero:
-				print("Автотест: %s применяет силу героя" % players[i].display_name())
-				is_busy = true
-				await _activate_hero_power(i)
-				is_busy = false
-				if game_over or not is_auto_test:
-					break
+			if i == current_turn and players[i].skip_turns == 0 and randf() < auto_defer_chance:
+				continue # ходящий придержит силу до хода после движения
+			is_busy = true
+			await _auto_hero_power(i)
+			is_busy = false
+			if game_over or not is_auto_test:
+				break
 		if game_over or not is_auto_test:
 			break
 
-		# В автотесте с шансом 40% игрок пробует использовать артефакт перед броском
-		var p: PlayerState = players[current_turn]
-		if p.skip_turns == 0 and (bot_smart or randf() < 0.4):
-			var usable: Array = []
-			if bot_smart:
-				usable = BotAI.artifacts_to_play(self, current_turn) # умный бот играет все подходящие артефакты
-			else:
-				for aid in p.artifacts:
-					if _artifact_block_reason(current_turn, aid).is_empty():
-						usable.append(aid)
-				if not usable.is_empty():
-					usable = [usable.pick_random()]
-			for aid in usable:
-				if not (aid in p.artifacts) or not _artifact_block_reason(current_turn, aid).is_empty():
-					continue
-				is_busy = true
-				await _use_artifact(current_turn, aid)
-				is_busy = false
-				if game_over or not is_auto_test:
-					break
-			if game_over or not is_auto_test:
-				break
+		is_busy = true
+		await _auto_artifacts(current_turn)
+		is_busy = false
+		if game_over or not is_auto_test:
+			break
 		
 		await _execute_turn()
 		if is_auto_test and not game_over:
 			await get_tree().create_timer(0.35).timeout
 	
+	_auto_running = false
 	_stop_auto_test()
+
+# Бот автотеста применяет силу героя, если она доступна
+func _auto_hero_power(idx: int) -> void:
+	var use: bool = BotAI.should_use_hero(self, idx) if bot_smart else (_hero_power_block_reason(idx).is_empty() and randf() < AUTO_TEST_HERO_CHANCE)
+	if use:
+		print("Автотест: %s применяет силу героя" % players[idx].display_name())
+		await _activate_hero_power(idx)
+
+# Бот автотеста играет артефакты: умный — все подходящие, обычный — с шансом 40% один случайный.
+# До броска часть придерживается (auto_defer_chance), чтобы прогоны проходили и ход после движения.
+func _auto_artifacts(idx: int) -> void:
+	var p: PlayerState = players[idx]
+	var before_roll: bool = turn_phase == TurnPhase.PRE_ROLL
+	if (before_roll and p.skip_turns > 0) or not (bot_smart or randf() < 0.4):
+		return
+	var usable: Array = []
+	if bot_smart:
+		usable = BotAI.artifacts_to_play(self, idx)
+	else:
+		for aid in p.artifacts:
+			if _artifact_block_reason(idx, aid).is_empty():
+				usable.append(aid)
+		if not usable.is_empty():
+			usable = [usable.pick_random()]
+	for aid in usable:
+		if game_over or not is_auto_test:
+			return
+		if not (aid in p.artifacts) or not _artifact_block_reason(idx, aid).is_empty():
+			continue
+		if before_roll and randf() < auto_defer_chance:
+			continue
+		await _use_artifact(idx, aid)
+
+# Ход после движения у бота автотеста (у человека это кнопки до «ЗАВЕРШИТЬ ХОД»)
+func _auto_post_move(idx: int) -> void:
+	await _auto_hero_power(idx)
+	if not game_over and is_auto_test:
+		await _auto_artifacts(idx)
 
 func _stop_auto_test() -> void:
 	is_auto_test = false
@@ -1487,6 +1514,8 @@ func _use_artifact(player_idx: int, aid: String, reactive: bool = false) -> bool
 		p.artifact_charges.erase(aid)
 	print("Применён артефакт: %s -> «%s»" % [p.display_name(), aname])
 	_stat("artifact:" + aid)
+	if turn_phase == TurnPhase.POST_MOVE:
+		_stat("post_move_artifact")
 	_log_event("used", player_idx, aid)
 	_count_stat("artifacts_used", player_idx)
 	_push_event(I18n.t("log.uses") % [p.display_name(), aname])
@@ -1623,6 +1652,8 @@ func _activate_hero_power(player_idx: int) -> void:
 
 	if not _hero_power_block_reason(player_idx).is_empty():
 		return
+	if turn_phase == TurnPhase.POST_MOVE:
+		_stat("post_move_hero")
 
 	if p.hero_id != "skairon": # Скайрона можно отменить на выборе клеток
 		_stat("hero:" + p.hero_id)
@@ -1838,11 +1869,22 @@ func _execute_turn_body() -> void:
 		is_busy = false
 		_prepare_turn_ui()
 		return
-	if is_auto_test or _turn_timed_out:
+	if _turn_timed_out:
 		await _end_turn()
 		return
 	turn_phase = TurnPhase.POST_MOVE
 	_turn_executing = false
+	if is_auto_test:
+		# боты цикла автотеста играют и ход после движения; сценарии завершают ход сразу
+		if _auto_running:
+			await _auto_post_move(idx)
+			if game_over:
+				is_busy = false
+				_prepare_turn_ui()
+				return
+		if is_auto_test: # автотест могли остановить во время действий бота
+			await _end_turn()
+			return
 	if p.is_ai:
 		await _ai_finish_turn()
 		return

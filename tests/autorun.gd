@@ -1,7 +1,9 @@
 extends SceneTree
 # Headless-прогон автотеста: играет N партий подряд без окна и без участия человека.
 # Запуск (из корня репозитория):
-#   $GODOT --headless --path . --script res://tests/autorun.gd -- --games=25   (для баланса: --games=500; с --ai — режим «Против ИИ»)
+#   $GODOT --headless --path . --script res://tests/autorun.gd -- --games=25   (с --ai — режим «Против ИИ»)
+# Большой прогон баланса в несколько процессов: tools/balance.sh (пишет --dump=, складывает --merge=).
+# С --no-defer боты не придерживают силы и артефакты до конца хода: цифры баланса без искажения.
 # Ошибки скриптов (SCRIPT ERROR) печатаются движком в вывод — ищите их grep'ом.
 #
 # Кроме «партия дошла до конца» после каждой партии проверяются инварианты правил,
@@ -27,11 +29,51 @@ func _ai_mode() -> bool:
 func _novice_mode() -> bool:
 	return "--novice" in OS.get_cmdline_user_args()
 
-func _parse_games() -> int:
+func _arg(key: String) -> String:
 	for arg in OS.get_cmdline_user_args():
-		if arg.begins_with("--games="):
-			return maxi(1, arg.trim_prefix("--games=").to_int())
-	return DEFAULT_GAMES
+		if arg.begins_with(key + "="):
+			return arg.trim_prefix(key + "=")
+	return ""
+
+func _parse_games() -> int:
+	var value: String = _arg("--games")
+	return DEFAULT_GAMES if value.is_empty() else maxi(1, value.to_int())
+
+# --dump=<файл>: сохранить итоги прогона, чтобы сложить их с другими
+func _dump(path: String, games: int, finished: int) -> void:
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		push_error("Не записан файл прогона: " + path)
+		violations += 1
+		return
+	f.store_string(JSON.stringify({"games": games, "finished": finished, "violations": violations, "stats": total_stats, "records": records}))
+
+# --merge=<файл,файл,…>: общий отчёт по нескольким прогонам, партии не играются
+func _merge(files: PackedStringArray) -> void:
+	var games: int = 0
+	var finished: int = 0
+	for path in files:
+		var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+		if not (data is Dictionary):
+			push_error("Не прочитан файл прогона: " + path)
+			quit(1)
+			return
+		games += int(data["games"])
+		finished += int(data["finished"])
+		violations += int(data["violations"])
+		for key in data["stats"]:
+			total_stats[key] = int(total_stats.get(key, 0)) + int(data["stats"][key])
+		for r in data["records"]: # числа из JSON — float
+			r["turns"] = int(r["turns"])
+			r["winner"] = int(r["winner"])
+			records.append(r)
+	_report(games, finished)
+
+func _report(games: int, finished: int) -> void:
+	_print_coverage()
+	_print_balance()
+	print(">>> ИТОГ: доиграно %d из %d партий, нарушений инвариантов: %d" % [finished, games, violations])
+	quit(0 if finished == games and violations == 0 else 1)
 
 # Инварианты правил на конец партии
 func _check_invariants(board: Node, game_no: int) -> void:
@@ -208,7 +250,7 @@ func _print_coverage() -> void:
 			not_played.append(aid)
 	for hid in GameData.HEROES.keys():
 		print("    герой    %-18s %d" % [hid, int(total_stats.get("hero:" + hid, 0))])
-	for key in ["portal", "monster:spider", "monster:ash_born", "monster:abyss_king"]:
+	for key in ["portal", "monster:spider", "monster:ash_born", "monster:abyss_king", "post_move_artifact", "post_move_hero", "lair_escape"]:
 		print("    событие  %-18s %d" % [key, int(total_stats.get(key, 0))])
 	if not_played.is_empty():
 		print(">>> сыграны все %d артефактов" % GameData.ARTIFACTS.size())
@@ -216,6 +258,9 @@ func _print_coverage() -> void:
 		print(">>> НЕ сыграны за прогон (не ошибка, но увеличьте --games): %s" % str(not_played))
 
 func _run() -> void:
+	if not _arg("--merge").is_empty():
+		_merge(_arg("--merge").split(",", false))
+		return
 	var games: int = _parse_games()
 	var board = load("res://scenes/game_board.tscn").instantiate()
 	root.add_child(board)
@@ -224,6 +269,8 @@ func _run() -> void:
 	# Первая партия стартует с ручного драфта — выбираем «Случайный драфт»
 	board._modal_selected.emit("__random_all__")
 	board.bot_smart = true # осмысленные боты: силы, артефакты и реакции применяются всегда
+	if "--no-defer" in OS.get_cmdline_user_args():
+		board.auto_defer_chance = 0.0
 	if _ai_mode():
 		board.game_mode = "ai"
 		board.players[1].is_ai = true
@@ -253,7 +300,6 @@ func _run() -> void:
 		if games <= 50 or (g + 1) % 50 == 0:
 			print(">>> ПАРТИЯ %d/%d ЗАВЕРШЕНА, game_over=%s" % [g + 1, games, board.game_over])
 
-	_print_coverage()
-	_print_balance()
-	print(">>> ИТОГ: доиграно %d из %d партий, нарушений инвариантов: %d" % [finished, games, violations])
-	quit(0 if finished == games and violations == 0 else 1)
+	if not _arg("--dump").is_empty():
+		_dump(_arg("--dump"), games, finished)
+	_report(games, finished)
