@@ -31,6 +31,8 @@ grep -c 'SCRIPT ERROR' autorun.log       # must be 0
 
 `docs/PLAN.md` is the local project plan (in Russian): current stages, decisions, placeholders to replace and what the artist still owes. Keep it up to date with every task; a new placeholder goes into its table.
 
+`docs/REFACTORING.md` is the current plan for the refactor and the test online mode (stages, decisions, working rules). Read it before structural work and keep it up to date.
+
 ## Game rules documentation
 
 The full game design lives in `docs/` (in Russian):
@@ -99,17 +101,17 @@ There is one scene, `scenes/game_board.tscn` (root `Node2D` with `scripts/game_b
 - Commit the `*.gd.uid` and `*.import` files. Resources are referenced by `uid://`, and the main scene is set by UID in `project.godot`. `.godot/` is ignored.
 - `.tscn` and `project.godot` are editor-managed text files. Keep hand edits minimal and consistent (for example `unique_id`s and the `ext_resource` ids).
 
-## Workflow, handoff log (`docs/HANDOFF.md`), Notion & art coordination
+## Workflow, handoff log (`docs/HANDOFF.md`) & art coordination
 
 You are the user's single assistant: product thinking, architecture, planning, implementation, tests, docs, review and art/audio coordination all go through you. There is no other agent and no `docs/TASK.md` inbox: the user gives tasks in chat.
 
 - **Language:** talk to the user and write all user-facing documentation in **Russian**; code comments are Russian too.
-- **Planning mode for big tasks:** for new mechanics, architecture changes and integration of art waves, first study the code, `docs/` (`RULES.md`, `HEROES.md`, `ARTIFACTS.md`, `BOARD.md`, `UI.md`), `docs/HANDOFF.md`, `git status`/`git diff` and, when relevant, the Notion roadmap. Ask clarifying questions about ambiguities, put the plan in your reply (start it with **`[PLAN]`**) and change no files, Notion pages or state until the user approves it. Small fixes, bugs and clear one-step requests are done at once.
-- **No unrequested commits:** never run `git commit` or `git push` unless the user explicitly asks; leave changes in the working tree for manual testing and review.
+- **Planning mode for big tasks:** for new mechanics, architecture changes and integration of art waves, first study the code, `docs/` (`RULES.md`, `HEROES.md`, `ARTIFACTS.md`, `BOARD.md`, `UI.md`), `docs/HANDOFF.md` and `git status`/`git diff`. Ask clarifying questions about ambiguities, put the plan in your reply (start it with **`[PLAN]`**) and change no files or state until the user approves it. Small fixes, bugs and clear one-step requests are done at once.
+- **No unrequested commits:** never run `git commit` or `git push` unless the user explicitly asks; leave changes in the working tree for manual testing and review. One exception (user, 2026-12-20): during the refactor, commit to the `refactor/core` branch when all tests are green; pushing and merging still need a request.
 - **Verification:** `--import`, `tests/scenarios.gd`, `tests/autorun.gd -- --games=25` and `-- --games=10 --ai`, and `SCRIPT ERROR` must be 0 (see "Running"). Update the affected `docs/*.md` and `CLAUDE.md` in the same change, refresh the build stamp with `tools/stamp_build.sh` when the task changes the game.
-- **Handoff log:** after finishing a task prepend a short entry to the top of `docs/HANDOFF.md` (keep at most 10 latest entries): date, task ID and title (`YYYY-MM-DD-NN`), git status (uncommitted or commit hash), Notion status, changed files (1 line each), test results, decisions made where the request was silent, and notes for manual review. It is a changelog for the user, not a message to another agent.
-- **Notion («План развития» and the media tracker page «Арт и звук (Медиа-трекер)»):** you keep them in sync with the project. Tick `[x]` only after the user has checked the result by hand and confirmed it. Do not touch Notion beyond that unless the user asks.
+- **Handoff log:** after finishing a task prepend a short entry to the top of `docs/HANDOFF.md` (keep at most 10 latest entries): date, task ID and title (`YYYY-MM-DD-NN`), git status (uncommitted or commit hash), changed files (1 line each), test results, decisions made where the request was silent, and notes for manual review. It is a changelog for the user, not a message to another agent.
+- **Notion is paused** (user, 2026-12-20): do not read or update it; plans and changes are recorded in `docs/` only. Tick `[x]` in `docs/PLAN.md` only after the user has checked the result by hand and confirmed it.
 - **Art and audio coordination (`docs/ART_AND_AUDIO.md`):** the user's friend makes the graphics (ChatGPT) and the sound/music (CC0 libraries and neural networks). You:
-  1. keep the wave and status tracker in `docs/ART_AND_AUDIO.md` (and mirror progress in Notion);
+  1. keep the wave and status tracker in `docs/ART_AND_AUDIO.md`;
   2. prepare clear, portioned briefs for the friend: what and why, one style, sizes, transparency, and the strict rule **«no text on pictures»** (RU + EN);
   3. when the user drops the friend's files into the project (e.g. `assets/incoming/`), check every file visually and technically (style, composition for the circle/card, transparency, resolution, weight, no inscriptions, CC0 licence for audio), give a clear verdict (accept / what to redraw), then integrate accepted files into the game.
