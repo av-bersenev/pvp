@@ -145,6 +145,7 @@ func _run() -> void:
 	await _t_artifact_fx()
 	await _t_replay()
 	await _t_seed() # последним: начинает новые партии, p0 и p1 после него недействительны
+	_t_game_state_core()
 	_t_old_saves() # после него: открытие образцов заменяет игроков, p0 и p1 тоже недействительны
 
 	print(">>> СЦЕНАРИИ: пройдено %d, провалено %d" % [passed, failed])
@@ -1021,6 +1022,60 @@ func _t_voodoo_and_harpoon() -> void:
 	_check(not ("voodoo_doll" in BotAI.artifacts_to_play(board, 0)), "бот не играет куклу, когда у соперника нет артефактов")
 	_give(1, "pathfinder_boots")
 	_check("voodoo_doll" in BotAI.artifacts_to_play(board, 0), "бот играет куклу, когда у соперника есть артефакты")
+
+# Ядро состояния без сцены и без экрана: scripts/core/ (GameState, PlayerState, MatchStats)
+func _t_game_state_core() -> void:
+	print("--- состояние партии без сцены ---")
+	var no_route: Array[Vector2] = []
+	var a := PlayerState.new("Синий Л", "left", null, no_route, Vector2.ZERO)
+	var b := PlayerState.new("Красный П", "right", null, no_route, Vector2.ZERO)
+	a.hero_id = "charlie"
+	b.hero_id = "jane"
+	a.step = 12
+	b.step = 40
+	b.skip_turns = 2
+	b.voodoo = true
+	a.artifacts.append("hero_shield")
+	a.artifact_charges["spellbook"] = 3
+	var gs := GameState.new()
+	gs.players.append(a)
+	gs.players.append(b)
+	gs.available_artifacts.append("diamond_arrow")
+	gs.traps.append({"cell": 55, "owner": 1, "kind": "skeleton", "node": null})
+	gs.current_turn = 1
+	gs.turn_count = 9
+	gs.turn_phase = GameState.TurnPhase.POST_MOVE
+	gs.monster_pending = true
+	MatchStats.count(gs.match_stats, "duels_won", 1)
+	gs.event_log.append({"kind": "got", "player": 0, "id": "hero_shield"})
+	var d: Dictionary = JSON.parse_string(JSON.stringify(gs.to_dict())) # как после записи в файл
+	_check(d["players"].size() == 2 and d["players"][1]["voodoo"] == true and d["players"][0]["artifact_charges"] == {"spellbook": 3.0}, "запись: игроки и их поля")
+	_check(d["traps"] == [{"step": 55.0, "type": "skeleton", "owner_idx": 1.0}] and not JSON.stringify(d).contains("node"), "запись: ловушка без ссылки на значок")
+	_check(int(d["current_player_idx"]) == 1 and int(d["turn_count"]) == 9 and int(d["turn_phase"]) == 1 and d["monster_pending"] == true, "запись: ход, фаза и ждущая атака чудища")
+	# прочитать в пустой объект: игроков и ловушки создаёт экран, здесь — вручную
+	var back := GameState.new()
+	for pd in d["players"]:
+		var q := PlayerState.new(str(pd["base_name"]), str(pd["side"]), null, no_route, Vector2.ZERO)
+		q.apply_dict(pd)
+		back.players.append(q)
+	for t in d["traps"]:
+		back.traps.append({"cell": int(t["step"]), "owner": int(t["owner_idx"]), "kind": str(t["type"]), "node": null})
+	back.apply_dict(d)
+	_check(JSON.stringify(back.to_dict()) == JSON.stringify(gs.to_dict()), "запись и чтение возвращают то же состояние")
+	_check(back.players[0].artifact_charges.get("spellbook") == 3 and back.players[1].voodoo and back.players[1].skip_turns == 2, "чтение: числа стали int, флаги на месте")
+	_check(back.turn_phase == GameState.TurnPhase.POST_MOVE and back.match_stats["duels_won"] == [0, 1], "чтение: фаза хода и счётчики")
+	var old: Dictionary = d.duplicate(true) # самое старое сохранение: нет статистики, журнала, фазы и атаки чудища
+	for key in ["match_stats", "event_log", "turn_phase", "monster_pending"]:
+		old.erase(key)
+	back.apply_dict(old)
+	_check(back.match_stats == MatchStats.empty() and back.event_log.is_empty() and back.turn_phase == GameState.TurnPhase.PRE_ROLL and not back.monster_pending, "чтение старого файла: по умолчанию нули, пусто, до броска")
+	# отпечаток
+	var full_a := {"step": 5, "rng_choices": "x", "recent_events": [1], "decisions": [1, 2], "ai_difficulty": "novice"}
+	var full_b := {"step": 5, "rng_choices": "y", "recent_events": [], "decisions": null, "ai_difficulty": "experienced"}
+	_check(GameState.hash_of(full_a) == GameState.hash_of(full_b), "отпечаток не зависит от устройства и способа игры")
+	full_b["step"] = 6
+	_check(GameState.hash_of(full_a) != GameState.hash_of(full_b), "отпечаток видит разницу в состоянии")
+	_check(MatchStats.from_saved({"monster_hits": [4]})["monster_hits"] == [4, 0] and MatchStats.from_saved({}) == MatchStats.empty(), "счётчики из неполного сохранения")
 
 # Сохранения, снятые до рефакторинга состояния партии (tests/fixtures/): обязаны открываться
 # и записываться тем же текстом, а отпечаток после открытия — совпадать с записанным тогда

@@ -29,7 +29,7 @@ signal _intro_done
 signal _net_halt # не срабатывает никогда: на нём замирает партия, которую нельзя продолжать
 const NET_SILENT_NOTICE: float = 20.0 # с какой секунды тишины соперника показывать отсчёт до победы по неявке
 
-enum TurnPhase { PRE_ROLL, POST_MOVE } # до броска / после движения (до «ЗАВЕРШИТЬ ХОД»)
+const TurnPhase = GameState.TurnPhase # до броска / после движения (до «ЗАВЕРШИТЬ ХОД»)
 const AUTO_SKIP_PAUSE: float = 0.6 # баннер «пропускает ход» (быстрее прежних 1.05 с)
 # Паузы стартового драфта в игровых секундах (на 1x в жизни на четверть дольше)
 const DRAFT_PICK_PAUSE: float = 0.4 # между выборами людей; не даёт двойному клику выбрать за второго
@@ -80,7 +80,6 @@ var victory_again_button: Button
 var victory_portrait: TextureRect
 var victory_stats_grid: GridContainer
 var ai_difficulty: String = "experienced" # сложность бота: "novice" | "experienced" (GameSession.AI_*)
-var match_stats: Dictionary = _empty_match_stats() # счётчики партии по игрокам [0, 1] для экрана итогов
 var player_chip_boxes: Array[HFlowContainer] = []
 var pause_button: Button
 var results_button: Button # «Итоги»: снова открыть статистику законченной партии
@@ -148,11 +147,23 @@ var finish_marker: Node2D
 var _intro_id: int = 0
 var force_cinematic: bool = false # тест анимаций камеры без окна: не пропускать их в headless
 
-var players: Array[PlayerState] = []
-var available_artifacts: Array[String] = [] # каждый артефакт существует в одном экземпляре на партию
-var traps: Array = [] # [{cell: int, owner: int, node: Node2D}]
-
-var turn_phase: int = TurnPhase.PRE_ROLL
+# Данные партии лежат в одном объекте (scripts/core/game_state.gd); прежние имена пересылают в него
+var state := GameState.new()
+var players: Array[PlayerState]:
+	get: return state.players
+	set(value): state.players = value
+var available_artifacts: Array[String]: # каждый артефакт существует в одном экземпляре на партию
+	get: return state.available_artifacts
+	set(value): state.available_artifacts = value
+var traps: Array: # [{cell: int, owner: int, kind: String, node: Node2D}]
+	get: return state.traps
+	set(value): state.traps = value
+var match_stats: Dictionary: # счётчики партии по игрокам [0, 1] для экрана итогов
+	get: return state.match_stats
+	set(value): state.match_stats = value
+var turn_phase: int:
+	get: return state.turn_phase
+	set(value): state.turn_phase = value
 var recent_events: Array[Dictionary] = [] # лента событий: {turn: int, text: String}
 var highlight_layer: BoardHighlights
 var symbols_overlay: Sprite2D # SymbolsOverlay (assets/PvP_Symbols.png)
@@ -170,7 +181,9 @@ var _turn_time_left: float = 0.0
 var _turn_timer_key: String = "" # «номер хода:игрок», для которого заведён таймер
 var _turn_timer_limit: int = 0
 var _turn_timed_out: bool = false
-var _monster_pending: bool = false # ходящий встал в логово: чудище нападёт в конце хода, если он не уйдёт
+var _monster_pending: bool: # ходящий встал в логово: чудище нападёт в конце хода, если он не уйдёт
+	get: return state.monster_pending
+	set(value): state.monster_pending = value
 var _timeout_pending: bool = false # ждём освобождения партии, чтобы сделать автоход
 var _modal_who: int = -1 # кому адресовано открытое окно или выбор цели
 var _modal_timeout_call: Callable # чем закрыть окно по тайм-ауту; считается, только если время вышло
@@ -191,7 +204,9 @@ var _event_indicator: Label
 var _event_tween: Tween
 var _events_open: bool = false
 
-var current_turn: int = 0
+var current_turn: int:
+	get: return state.current_turn
+	set(value): state.current_turn = value
 var is_busy: bool = false
 var is_modal_open: bool = false
 var game_over: bool = false
@@ -223,8 +238,12 @@ var test_rolls: Array[int] = []
 var test_choices: Array = []
 var last_modal_options: Array = [] # опции последнего окна (проверка, что в выборе все артефакты)
 var bot_smart: bool = false # осмысленные боты (tests/autorun.gd): силы, артефакты и реакции применяются всегда
-var event_log: Array = [] # журнал для статистики баланса: {kind: got|used|hero, player, id}
-var turn_count: int = 0 # ходов в текущей партии (включая пропущенные)
+var event_log: Array: # журнал для статистики баланса: {kind: got|used|hero, player, id}
+	get: return state.event_log
+	set(value): state.event_log = value
+var turn_count: int: # ходов в текущей партии (включая пропущенные)
+	get: return state.turn_count
+	set(value): state.turn_count = value
 var play_stats: Dictionary = {} # счётчики событий партии для автотеста: ключ -> сколько раз
 
 func _ready() -> void:
@@ -1136,10 +1155,7 @@ func _share_decision(extra: Dictionary = {}) -> void:
 
 # Отпечаток партии без того, что у телефонов может различаться
 func state_hash() -> String:
-	var state: Dictionary = _serialize_state()
-	for key in ["rng_choices", "recent_events", "decisions", "ai_difficulty"]:
-		state.erase(key)
-	return JSON.stringify(state).md5_text()
+	return GameState.hash_of(_serialize_state())
 
 # Ответ соперника на вопрос игры: ждём его из сети и записываем, как свой
 func _remote_answer(about: Dictionary, who: int, options: Array) -> Variant:
@@ -3896,32 +3912,17 @@ func _autosave() -> void:
 	SaveManager.write(_serialize_state())
 
 func _serialize_state() -> Dictionary:
-	var plist: Array = []
-	for p in players:
-		plist.append(p.to_dict())
-	var tlist: Array = []
-	for t in traps:
-		tlist.append({"step": t["cell"], "type": t["kind"], "owner_idx": t["owner"]})
-	return {
-		"save_version": SaveManager.SAVE_VERSION,
-		"mode": game_mode,
-		"ai_difficulty": ai_difficulty,
-		"match_stats": match_stats.duplicate(true),
-		"turn_count": turn_count,
-		"current_player_idx": current_turn,
-		"players": plist,
-		"available_artifacts": available_artifacts.duplicate(),
-		"traps": tlist,
-		"event_log": event_log.duplicate(true),
-		"turn_phase": turn_phase,
-		"monster_pending": _monster_pending,
-		"seed": game_seed,
-		"rng_rules": rng_rules.state_text(),
-		"rng_choices": rng_choices.state_text(),
-		"auto_draft": _auto_draft,
-		"decisions": decision_log.entries.duplicate(true) if decision_log.complete else null,
-		"recent_events": recent_events.slice(maxi(0, recent_events.size() - RECENT_SAVED)).duplicate(true),
-	}
+	var d: Dictionary = state.to_dict()
+	d["save_version"] = SaveManager.SAVE_VERSION
+	d["mode"] = game_mode
+	d["ai_difficulty"] = ai_difficulty
+	d["seed"] = game_seed
+	d["rng_rules"] = rng_rules.state_text()
+	d["rng_choices"] = rng_choices.state_text()
+	d["auto_draft"] = _auto_draft
+	d["decisions"] = decision_log.entries.duplicate(true) if decision_log.complete else null
+	d["recent_events"] = recent_events.slice(maxi(0, recent_events.size() - RECENT_SAVED)).duplicate(true)
+	return d
 
 # Восстановить состояние из словаря (уже проверенного SaveManager.validate). Числа из JSON — float, приводим к int.
 func _restore_state(d: Dictionary) -> void:
@@ -3940,7 +3941,6 @@ func _restore_state(d: Dictionary) -> void:
 	decision_log.complete = saved_decisions is Array
 	ai_difficulty = "novice" if str(d.get("ai_difficulty", "")) == "novice" else "experienced"
 	_reset_onboarding()
-	match_stats = MatchStats.from_saved(d.get("match_stats", {})) # в старых сохранениях нет — нули
 	_clear_traps()
 	var left_route: Array[Vector2] = _build_route(path_p1_node)
 	var right_route: Array[Vector2] = _build_route(path_p2_node)
@@ -3954,19 +3954,10 @@ func _restore_state(d: Dictionary) -> void:
 		p.sprite.global_position = p.route[p.step] + p.offset
 		_make_actor(p)
 		players.append(p)
-	available_artifacts.clear()
-	for aid in d["available_artifacts"]:
-		available_artifacts.append(str(aid))
 	for t in d["traps"]:
 		_spawn_trap(int(t["step"]), int(t["owner_idx"]), str(t["type"]))
-	turn_count = int(d["turn_count"])
-	current_turn = int(d["current_player_idx"])
-	event_log.clear()
-	for e in d.get("event_log", []):
-		event_log.append({"kind": str(e.get("kind", "")), "player": int(e.get("player", 0)), "id": str(e.get("id", ""))})
 	_reset_turn_state()
-	turn_phase = TurnPhase.POST_MOVE if int(d.get("turn_phase", 0)) == TurnPhase.POST_MOVE else TurnPhase.PRE_ROLL
-	_monster_pending = bool(d.get("monster_pending", false))
+	state.apply_dict(d) # остальное состояние: пул, ход и его фаза, счётчики, журнал баланса
 	recent_events.clear()
 	for e in d.get("recent_events", []):
 		recent_events.append({"turn": int(e.get("turn", 0)), "text": str(e.get("text", ""))})
