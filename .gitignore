@@ -10,3 +10,6 @@ build/
 docs/COLLABORATION_PLAN.md
 
 __pycache__/
+
+# Адрес и доступ к своему серверу: только локально
+tools/server.local

@@ -20,6 +20,9 @@ tools/test_all.sh                        # every check at once (~1 min): import,
 tools/build_web.sh [serve]               # web build in build/web (browser test only; `serve` opens 127.0.0.1:8060)
 tools/test_net.sh                        # online only (~25 s, part of test_all): relay unit tests, room screen (tests/lobby.gd), two headless copies per game
 tools/online_local.sh                    # two game windows on this Mac playing through a local relay (manual check)
+tools/deploy_server.sh [setup|firewall|rollback]  # put the web build and the relay on the rented server; address lives in git-ignored tools/server.local (docs/SERVER.md)
+tools/check_server.sh                    # outside check of that server: page, engine, certificate, room create/close
+SERVER_URL=https://… tools/test_net.sh   # the networked games and the room screen through a real server
 tools/test_all.sh --update-golden        # rewrite tests/golden/ (only after a deliberate change of rules, bot logic or log text)
 tools/balance.sh 500                     # balance tables, 500 games in 4 parallel processes (~3 min); baseline in docs/BALANCE.md
 
@@ -50,6 +53,7 @@ The full game design lives in `docs/` (in Russian):
 - [`docs/ARTIFACTS.md`](docs/ARTIFACTS.md): all 18 artifacts.
 - [`docs/BOARD.md`](docs/BOARD.md): route layout and cell effects.
 - [`docs/UI.md`](docs/UI.md): board layers, camera, HUD, trap and finish markers.
+- [`docs/SERVER.md`](docs/SERVER.md): the rented test server (Caddy + `relay.py`), deploy, rollback, limits. Never write its address or keys into the repo.
 
 **Before changing any game mechanic, read the matching file in `docs/` first.** When you change game logic, update both the code and the docs in the same change, so they never diverge.
 

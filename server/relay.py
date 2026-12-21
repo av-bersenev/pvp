@@ -70,6 +70,7 @@ class Rooms:
     def __init__(self):
         self.lock = threading.Lock()
         self.rooms = {}
+        self.log = lambda text: None  # main() включает запись в журнал службы; в проверках она молчит
 
     def create(self, body):
         build, seed = body.get("build"), body.get("seed")
@@ -83,6 +84,7 @@ class Rooms:
             now = time.time()
             for code in [c for c, r in self.rooms.items() if now - r["seen"] > ROOM_TTL]:
                 del self.rooms[code]
+                self.log("комната %s устарела и удалена" % code)
             if len(self.rooms) >= MAX_ROOMS:
                 raise Refused(503, "no_free_rooms")
             if wanted in self.rooms:
@@ -93,6 +95,7 @@ class Rooms:
             token = secrets.token_hex(16)
             self.rooms[code] = {"build": build, "seed": seed, "options": options, "tokens": [token],
                                 "entries": [], "seen": now}
+        self.log("комната %s создана, настройки %s, всего комнат %d" % (code, options, len(self.rooms)))
         return {"code": code, "token": token, "player": 0, "seed": seed, "options": options}
 
     def join(self, code, body):
@@ -104,6 +107,7 @@ class Rooms:
                 raise Refused(409, "room_full")
             token = secrets.token_hex(16)
             room["tokens"].append(token)
+            self.log("в комнату %s вошёл второй игрок" % code)
             return {"code": code, "token": token, "player": 1, "seed": room["seed"], "options": room["options"]}
 
     def close(self, code, token):
@@ -113,6 +117,7 @@ class Rooms:
             if len(room["tokens"]) > 1:
                 raise Refused(409, "room_busy")
             del self.rooms[code]
+            self.log("комната %s закрыта создателем" % code)
             return {}
 
     def read(self, code, token, start):
@@ -279,6 +284,7 @@ def main():
     if args.static and not os.path.isdir(args.static):
         parser.error("нет папки " + args.static)
     server = make_server(args.host, args.port, args.static)
+    server.rooms.log = lambda text: print(text, flush=True)
     print("relay: http://%s:%d" % (args.host, server.server_address[1]), flush=True)
     try:
         server.serve_forever()

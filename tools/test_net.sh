@@ -5,11 +5,19 @@
 # Перед партиями — экран комнаты (tests/lobby.gd) против того же ретранслятора. Лимит хода
 # задаёт создатель комнаты (по кругу 30, 45, 60 и «без лимита»): обе стороны обязаны получить его.
 # GAMES=N — сколько партий, FIRST_SEED=N — номер первой. Код выхода 0 — всё зелёное.
+# SERVER_URL=https://… — не поднимать свой ретранслятор, а играть через настоящий сервер (боевая проверка):
+# проверки самого ретранслятора пропускаются, комнаты получают случайный префикс, опрос реже (POLL=секунды).
 cd "$(dirname "$0")/.." || exit 1
 GODOT="${GODOT:-/Applications/Godot.app/Contents/MacOS/Godot}"
 LOG_DIR="${LOG_DIR:-$(mktemp -d)}"
 GAMES="${GAMES:-4}"
 FIRST_SEED="${FIRST_SEED:-501}"
+POLL="${POLL:-0.02}"
+ROOM_PREFIX=NET
+if [ -n "$SERVER_URL" ]; then
+	ROOM_PREFIX="N$(LC_ALL=C tr -dc 'A-Z0-9' </dev/urandom | head -c 4)"
+	POLL="${POLL_REMOTE:-0.15}"
+fi
 export PYTHONDONTWRITEBYTECODE=1
 
 if [ -z "$SKIP_IMPORT" ]; then
@@ -17,24 +25,28 @@ if [ -z "$SKIP_IMPORT" ]; then
 fi
 
 failed=0
-if ! python3 server/test_relay.py >"$LOG_DIR/relay_test.log" 2>&1; then
-	echo "FAIL: проверки ретранслятора"
-	tail -20 "$LOG_DIR/relay_test.log"
-	failed=1
-fi
+if [ -n "$SERVER_URL" ]; then
+	url="$SERVER_URL"
+else
+	if ! python3 server/test_relay.py >"$LOG_DIR/relay_test.log" 2>&1; then
+		echo "FAIL: проверки ретранслятора"
+		tail -20 "$LOG_DIR/relay_test.log"
+		failed=1
+	fi
 
-python3 -u server/relay.py --port 0 >"$LOG_DIR/relay.log" 2>&1 &
-relay=$!
-trap 'kill $relay 2>/dev/null' EXIT INT TERM
-url=""
-for _ in 1 2 3 4 5 6 7 8 9 10; do
-	url=$(sed -n 's/^relay: //p' "$LOG_DIR/relay.log")
-	[ -n "$url" ] && break
-	sleep 0.3
-done
-if [ -z "$url" ]; then
-	echo "FAIL: ретранслятор не запустился"
-	exit 1
+	python3 -u server/relay.py --port 0 >"$LOG_DIR/relay.log" 2>&1 &
+	relay=$!
+	trap 'kill $relay 2>/dev/null' EXIT INT TERM
+	url=""
+	for _ in 1 2 3 4 5 6 7 8 9 10; do
+		url=$(sed -n 's/^relay: //p' "$LOG_DIR/relay.log")
+		[ -n "$url" ] && break
+		sleep 0.3
+	done
+	if [ -z "$url" ]; then
+		echo "FAIL: ретранслятор не запустился"
+		exit 1
+	fi
 fi
 
 # экран «Игра по сети»: создание, вход, ошибки, отмена, ссылка-приглашение
@@ -52,7 +64,7 @@ side() { # роль, номер партии, имя журнала, прочи�
 	name=$3
 	shift 3
 	exec perl -e 'alarm shift; exec @ARGV' 180 "$GODOT" --headless --path . --script res://tests/net_client.gd -- \
-		--role="$role" --seed="$seed" --server="$url" --room="NET$name" --out="$LOG_DIR/net_${name}_$role.txt" "$@" \
+		--role="$role" --seed="$seed" --server="$url" --room="$ROOM_PREFIX$name" --poll="$POLL" --out="$LOG_DIR/net_${name}_$role.txt" "$@" \
 		>"$LOG_DIR/net_${name}_$role.log" 2>&1
 }
 

@@ -1,7 +1,7 @@
 extends SceneTree
 # Одна сторона партии по сети для tools/test_net.sh: играет за своего игрока как человек —
 # жмёт кнопки, отвечает в окнах, открывает паузу и иногда даёт истечь таймеру.
-#   -- --role=host|join --server=URL --room=КОД --seed=N --out=ФАЙЛ [--sabotage=N] [--turn=СЕК]
+#   -- --role=host|join --server=URL --room=КОД --seed=N --out=ФАЙЛ [--sabotage=N] [--turn=СЕК] [--poll=СЕК]
 # --turn=СЕК: создатель комнаты задаёт лимит хода, обе стороны обязаны получить именно его.
 # В ФАЙЛ пишутся журнал партии, список решений и отпечаток конца: у обеих сторон они обязаны совпасть.
 # --sabotage=N после N-го решения портит своё состояние — расхождение должно быть замечено.
@@ -67,7 +67,7 @@ func _run() -> void:
 	Engine.time_scale = TEST_TIME_SCALE
 	var board: Node = load("res://scenes/game_board.tscn").instantiate()
 	root.add_child(board)
-	board.net.poll_interval = 0.02
+	board.net.poll_interval = _arg("poll").to_float() if not _arg("poll").is_empty() else 0.02
 	if not _arg("turn").is_empty() and board._turn_limit() != _arg("turn").to_int():
 		print(">>> ЛИМИТ ХОДА НЕ СОВПАЛ: ждали %s, у партии %d" % [_arg("turn"), board._turn_limit()])
 		quit(2)
