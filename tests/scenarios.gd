@@ -147,7 +147,7 @@ func _run() -> void:
 	await _t_replay()
 	await _t_seed() # последним: начинает новые партии, p0 и p1 после него недействительны
 	_t_game_state_core()
-	_t_rules_without_scene()
+	await _t_rules_without_scene()
 	_t_old_saves() # после него: открытие образцов заменяет игроков, p0 и p1 тоже недействительны
 
 	print(">>> СЦЕНАРИИ: пройдено %d, провалено %d" % [passed, failed])
@@ -1249,6 +1249,32 @@ func _t_rules_without_scene() -> void:
 	ctx.stat("x")
 	ctx.stat("x")
 	_check(ctx.play_stats["x"] == 2, "счётчик событий автотеста")
+
+	# ход целиком: пропуск, бросок со шагом, конец хода
+	var ts := GameState.new()
+	for i in 2:
+		ts.players.append(PlayerState.new("Синий Л" if i == 0 else "Красный П", "left" if i == 0 else "right", null, no_route, Vector2.ZERO))
+		ts.players[i].hero_id = "charlie" if i == 0 else "chuck"
+	ts.players[0].step = 40
+	ts.players[1].step = 50
+	ts.current_turn = 0
+	ts.players[0].skip_turns = 2
+	var tctx := RulesContext.new(ts, RulesView.new(), GameRng.new(), [] as Array[int], {})
+	var out: int = await TurnRules.play(tctx, 0, false)
+	_check(out == TurnRules.Outcome.SKIPPED and ts.players[0].skip_turns == 1 and ts.skipped_turn and ts.turn_count == 1, "ход: пропуск уменьшает счётчик и помечает ход пропущенным")
+	ts.players[0].voodoo = true
+	ts.players[1].guard_active = true
+	await TurnRules.finish(tctx)
+	_check(ts.current_turn == 1 and ts.turn_phase == GameState.TurnPhase.PRE_ROLL and not ts.skipped_turn, "конец хода: ход перешёл, флаг пропуска снят")
+	_check(ts.players[0].voodoo and not ts.players[0].guard_active, "конец хода: на пропущенном ходу Кукла Вуду не тратится")
+	_check(not ts.players[1].guard_active, "конец хода: «Сторожевой пёс» снимается, когда соперник закончил свой ход")
+	ts.current_turn = 0
+	ts.players[0].skip_turns = 0
+	tctx.test_rolls.append(3)
+	out = await TurnRules.play(tctx, 0, false)
+	_check(out == TurnRules.Outcome.MOVED and ts.players[0].step == 43 and ts.turn_phase == GameState.TurnPhase.POST_MOVE, "ход: бросок 3 — герой на клетке 43, фаза «после движения»")
+	await TurnRules.finish(tctx)
+	_check(ts.current_turn == 1 and ts.players[0].voodoo == false and not ts.players[1].guard_active, "конец хода: Кукла Вуду снята после настоящего хода")
 
 # Сохранения, снятые до рефакторинга состояния партии (tests/fixtures/): обязаны открываться
 # и записываться тем же текстом, а отпечаток после открытия — совпадать с записанным тогда

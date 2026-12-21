@@ -220,7 +220,9 @@ var is_auto_test: bool = false
 var net: NetSession = null # партия по сети; null — обычная
 var net_error: String = "" # непустая — сетевая партия остановлена
 var _net_banner: Label # полоса «нет связи» / «соперник не на связи»
-var _skipped_turn: bool = false # идущий ход пропущен: Кукла Вуду на нём не тратится
+var _skipped_turn: bool: # идущий ход пропущен: Кукла Вуду на нём не тратится (не сохраняется)
+	get: return state.skipped_turn
+	set(value): state.skipped_turn = value
 var _rejoin_cover: CanvasLayer # занавес «Возвращаем вас в партию…»
 var _replay_speed: float = 1.0 # скорость игры до повтора
 var _replay_live: bool = false # повтор записи закончился посреди действия и передал партию живой игре
@@ -884,10 +886,6 @@ func _draft_timeout_choice(options: Array, use_grid: bool) -> Variant:
 				return aid
 	return _timeout_choice(options, use_grid)
 
-# Безопасная проверка отмены: значения опций бывают int/bool/String,
-# а сравнение int == String в Godot 4 — ошибка выполнения.
-func _is_cancel(val: Variant) -> bool:
-	return RulesContext.is_cancel(val)
 
 # Перед выходом в меню: законченную партию не оставляем в «Продолжить», идущую сохраняем
 func _save_before_menu() -> void:
@@ -930,8 +928,6 @@ static func _empty_match_stats() -> Dictionary:
 func _reset_match_stats() -> void:
 	match_stats = MatchStats.empty()
 
-func _count_stat(key: String, player_idx: int) -> void:
-	state.count_stat(key, player_idx)
 
 func _seed_game(value: int) -> void:
 	game_seed = value
@@ -1604,25 +1600,10 @@ func _end_turn() -> void:
 	_leave_onboarding()
 	is_busy = true
 	_set_main_buttons_disabled(true)
-	if _monster_pending:
-		_monster_pending = false
-		var monster_id: String = GameData.monster_at(players[current_turn].step)
-		if not monster_id.is_empty():
-			await _begin_turn_zoom(current_turn)
-			await _monster_attack(current_turn, monster_id)
-			await _end_turn_zoom()
-		else:
-			_stat("lair_escape")
-	var opp: PlayerState = players[1 - current_turn]
-	opp.guard_active = false
-	if not _skipped_turn:
-		players[current_turn].voodoo = false # Кукла Вуду отработала весь этот ход (пропущенный ход её не тратит)
-	_skipped_turn = false
-	turn_phase = TurnPhase.PRE_ROLL
+	await TurnRules.finish(ctx) # атака чудища, сброс одноходовых эффектов, передача хода
 	_turn_executing = false
 	_turn_timed_out = false
 	_timeout_pending = false
-	current_turn = 1 - current_turn
 	is_busy = false
 	_prepare_turn_ui()
 
@@ -1858,43 +1839,6 @@ func _refresh_hero_slots() -> void:
 		if i == current_turn:
 			hud.set_avatar(texture, initial, _token_color(p))
 
-# Артефакты, доступные для выбора: «подземные» открываются только с Портала и в Подземелье
-# Правила без ожиданий лежат в scripts/core/rules/*_rules.gd; здесь переходники с прежними именами
-func _artifact_pool(allow_dungeon: bool) -> Array[String]:
-	return ArtifactRules.pool(state, allow_dungeon)
-
-func _grant_artifact_choice(player_idx: int, title: String, starter: bool = false, allow_dungeon: bool = false) -> void:
-	await ArtifactRules.grant_choice(ctx, player_idx, title, starter, allow_dungeon)
-
-
-func _use_artifact(player_idx: int, aid: String, reactive: bool = false) -> bool:
-	return await ArtifactRules.use(ctx, player_idx, aid, reactive)
-
-
-# --- СИЛЫ ГЕРОЕВ (МОЖНО В СВОЙ И В ЧУЖОЙ ХОД) ---
-# Почему сила героя сейчас недоступна ("" — можно применять).
-# Общая проверка для окна героя и для автотеста.
-func _hero_power_block_reason(player_idx: int) -> String:
-	return HeroRules.power_block_reason(state, player_idx)
-
-func _activate_hero_power(player_idx: int) -> void:
-	await HeroRules.activate(ctx, player_idx)
-
-
-func _has_trap_at(cell_idx: int) -> bool:
-	return MoveRules.has_trap_at(state, cell_idx)
-
-func _remove_trap(trap: Dictionary) -> void:
-	TrapRules.remove(ctx, trap)
-
-
-func _clear_traps() -> void:
-	TrapRules.clear(ctx)
-
-
-func _roll_dice_for(player_idx: int, is_turn_roll: bool = false) -> int:
-	return await DiceRules.roll_dice_for(ctx, player_idx, is_turn_roll)
-
 
 # Ход: бросок идёт на обычном виде карты, камера приближается к герою уже при движении (_move_player_to)
 func _execute_turn() -> void:
@@ -1905,58 +1849,27 @@ func _execute_turn_body() -> void:
 	var p: PlayerState = players[idx]
 	_leave_onboarding()
 	is_busy = true
-	turn_count += 1
 	_turn_executing = true
 	_set_main_buttons_disabled(true)
 
-	if p.skip_turns > 0:
-		p.skip_turns -= 1
-		_skipped_turn = true
-		if _skip_announced:
-			_skip_announced = false
-		else:
-			_push_event(I18n.t("log.skipped") % [p.display_name(), p.skip_turns])
-		print("%s пропустил ход (осталось: %d)" % [p.display_name(), p.skip_turns])
+	# правила хода — в TurnRules.play; здесь только то, что касается экрана, таймеров, ИИ и автотеста
+	var announced: bool = _skip_announced
+	_skip_announced = false
+	var outcome: int = await TurnRules.play(ctx, idx, announced)
+	if outcome == TurnRules.Outcome.SKIPPED:
 		if is_auto_test:
 			await get_tree().create_timer(0.45).timeout
 		await _end_turn()
 		return
-	_skip_announced = false
-
-	# Окно реакции соперника перед броском: Сфера безмолвия / Корона власти
-	turn_cancelled = false
-	await _turn_start_window(idx)
-	if turn_cancelled:
-		turn_cancelled = false
-		_push_event(I18n.t("log.silence") % p.display_name())
-		print("Сфера безмолвия: ход %s отменён" % p.display_name())
-		await _wait_readable(0.6, _take_event_text())
-		p.fixed_roll = 0
-		p.double_next_roll = false
-		p.advantage_next_roll = false
-		_monster_pending = false # отменённый ход не заканчивается атакой чудища
+	if outcome == TurnRules.Outcome.CANCELLED:
 		await _end_turn()
 		return
-	
-	var dice: int = await _roll_dice_for(idx, true)
-	var target_step: int = p.step + dice
 
-	_push_event(I18n.t("log.rolled") % [p.display_name(), dice])
-	print("%s бросил %d (%d -> %d)" % [p.display_name(), dice, p.step, mini(target_step, p.route.size() - 1)])
-
-	if dice > 0:
-		await _move_player_to(idx, target_step)
-	else:
-		# 0 шагов: герой стоит на месте, эффект клетки повторно не срабатывает
-		_push_event(I18n.t("log.rolled0") % p.display_name())
-		await _wait_readable(0.7, _take_event_text())
-
-	if game_over:
+	if outcome == TurnRules.Outcome.GAME_OVER:
 		_turn_executing = false
 		is_busy = false
 		_prepare_turn_ui()
 		return
-	turn_phase = TurnPhase.POST_MOVE
 	_turn_executing = false
 	if replay != null: # дальше решает запись
 		is_busy = false
@@ -1981,22 +1894,6 @@ func _execute_turn_body() -> void:
 		return
 	is_busy = false
 	_prepare_turn_ui()
-
-# Куда на самом деле придёт герой: границы маршрута, портал и «Сторожевой пёс».
-# Возвращает {step, via_portal, blocked}. Общий расчёт для движения и подсветки клеток.
-func _resolve_destination(player_idx: int, new_step: int, is_teleport: bool = false) -> Dictionary:
-	return MoveRules.resolve_destination(state, player_idx, new_step, is_teleport)
-
-func _move_player_to(player_idx: int, new_step: int, is_teleport: bool = false, chain_depth: int = 0) -> void:
-	await MoveRules.move_player_to(ctx, player_idx, new_step, is_teleport, chain_depth)
-
-
-func _move_player_body(player_idx: int, new_step: int, is_teleport: bool = false, chain_depth: int = 0) -> void:
-	await MoveRules.move_player_body(ctx, player_idx, new_step, is_teleport, chain_depth)
-
-
-func _arrive_at_cell(player_idx: int, chain_depth: int = 0) -> void:
-	await MoveRules.arrive_at_cell(ctx, player_idx, chain_depth)
 
 
 # Плавная ходьба по клеткам от from_step до to_step (вперёд или назад)
@@ -2226,9 +2123,6 @@ func _animate_jump(p: PlayerState, to_step: int) -> void:
 	await tween.finished
 	await p.actor.play_teleport_in()
 
-func _swap_places(player_idx: int) -> void:
-	await MoveRules.swap_places(ctx, player_idx)
-
 
 # Короткая тряска камеры при ударе чудища
 func _shake_camera(strength: float = 7.0) -> void:
@@ -2251,44 +2145,10 @@ func _fx_monster_lunge(monster_id: String, target_pos: Vector2) -> void:
 		return
 	await world_animator.play_monster_attack(monster_id, target_pos)
 
-func _monster_attack(player_idx: int, monster_id: String) -> void:
-	await MonsterRules.attack(ctx, player_idx, monster_id)
-
-
-func _get_cell_effect(p: PlayerState) -> Dictionary:
-	return MoveRules.cell_effect(p)
-
-func _resolve_cell_effect(player_idx: int, chain_depth: int) -> void:
-	await CellRules.resolve_cell_effect(ctx, player_idx, chain_depth)
-
 
 func _show_duel_dice(p_a: PlayerState, roll_a: int, p_b: PlayerState, roll_b: int, title: String = "") -> void:
 	if dice_overlay != null:
 		await dice_overlay.show_duel_roll(p_a.display_name(), _token_color(p_a), roll_a, p_b.display_name(), _token_color(p_b), roll_b, roll_a == roll_b, title)
-
-func _run_duel(initiator_idx: int, is_richard_duel: bool = false, chain_depth: int = 0) -> void:
-	await CellRules.run_duel(ctx, initiator_idx, is_richard_duel, chain_depth)
-
-
-# Расстояние между героями на общем треке (клетки 32–90). -1, если кто-то из них ещё на личной ветке:
-# левая и правая ветки — разные дорожки, герои на них не пересекаются.
-func _shared_distance(player_idx: int) -> int:
-	return MoveRules.shared_distance(state, player_idx)
-
-func _give_artifact(player_idx: int, aid: String) -> void:
-	ArtifactRules.give(state, player_idx, aid)
-
-func _artifact_title(player_idx: int, aid: String) -> String:
-	return ArtifactRules.title(state, player_idx, aid)
-
-func _artifact_block_reason(player_idx: int, aid: String, reactive: bool = false) -> String:
-	return ArtifactRules.block_reason(state, player_idx, aid, reactive)
-
-func _voodoo_blocks(player_idx: int) -> bool:
-	return ArtifactRules.voodoo_blocks(state, player_idx)
-
-func _spawn_trap(cell_idx: int, owner_idx: int, kind: String) -> void:
-	TrapRules.spawn(ctx, cell_idx, owner_idx, kind)
 
 
 # Значок ловушки на карте (показ); правила знают о ловушке только запись в traps
@@ -2421,6 +2281,99 @@ func _build_finish_marker() -> void:
 		tw.tween_property(finish_marker, "scale", Vector2(1.12, 1.12), 0.8).set_trans(Tween.TRANS_SINE)
 		tw.tween_property(finish_marker, "scale", Vector2.ONE, 0.8).set_trans(Tween.TRANS_SINE)
 
+
+# --- ПРАВИЛА ПАРТИИ: переходники ---
+# Сами правила лежат в scripts/core/rules/*_rules.gd (статические функции над RulesContext: состояние партии + пульт к экрану).
+# Здесь остались однострочные переходники под прежними именами: их зовут тесты, ИИ, автотест и сеть.
+
+# Безопасная проверка отмены: значения опций бывают int/bool/String,
+# а сравнение int == String в Godot 4 — ошибка выполнения.
+func _is_cancel(val: Variant) -> bool:
+	return RulesContext.is_cancel(val)
+
+func _count_stat(key: String, player_idx: int) -> void:
+	state.count_stat(key, player_idx)
+
+# Артефакты, доступные для выбора: «подземные» открываются только с Портала и в Подземелье
+# Правила без ожиданий лежат в scripts/core/rules/*_rules.gd; здесь переходники с прежними именами
+func _artifact_pool(allow_dungeon: bool) -> Array[String]:
+	return ArtifactRules.pool(state, allow_dungeon)
+
+func _grant_artifact_choice(player_idx: int, title: String, starter: bool = false, allow_dungeon: bool = false) -> void:
+	await ArtifactRules.grant_choice(ctx, player_idx, title, starter, allow_dungeon)
+
+func _use_artifact(player_idx: int, aid: String, reactive: bool = false) -> bool:
+	return await ArtifactRules.use(ctx, player_idx, aid, reactive)
+
+# Почему сила героя сейчас недоступна ("" — можно применять).
+# Общая проверка для окна героя и для автотеста.
+func _hero_power_block_reason(player_idx: int) -> String:
+	return HeroRules.power_block_reason(state, player_idx)
+
+func _activate_hero_power(player_idx: int) -> void:
+	await HeroRules.activate(ctx, player_idx)
+
+func _has_trap_at(cell_idx: int) -> bool:
+	return MoveRules.has_trap_at(state, cell_idx)
+
+func _remove_trap(trap: Dictionary) -> void:
+	TrapRules.remove(ctx, trap)
+
+func _clear_traps() -> void:
+	TrapRules.clear(ctx)
+
+func _roll_dice_for(player_idx: int, is_turn_roll: bool = false) -> int:
+	return await DiceRules.roll_dice_for(ctx, player_idx, is_turn_roll)
+
+# Куда на самом деле придёт герой: границы маршрута, портал и «Сторожевой пёс».
+# Возвращает {step, via_portal, blocked}. Общий расчёт для движения и подсветки клеток.
+func _resolve_destination(player_idx: int, new_step: int, is_teleport: bool = false) -> Dictionary:
+	return MoveRules.resolve_destination(state, player_idx, new_step, is_teleport)
+
+func _move_player_to(player_idx: int, new_step: int, is_teleport: bool = false, chain_depth: int = 0) -> void:
+	await MoveRules.move_player_to(ctx, player_idx, new_step, is_teleport, chain_depth)
+
+func _move_player_body(player_idx: int, new_step: int, is_teleport: bool = false, chain_depth: int = 0) -> void:
+	await MoveRules.move_player_body(ctx, player_idx, new_step, is_teleport, chain_depth)
+
+func _arrive_at_cell(player_idx: int, chain_depth: int = 0) -> void:
+	await MoveRules.arrive_at_cell(ctx, player_idx, chain_depth)
+
+func _swap_places(player_idx: int) -> void:
+	await MoveRules.swap_places(ctx, player_idx)
+
+func _monster_attack(player_idx: int, monster_id: String) -> void:
+	await MonsterRules.attack(ctx, player_idx, monster_id)
+
+func _get_cell_effect(p: PlayerState) -> Dictionary:
+	return MoveRules.cell_effect(p)
+
+func _resolve_cell_effect(player_idx: int, chain_depth: int) -> void:
+	await CellRules.resolve_cell_effect(ctx, player_idx, chain_depth)
+
+func _run_duel(initiator_idx: int, is_richard_duel: bool = false, chain_depth: int = 0) -> void:
+	await CellRules.run_duel(ctx, initiator_idx, is_richard_duel, chain_depth)
+
+# Расстояние между героями на общем треке (клетки 32–90). -1, если кто-то из них ещё на личной ветке:
+# левая и правая ветки — разные дорожки, герои на них не пересекаются.
+func _shared_distance(player_idx: int) -> int:
+	return MoveRules.shared_distance(state, player_idx)
+
+func _give_artifact(player_idx: int, aid: String) -> void:
+	ArtifactRules.give(state, player_idx, aid)
+
+func _artifact_title(player_idx: int, aid: String) -> String:
+	return ArtifactRules.title(state, player_idx, aid)
+
+func _artifact_block_reason(player_idx: int, aid: String, reactive: bool = false) -> String:
+	return ArtifactRules.block_reason(state, player_idx, aid, reactive)
+
+func _voodoo_blocks(player_idx: int) -> bool:
+	return ArtifactRules.voodoo_blocks(state, player_idx)
+
+func _spawn_trap(cell_idx: int, owner_idx: int, kind: String) -> void:
+	TrapRules.spawn(ctx, cell_idx, owner_idx, kind)
+
 # Один бросок d6 (в тестах значения можно подменить через test_rolls)
 func _base_roll() -> int:
 	return ctx.base_roll()
@@ -2431,23 +2384,20 @@ func _consume_artifact(player_idx: int, aid: String) -> void:
 func _artifact_negated(actor_idx: int, aid: String) -> bool:
 	return await ReactionRules.artifact_negated(ctx, actor_idx, aid)
 
-
 func _hero_negated(hero_owner_idx: int) -> bool:
 	return await ReactionRules.hero_negated(ctx, hero_owner_idx)
-
 
 func _monster_window(victim_idx: int, monster_id: String) -> String:
 	return await MonsterRules.window(ctx, victim_idx, monster_id)
 
-
 func _turn_start_window(roller_idx: int) -> void:
 	await ReactionRules.turn_start_window(ctx, roller_idx)
 
-
-# Счётчик событий для автотеста (см. tests/autorun.gd)
+# Запись в журнал событий партии для таблиц баланса (tests/autorun.gd)
 func _log_event(kind: String, player_idx: int, id: String) -> void:
 	state.log_event(kind, player_idx, id)
 
+# Счётчик событий для автотеста (см. tests/autorun.gd)
 func _stat(key: String) -> void:
 	ctx.stat(key)
 

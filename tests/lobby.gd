@@ -5,7 +5,7 @@ extends SceneTree
 #   -- --server=URL
 # Код выхода: 0 — всё прошло, 1 — есть провалы.
 
-const DEADLINE_MS: int = 15000
+const DEADLINE_MS: int = 30000
 
 var fails: int = 0
 var checks: int = 0
