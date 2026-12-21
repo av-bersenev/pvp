@@ -37,8 +37,8 @@ fi
 run scenarios --script res://tests/scenarios.gd &
 run autorun --script res://tests/autorun.gd -- --games=25 --replay &
 run autorun_ai --script res://tests/autorun.gd -- --games=10 --ai --replay &
-run hotseat --script res://tests/autorun.gd -- --games=20 --seed=1 --journal="$LOG_DIR/hotseat.txt" --trace="$LOG_DIR/hotseat.trace" &
-run ai_novice --script res://tests/autorun.gd -- --games=10 --seed=1001 --ai --novice --journal="$LOG_DIR/ai_novice.txt" --trace="$LOG_DIR/ai_novice.trace" &
+run hotseat --script res://tests/autorun.gd -- --games=20 --seed=1 --journal="$LOG_DIR/hotseat.txt" --trace="$LOG_DIR/hotseat.trace" --viewlog="$LOG_DIR/hotseat.view" &
+run ai_novice --script res://tests/autorun.gd -- --games=10 --seed=1001 --ai --novice --journal="$LOG_DIR/ai_novice.txt" --trace="$LOG_DIR/ai_novice.trace" --viewlog="$LOG_DIR/ai_novice.view" &
 run solo --script res://tests/autorun.gd -- --games=1 --seed=20 --journal="$LOG_DIR/solo.txt" &
 { SKIP_IMPORT=1 LOG_DIR="$LOG_DIR" tools/test_net.sh >"$LOG_DIR/net.log" 2>&1; echo $? >"$LOG_DIR/net.code"; } &
 wait
@@ -58,6 +58,7 @@ for name in hotseat ai_novice; do
 		if [ "$failed" = 0 ]; then
 			cp "$LOG_DIR/$name.txt" "tests/golden/$name.txt"
 			cp "$LOG_DIR/$name.trace" "tests/golden/$name.trace"
+			cp "$LOG_DIR/$name.view" "tests/golden/$name.view"
 			echo "эталоны $name перезаписаны"
 		fi
 	else
@@ -74,6 +75,14 @@ for name in hotseat ai_novice; do
 		else
 			echo "FAIL: отпечатки состояния $name разошлись с эталоном (первые отличия):"
 			diff "tests/golden/$name.trace" "$LOG_DIR/$name.trace" | head -6
+			failed=1
+		fi
+		# обращения правил к экрану («пульт»): порядок эффектов, пауз и вопросов не должен меняться при переносе правил
+		if cmp -s "tests/golden/$name.view" "$LOG_DIR/$name.view"; then
+			echo "обращения к экрану $name совпали с эталоном"
+		else
+			echo "FAIL: обращения к экрану $name разошлись с эталоном (первые отличия):"
+			diff "tests/golden/$name.view" "$LOG_DIR/$name.view" | head -6
 			failed=1
 		fi
 	fi

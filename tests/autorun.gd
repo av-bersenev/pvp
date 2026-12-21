@@ -13,6 +13,9 @@ extends SceneTree
 #   и пишет по строке на партию: номер, сколько отпечатков взято, цепочка из них, итоговый отпечаток.
 #   Перенос состояния в другие файлы не должен менять ни одной цепочки (tests/golden/*.trace).
 #   --trace-full=<файл> кладёт рядом все отпечатки подряд: так ищут, где именно разошлись два прогона.
+# --viewlog=<файл> пишет по строке на партию: сколько раз правила обратились к экрану через «пульт»
+#   (board.view, ViewLog) и цепочку из этих обращений по порядку. Перенос правил по файлам не должен менять
+#   ни одной цепочки (tests/golden/*.view); --viewlog-full=<файл> — все обращения подряд, для поиска расхождения.
 #
 # Кроме «партия дошла до конца» после каждой партии проверяются инварианты правил,
 # а в конце печатается покрытие: какие артефакты, герои и события реально сыграли.
@@ -190,7 +193,12 @@ func _check_replay(board: Node, logger: JournalLogger) -> void:
 	var record: Dictionary = JSON.parse_string(JSON.stringify(board.game_record()))
 	var state: String = _snapshot(board)
 	logger.to_file = false
+	var view_log_was: bool = board.view.log != null and board.view.log.enabled
+	if board.view.log != null:
+		board.view.log.enabled = false # повтор по записи в журнал обращений не идёт
 	var ok: bool = await board.replay_record(record)
+	if board.view.log != null:
+		board.view.log.enabled = view_log_was
 	var replayed: PackedStringArray = logger.take_game_text()
 	logger.to_file = true
 	var problem: String = ""
@@ -393,6 +401,17 @@ func _run() -> void:
 				return
 		OS.add_logger(logger)
 
+	var view_file: FileAccess = null
+	if not _arg("--viewlog").is_empty():
+		view_file = FileAccess.open(_arg("--viewlog"), FileAccess.WRITE)
+		if view_file == null:
+			push_error("Не открыт файл журнала обращений к экрану: " + _arg("--viewlog"))
+			quit(1)
+			return
+		board.view.log = ViewLog.new()
+		if not _arg("--viewlog-full").is_empty():
+			board.view.log.full = FileAccess.open(_arg("--viewlog-full"), FileAccess.WRITE)
+
 	var finished: int = 0
 	for g in games:
 		while board.is_busy or board.is_modal_open:
@@ -401,6 +420,8 @@ func _run() -> void:
 		board.next_seed = first_seed + g
 		if replay_check:
 			logger.take_game_text() # в сравнение идёт только сама партия
+		if view_file != null:
+			board.view.log.reset()
 		await board.start_new_game(true)
 		board._on_auto_test_button_pressed()
 		Engine.time_scale = TEST_TIME_SCALE
@@ -418,6 +439,8 @@ func _run() -> void:
 			_record_game(board)
 		if trace_file != null:
 			trace_file.store_line(logger.take_trace(board.game_seed, board.state_hash()))
+		if view_file != null:
+			view_file.store_line(board.view.log.take(board.game_seed))
 		_collect_stats(board)
 		if replay_check and board.game_over:
 			await _check_replay(board, logger)
@@ -432,6 +455,10 @@ func _run() -> void:
 			logger.full.close()
 	if trace_file != null:
 		trace_file.close()
+	if view_file != null:
+		view_file.close()
+		if board.view.log.full != null:
+			board.view.log.full.close()
 
 	if not _arg("--dump").is_empty():
 		_dump(_arg("--dump"), games, finished)
