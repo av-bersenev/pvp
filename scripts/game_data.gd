@@ -90,7 +90,7 @@ const ARTIFACTS: Dictionary = {
 		"use": ["turn", "react"], "targets": false,
 	},
 	"void_lasso": {
-		"name": "Аркан пустоты",
+		"name": "Шлем сомнений",
 		"desc": "В ответ на атаку чудища: атака уходит на противника, он пропускает 2 или 3 хода на своей клетке.",
 		"use": ["react"], "targets": false,
 	},
@@ -224,6 +224,15 @@ static func artifact_name(id: String) -> String:
 
 static func artifact_desc(id: String) -> String:
 	return I18n.t("artifact.%s.desc" % id)
+
+# Когда играется: подпись на экране выбора артефакта (ключ artifact.timing.<вид>); по умолчанию — в свой ход
+const ARTIFACT_TIMING: Dictionary = {
+	"void_lasso": "attack_monster", "hero_shield": "attack",
+	"black_king_rod": "opp_turn", "silence_sphere": "opp_turn", "crown_of_power": "opp_turn",
+}
+
+static func artifact_timing(id: String) -> String:
+	return I18n.t("artifact.timing.%s" % ARTIFACT_TIMING.get(id, "turn"))
 
 static func hero_name(id: String) -> String:
 	return I18n.t("hero.%s.name" % id)

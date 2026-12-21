@@ -748,15 +748,15 @@ func _t_stage4_reactions() -> void:
 	_check(r == 2 and "hero_shield" in p0.artifacts, "без ответа Щитом переброс Фатиха состоялся")
 	board._assign_hero(p1, "charlie")
 
-	print("== Аркан пустоты")
+	print("== Шлем сомнений")
 	_setup(43, 50)
 	_give(0, "void_lasso")
-	_check(not board._artifact_block_reason(0, "void_lasso").is_empty(), "Аркан нельзя сыграть из меню")
+	_check(not board._artifact_block_reason(0, "void_lasso").is_empty(), "Шлем сомнений нельзя сыграть из меню")
 	_choices(["void_lasso"])
 	await board._move_player_to(0, 45)
 	await board._end_turn()
 	_check(p0.skip_turns == 0 and p1.skip_turns == 2 and p1.step == 50, "Паук-Сапиенс: пропуск 2 хода у противника, он никуда не переносится")
-	_check(p0.artifacts.is_empty(), "Аркан потрачен")
+	_check(p0.artifacts.is_empty(), "Шлем сомнений потрачен")
 	_setup(80, 50)
 	_give(0, "void_lasso")
 	_choices(["void_lasso"])
@@ -952,7 +952,7 @@ func _t_stage2_ai() -> void:
 	var some: Array = [{"label": "a", "value": "diamond_arrow"}, {"label": "b", "value": "hero_shield"}, {"label": "c", "value": "pathfinder_boots"}]
 	_check(BotAI.pick(board, 1, {"kind": "artifact"}, some) == "pathfinder_boots", "награда: Сапоги следопыта важнее Щита и Стрелы")
 	var syn: Array = [{"label": "v", "value": "void_lasso"}, {"label": "s", "value": "hero_shield"}]
-	_check(BotAI.pick(board, 1, {"kind": "artifact"}, syn) == "void_lasso", "без синергии Аркан пустоты важнее Щита героя")
+	_check(BotAI.pick(board, 1, {"kind": "artifact"}, syn) == "void_lasso", "без синергии Шлем сомнений важнее Щита героя")
 	p1.hero_id = "fatih"
 	_check(BotAI.pick(board, 1, {"kind": "artifact"}, syn) == "hero_shield", "синергия: Фатих предпочитает Щит героя")
 	p1.hero_id = "charlie"
@@ -1494,6 +1494,7 @@ func _t_world_animator() -> void:
 	_check(wa.slot_loaded("white_mage") and wa.slot_loaded("catapult_left") and not wa.slot_loaded("gargoyle") and wa.monster_uses_sprites("spider") and wa.monster_uses_sprites("ash_born") and wa.monster_uses_sprites("abyss_king")
 		and not spider_static.visible and wa.slot_loaded("volcano_plume"), "штатные папки: все 3 чудища на листах, кратер вулкана, Белый маг, катапульта; ненарисованной гаргульи нет")
 	_t_map_20_12()
+	_t_map_21_12()
 
 	# заголовок окна дуэли
 	var dov: DiceOverlay = board.dice_overlay
@@ -2109,7 +2110,10 @@ func _t_art_assets() -> void:
 	for aid in GameData.ARTIFACTS.keys():
 		if ArtAssets.artifact_icon(aid) == null:
 			missing.append(aid)
-	_check(GameData.ARTIFACTS.size() - missing.size() == 17 and missing == ["void_lasso"], "17 иконок артефактов, без картинки только void_lasso (%s)" % str(missing))
+	_check(GameData.ARTIFACTS.size() == 18 and missing.is_empty(), "иконки всех 18 артефактов на месте, у Шлема сомнений тоже (нет: %s)" % str(missing))
+	for aid in GameData.ARTIFACTS.keys():
+		var icon: Texture2D = ArtAssets.artifact_icon(aid)
+		_check(icon != null and icon.get_width() == 512 and icon.get_height() == 512, "иконка %s квадрат 512×512" % aid)
 	_check(ArtAssets.artifact_icon("spellbook") == ArtAssets.artifact_icon("spellbook"), "иконки кэшируются")
 	_check(GameData.HEROES.keys().all(func(hid): return ArtAssets.hero_portrait(hid) != null), "загружены портреты всех 6 героев")
 	var tokens: Array = [[board.player1_sprite, "token_red.png"], [board.player2_sprite, "token_blue.png"]]
@@ -2143,7 +2147,7 @@ func _t_art_assets() -> void:
 	_human(false)
 	_setup(0, 0)
 	_check(ArtAssets.hero_portrait("no_such_hero") == null, "нет портрета — null")
-	var plain: PanelContainer = UITheme.make_card({"title": "а", "icon": ArtAssets.artifact_icon("void_lasso")}, false, false)
+	var plain: PanelContainer = UITheme.make_card({"title": "а", "icon": ArtAssets.artifact_icon("no_such_artifact")}, false, false)
 	var rich: PanelContainer = UITheme.make_card({"title": "а", "icon": ArtAssets.artifact_icon("spellbook")}, false, false)
 	_check(plain.find_child("Art", true, false) == null and rich.find_child("Art", true, false) != null, "карточка с картинкой и без пустой рамки")
 	plain.free()
@@ -2373,7 +2377,7 @@ func _t_victory_screen() -> void:
 	_give(0, "void_lasso")
 	_choices(["void_lasso"])
 	await board._monster_attack(0, "spider")
-	_check(board.match_stats["monster_hits"] == [1, 1], "перенаправленная Арканом атака считается сопернику")
+	_check(board.match_stats["monster_hits"] == [1, 1], "перенаправленная Шлемом атака считается сопернику")
 
 	var data: Dictionary = JSON.parse_string(JSON.stringify(board._serialize_state()))
 	board._reset_match_stats()
@@ -3254,7 +3258,7 @@ func _t_post_game_controls() -> void:
 
 func _t_polish_1217() -> void:
 	print("== Доработки 17.12: пропуск хода, бег Чарли, яма Короля Бездны, вулкан, кубик")
-	# пропуск хода: из своих артефактов играется только Щит героя; Жезл и Аркан — ответы, им пропуск не мешает
+	# пропуск хода: из своих артефактов играется только Щит героя; Жезл и Шлем — ответы, им пропуск не мешает
 	_setup(10, 12)
 	p0.skip_turns = 1
 	board.turn_phase = board.TurnPhase.PRE_ROLL
@@ -3658,6 +3662,37 @@ func _t_map_20_12() -> void:
 		and patterns.get_index() < wa.get_index(), "трещины лежат над картой и под клетками и живыми объектами")
 	_check(patterns != null and is_equal_approx(patterns.texture.get_width() * patterns.scale.x, map.texture.get_width() * map.scale.x), "слой трещин растянут на ширину карты")
 
+# Партия 21.12.2026: поля вокруг карты, вихрь в обеих арках, крупные предметы на островах
+func _t_map_21_12() -> void:
+	var wa: WorldAnimator = board.world_animator
+	var vp: Node = board.board_viewport
+	var margin: Sprite2D = vp.get_node_or_null("MapMargin")
+	var map: Sprite2D = vp.get_node("WorldMap")
+	_check(margin != null and margin.get_index() < map.get_index(), "поля вокруг карты лежат под картой")
+	var map_size: Vector2 = map.texture.get_size() * map.scale
+	var covered: Rect2 = Rect2(margin.position, margin.texture.get_size() * margin.scale)
+	_check(covered.encloses(Rect2(Vector2.ZERO, map_size)) and covered.position.x < -300.0 and covered.end.x > map_size.x + 300.0 and covered.position.y < -200.0 and covered.end.y > map_size.y + 200.0,
+		"поля шире карты минимум на 300 единиц по бокам и 200 сверху и снизу (%s)" % str(covered))
+	_check(is_equal_approx(margin.position.x * -1.0, float(board.MAP_MARGIN_PX.x) * margin.scale.x), "карта лежит ровно в середине картинки полей")
+	_check(wa._vortexes.size() == WorldAnimator.PORTAL_ARCHES.size() and wa._vortexes.size() == 2, "вихрь крутится в обеих арках портала 33 и 34")
+	for i in wa._vortexes.size():
+		var v: Sprite2D = wa._vortexes[i]
+		var arch: Dictionary = WorldAnimator.PORTAL_ARCHES[i]
+		_check(v.hframes == 10 and v.vframes == 6 and v.position == arch["pos"] and is_equal_approx(v.scale.x * float(v.texture.get_width()) / 10.0, float(arch["width"])),
+			"вихрь %d: 60 кадров, в центре проёма, по ширине проёма" % i)
+	wa.fast_mode = false
+	wa._time = 0.0
+	wa._process(WorldAnimator.PORTAL_CYCLE * 0.5)
+	_check(wa._vortexes.all(func(v): return v.frame == 30), "вихрь листает кадры по кругу: полпериода — кадр 30")
+	wa._process(WorldAnimator.PORTAL_CYCLE * 0.499)
+	_check(wa._vortexes.all(func(v): return v.frame == 59), "к концу периода — последний кадр, без выхода за лист")
+	wa.fast_mode = true
+	wa._time = 0.0
+	for id in ["island_sword", "island_bow", "island_shield", "island_skull", "island_crown", "island_grimoire"]:
+		var n: Sprite2D = wa.slot_node(id)
+		_check(n != null and is_equal_approx(maxf(n.texture.get_width(), n.texture.get_height()) * n.scale.x, WorldAnimator.ISLAND_PROP_SIZE) and WorldAnimator.ISLAND_PROP_SIZE >= 70.0,
+			"предмет на острове %s крупный (%.0f единиц)" % [id, WorldAnimator.ISLAND_PROP_SIZE])
+
 # Меню 20.12: вихрь в портале, «Рейтинг · Скоро» выключен, подписи кнопок — из игры
 func _t_menu_20_12() -> void:
 	var menu = load("res://scenes/main_menu.tscn").instantiate()
@@ -3672,6 +3707,43 @@ func _t_menu_20_12() -> void:
 	_check(by_text.has("Против ИИ") and by_text.has("2 игрока (Hot-Seat)") and by_text.has("Герои и артефакты"), "кнопки подписаны текстами игры: %s" % str(by_text.keys()))
 	menu.queue_free()
 	await _frames()
+
+# Экран выбора стартового артефакта: те же варианты и ответ, что у карточек; открыт выбор первого игрока
+func _t_artifact_select() -> void:
+	var asel: ArtifactSelect = board.artifact_select
+	var offered: Array = board.last_modal_options.map(func(o): return str(o["value"]))
+	_check(asel.is_visible_in_tree() and asel.ids.size() == 16 and asel.ids.size() == offered.size(), "экран артефакта: 16 вариантов, столько же, сколько в окне")
+	_check(asel.ids.all(func(aid): return not bool(GameData.ARTIFACTS[aid].get("dungeon_only", false))), "подземных артефактов на старте нет")
+	_check(asel.ids[0] == "diamond_arrow" and asel.ids[1] == "sword_of_honor" and asel.recommended == "sword_of_honor", "порядок друга: стрела, меч…; рекомендован Меч чести")
+	_check(asel._name.text == GameData.artifact_name("diamond_arrow") and asel._timing.text == "В свой ход" and asel._desc.text == GameData.artifact_desc("diamond_arrow"), "тексты из игры: название, когда играется, описание")
+	_check(asel._counter.text == "1 из 16" and asel.thumbs.size() == 6 and asel.thumbs.has("diamond_arrow") and asel._item.texture == ArtAssets.artifact_icon("diamond_arrow"), "счётчик «1 из 16», 6 миниатюр, крупная картинка")
+	var long_desc: String = GameData.artifact_desc("hero_shield")
+	asel.show_item(asel.ids.find("hero_shield"))
+	var font: Font = UITheme.font()
+	var px: int = asel._desc.get_theme_font_size("font_size")
+	var measured: float = font.get_multiline_string_size(long_desc, HORIZONTAL_ALIGNMENT_CENTER, asel._desc_width(), px).y
+	_check(asel._timing.text == "При атаке" and asel._desc.text == long_desc and px >= 24 and px <= 38
+		and measured <= ArtifactSelect.DESC_HEIGHT, "длинное описание Щита героя помещается в отведённую высоту (%d px, %.0f)" % [px, measured])
+	asel.show_item(0)
+	asel.step(-1)
+	_check(asel.idx == 15 and asel._counter.text == "16 из 16" and asel.thumbs.has(asel.ids[15]), "стрелка назад с первого ведёт на последний, ряд миниатюр сдвигается")
+	asel.step(1)
+	_check(asel.idx == 0, "и вперёд по кругу")
+	asel.thumbs[asel.ids[2]].pressed.emit()
+	_check(asel.idx == 2 and asel.thumbs[asel.ids[2]].get_node("Ring").get_theme_stylebox("panel").border_width_left == 7, "миниатюра выбирает артефакт и получает яркое кольцо")
+	asel.recommend_button.pressed.emit()
+	_check(asel.ids[asel.idx] == "sword_of_honor" and board.is_modal_open and board.players[0].artifacts.is_empty(), "«Рекомендуемый» только переходит к Мечу чести, выбор подтверждается отдельно")
+	for aid in GameData.ARTIFACTS.keys():
+		_check(I18n.t("artifact.timing.%s" % GameData.ARTIFACT_TIMING.get(aid, "turn")) != "artifact.timing.%s" % GameData.ARTIFACT_TIMING.get(aid, "turn"), "подпись «когда играется» переведена: " + aid)
+	asel.set_timer("Время на выбор: 0:41", 0.7, false)
+	_check(asel._timer.visible and asel._timer._label.text == "Время на выбор: 0:41" and is_equal_approx(asel._timer._bar.anchor_right, 0.7), "виден остаток времени и полоска")
+	asel.set_timer("Время на выбор: 0:04", 0.05, true)
+	_check(asel._timer._label.get_theme_color("font_color") == Color("#FF5040"), "последние секунды — красным")
+	asel.choose_button.pressed.emit()
+	await _frames()
+	_check(board.players[0].artifacts == ["sword_of_honor"] and "sword_of_honor" not in board.available_artifacts, "выбор принят: Меч чести у первого игрока")
+	_check(asel.is_visible_in_tree() and asel.ids.size() == 15 and "sword_of_honor" not in asel.ids and asel._timer != null and not asel._timer.visible, "второму игроку — тот же экран без занятого артефакта и без чужого таймера")
+	_check(board._starter_line == "Игрок 2 · Чарли" and board._starter_portrait != null, "подпись «Игрок 2 · Чарли» и портрет героя")
 
 # Экран выбора героя: тот же набор вариантов и ответ, что у обычного окна
 func _t_hero_select() -> void:
@@ -3703,9 +3775,14 @@ func _t_hero_select() -> void:
 	_check(hs.portraits["fatih"].disabled and hs.hero_id != "fatih", "занятый герой выключен и не показывается")
 	hs.show_hero("fatih")
 	_check(hs.hero_id != "fatih", "занятого героя нельзя открыть")
+	hs.set_timer("Время на выбор: 0:30", 0.5, false)
+	_check(hs._timer.visible and hs._timer._label.text == "Время на выбор: 0:30", "на экране выбора героя виден остаток времени")
+	hs.set_timer("", 0.0, false)
+	_check(not hs._timer.visible, "пустая подпись прячет время")
 	hs.choose_button.pressed.emit()
 	await _frames()
-	_check(board.players[1].hero_id == "charlie" and board.is_modal_open and not hs.is_visible_in_tree(), "дальше — обычное окно стартового артефакта")
+	_check(board.players[1].hero_id == "charlie" and board.is_modal_open and not hs.is_visible_in_tree(), "дальше — экран стартового артефакта")
+	await _t_artifact_select()
 	board.is_auto_test = true
 	for i in 20:
 		if not board.is_modal_open:

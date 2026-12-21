@@ -9,6 +9,7 @@ extends Node2D
 # координаты слотов запечены в WORLD_SLOTS (мир 1080 × 1570.96).
 
 const GOLD := Color("#F9D87E")
+const ISLAND_PROP_SIZE: float = 72.0 # предметы на парящих островах над клетками 23–25 (раньше 44 — мелкие)
 const NPC_FPS_MUL: float = 0.65 # миньоны (слоты с emote) движутся медленнее, чем нарисованы: спокойный фон, не мельтешит
 const MONSTER_NODES: Dictionary = {"spider": "Spider", "ash_born": "AshBorn", "abyss_king": "AbyssKing"}
 
@@ -30,18 +31,26 @@ const WORLD_SLOTS: Dictionary = {
 	"smoke_puff": {"file": "obj_smoke_puff_anim.png", "kind": "anim", "frame": Vector2i(256, 256), "fps": 8.0, "loop": false, "pos": Vector2(170, 590), "size": 64.0},
 	"abyss_pit_front": {"file": "obj_abyss_pit_front.png", "kind": "static", "pos": Vector2(522.07, 1518.49), "size": 411.33}, # передний край ямы Короля Бездны над чудищем (tools/make_pit_front.gd)
 	"watchtower": {"file": "obj_watchtower.png", "kind": "static", "pos": Vector2(393, 392), "size": 64.0},
-	"island_sword": {"file": "prop_island_sword.png", "kind": "static", "pos": Vector2(108, 205), "size": 44.0, "float": 3.0},
-	"island_bow": {"file": "prop_island_bow.png", "kind": "static", "pos": Vector2(171, 198), "size": 44.0, "float": 3.0},
-	"island_shield": {"file": "prop_island_shield.png", "kind": "static", "pos": Vector2(232, 205), "size": 44.0, "float": 3.0},
-	"island_skull": {"file": "prop_island_skull.png", "kind": "static", "pos": Vector2(930, 238), "size": 44.0, "float": 3.0},
-	"island_crown": {"file": "prop_island_crown.png", "kind": "static", "pos": Vector2(987, 231), "size": 44.0, "float": 3.0},
-	"island_grimoire": {"file": "prop_island_grimoire.png", "kind": "static", "pos": Vector2(1041, 238), "size": 44.0, "float": 3.0},
+	"island_sword": {"file": "prop_island_sword.png", "kind": "static", "pos": Vector2(108, 188), "size": ISLAND_PROP_SIZE, "float": 3.0},
+	"island_bow": {"file": "prop_island_bow.png", "kind": "static", "pos": Vector2(171, 181), "size": ISLAND_PROP_SIZE, "float": 3.0},
+	"island_shield": {"file": "prop_island_shield.png", "kind": "static", "pos": Vector2(232, 188), "size": ISLAND_PROP_SIZE, "float": 3.0},
+	"island_skull": {"file": "prop_island_skull.png", "kind": "static", "pos": Vector2(930, 221), "size": ISLAND_PROP_SIZE, "float": 3.0},
+	"island_crown": {"file": "prop_island_crown.png", "kind": "static", "pos": Vector2(987, 214), "size": ISLAND_PROP_SIZE, "float": 3.0},
+	"island_grimoire": {"file": "prop_island_grimoire.png", "kind": "static", "pos": Vector2(1041, 221), "size": ISLAND_PROP_SIZE, "float": 3.0},
 	"torch_1": {"file": "obj_dungeon_torch.png", "kind": "static", "pos": Vector2(655, 985), "size": 40.0, "torch": true},
 	"torch_2": {"file": "obj_dungeon_torch.png", "kind": "static", "pos": Vector2(868, 985), "size": 40.0, "torch": true},
 	"torch_3": {"file": "obj_dungeon_torch.png", "kind": "static", "pos": Vector2(228, 1175), "size": 40.0, "torch": true},
 	"torch_4": {"file": "obj_dungeon_torch.png", "kind": "static", "pos": Vector2(405, 1175), "size": 40.0, "torch": true},
 }
-const PORTAL_FILE: String = "obj_portal_vortex.png"
+const PORTAL_FILE: String = "obj_portal_vortex_anim.png" # атлас 10×6 кадров 128×168 (tools/pack_map_vortex.gd), маска проёма в альфе
+const PORTAL_GRID := Vector2i(10, 6)
+const PORTAL_CYCLE: float = 4.8 # секунд на полный круг из 60 кадров
+# Проёмы двух арок портала на карте (измерены по PvP_Map.png): центр и ширина тёмного проёма в мире.
+# Арка 33 на Горе и арка 34 в Подземелье — один портал, вихрь крутится в обоих.
+const PORTAL_ARCHES: Array = [
+	{"pos": Vector2(543.2, 438.5), "width": 57.0},
+	{"pos": Vector2(65.0, 969.0), "width": 46.0},
+]
 
 var fast_mode: bool = false
 var ambient: Node2D # MapAmbientFX
@@ -53,7 +62,7 @@ var _time: float = 0.0
 var _monsters: Dictionary = {} # id -> {node, base_pos, base_scale, anim: AnimatedSprite2D, phase, attacking}
 var _slot_nodes: Dictionary = {} # id -> Node2D (спрайт слота)
 var _slot_base: Dictionary = {} # id -> Vector2
-var _vortex: Sprite2D
+var _vortexes: Array[Sprite2D] = [] # живые вихри в проёмах арок 33 и 34
 var _emote_busy: Dictionary = {}
 
 class Ambient extends Node2D:
@@ -229,20 +238,27 @@ func slot_loaded(id: String) -> bool:
 func slot_node(id: String) -> Node2D:
 	return _slot_nodes.get(id, null)
 
-# Вращающийся вихрь на клетке 33 (спрайт, если есть файл; иначе рисуется процедурно в _draw_ambient)
+# Вихрь в проёмах обеих арок портала (покадровый атлас; нет файла — процедурный вихрь в _draw_ambient)
 func _place_portal() -> void:
-	if is_instance_valid(_vortex):
-		_vortex.queue_free()
-		_vortex = null
+	for v in _vortexes:
+		if is_instance_valid(v):
+			v.queue_free()
+	_vortexes.clear()
 	var tex: Texture2D = ArtAssets.world_texture(PORTAL_FILE)
-	if tex == null or props == null or shared_route.size() < 2:
+	if tex == null or props == null:
 		return
-	_vortex = Sprite2D.new()
-	_vortex.name = "PortalVortex"
-	_vortex.texture = tex
-	_vortex.scale = Vector2.ONE * (60.0 / maxf(tex.get_width(), tex.get_height()))
-	_vortex.position = shared_route[1] # shared_route[0] — клетка 32, [1] — 33
-	props.add_child(_vortex)
+	var frame_w: float = float(tex.get_width()) / PORTAL_GRID.x
+	for arch in PORTAL_ARCHES:
+		var v := Sprite2D.new()
+		v.name = "PortalVortex"
+		v.texture = tex
+		v.hframes = PORTAL_GRID.x
+		v.vframes = PORTAL_GRID.y
+		v.scale = Vector2.ONE * (float(arch["width"]) / frame_w)
+		v.position = arch["pos"]
+		v.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		props.add_child(v)
+		_vortexes.append(v)
 
 # Проиграть анимации механизмов и дыма рядом с точкой (телепорт, отбрасывание)
 func trigger_nearby(world_pos: Vector2, radius: float = 260.0) -> void:
@@ -310,8 +326,10 @@ func _process(delta: float) -> void:
 		var slot: Dictionary = WORLD_SLOTS[id]
 		if slot.has("float") and not _emote_busy.has(id):
 			_slot_nodes[id].position.y = _slot_base[id].y + sin(_time * 1.3 + _slot_base[id].x * 0.05) * float(slot["float"])
-	if is_instance_valid(_vortex):
-		_vortex.rotation += delta * 1.6
+	if not _vortexes.is_empty():
+		var frame: int = mini(PORTAL_GRID.x * PORTAL_GRID.y - 1, int(fmod(_time, PORTAL_CYCLE) / PORTAL_CYCLE * PORTAL_GRID.x * PORTAL_GRID.y))
+		for v in _vortexes:
+			v.frame = frame
 	ambient.queue_redraw()
 
 # --- процедурная атмосфера ---
@@ -335,7 +353,7 @@ func _draw_ambient(c: Node2D) -> void:
 	# портал 33: процедурный вихрь, если нет спрайта; выход 34: мягкое синее свечение
 	if shared_route.size() > 2:
 		var p33: Vector2 = shared_route[1]
-		if not is_instance_valid(_vortex):
+		if _vortexes.is_empty():
 			_vortex_draw(c, p33 + Vector2(0, -2), 26.0)
 		var p34: Vector2 = shared_route[2]
 		c.draw_circle(p34, 30.0 + 3.0 * sin(t * 2.0), Color(0.3, 0.6, 1.0, 0.16))

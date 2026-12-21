@@ -10,7 +10,7 @@ const HERO_PRIORITY: Dictionary = {
 	"fatih": 6.0, "skairon": 5.0, "chuck": 4.0, "charlie": 3.0, "false_richard": 2.5, "jane": 1.0,
 }
 
-# Приоритет артефактов: чем раньше в списке, тем полезнее (Колдовские чары, Сапоги, Аркан, Щит, Корона — сверху)
+# Приоритет артефактов: чем раньше в списке, тем полезнее (Колдовские чары, Сапоги, Шлем, Щит, Корона — сверху)
 const ARTIFACT_PRIORITY: Array = [
 	"sorcery_curse", "pathfinder_boots", "void_lasso", "hero_shield", "crown_of_power",
 	"black_king_rod", "silence_sphere", "poison_arrow", "lords_mark", "portal_scroll",
@@ -26,7 +26,7 @@ const SYNERGY: Dictionary = {
 	"chuck": {"lords_mark": 2.0},
 }
 
-# Реакции по убыванию желательности: Аркан наказывает атакующего, Корона — отнимает ходы, Щит дешевле Жезла
+# Реакции по убыванию желательности: Шлем наказывает атакующего, Корона — отнимает ходы, Щит дешевле Жезла
 const REACTION_PRIORITY: Array = ["void_lasso", "crown_of_power", "hero_shield", "black_king_rod", "silence_sphere"]
 
 # «Новичок»: кубик остаётся честным, мягче только тактика
@@ -162,7 +162,7 @@ static func _pick_param(board: Node, who: int, aid: String, values: Array) -> Va
 			return board.rng_choices.pick(alt)[1]
 	return best
 
-# Ведёт ли собственное передвижение в логово чудища без Щита/Аркана (чужие передвижения не в счёт)
+# Ведёт ли собственное передвижение в логово чудища без Щита/Шлема (чужие передвижения не в счёт)
 static func _leads_into_lair(board: Node, who: int, aid: String, v: int) -> bool:
 	if aid not in ["sword_of_honor", "portal_scroll", "fortune_mantle"]:
 		return false

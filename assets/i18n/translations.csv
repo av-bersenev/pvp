@@ -99,8 +99,8 @@ enc.hero_subtitle,«%s» · заряды: %d,“%s” · charges: %d
 enc.charges, (заряды: %d), (charges: %d)
 enc.monsters,Чудища,Monsters
 enc.cells_range,Клетки %d–%d,Cells %d–%d
-enc.monster_desc,"Нападает при каждой остановке в логове: пропуск ходов — %d. Отразить можно Щитом героя, а Аркан пустоты отправляет атаку на соперника.","Attacks on every stop in the lair: turns skipped — %d. Hero's Shield blocks it, and Void Lasso sends the attack to the opponent."
-enc.monster_desc_once,"Нападает один раз за пребывание в логове: пропуск ходов — %d. Если выйти за клетки логова и вернуться, нападёт снова. Отразить можно Щитом героя, а Аркан пустоты отправляет атаку на соперника.","Attacks once per stay in the lair: turns skipped — %d. Leave the lair cells and return, and it strikes again. Hero's Shield blocks it, and Void Lasso sends the attack to the opponent."
+enc.monster_desc,"Нападает при каждой остановке в логове: пропуск ходов — %d. Отразить можно Щитом героя, а Шлем сомнений отправляет атаку на соперника.","Attacks on every stop in the lair: turns skipped — %d. Hero's Shield blocks it, and Helm of Doubt sends the attack to the opponent."
+enc.monster_desc_once,"Нападает один раз за пребывание в логове: пропуск ходов — %d. Если выйти за клетки логова и вернуться, нападёт снова. Отразить можно Щитом героя, а Шлем сомнений отправляет атаку на соперника.","Attacks once per stay in the lair: turns skipped — %d. Leave the lair cells and return, and it strikes again. Hero's Shield blocks it, and Helm of Doubt sends the attack to the opponent."
 enc.special,Особые клетки,Special cells
 enc.portal_title,Портал %d → %d,Portal %d → %d
 enc.portal_desc,"Срабатывает при проходе или остановке на клетке %d при движении вперёд: перенос на %d и выбор 1 артефакта, затем герой дошагивает оставшиеся шаги.","Triggers when passing or stopping on cell %d while moving forward: transfer to %d and a choice of 1 artifact, then the hero walks the remaining steps."
@@ -227,7 +227,7 @@ log.skeleton,Скелет на клетке %d! %s отходит на 2 наз�
 log.lair,Клетка %d: логово «%s»! Уйдите до конца хода или пропустите ходов: %d,Cell %d: lair of “%s”! Leave before the turn ends or skip turns: %d
 log.lair_spent,Клетка %d: «%s» уже напал на %s и повторно не бьёт — пока тот в логове,Cell %d: “%s” already struck %s and will not attack again while they stay in the lair
 log.monster_blocked,Атака чудища «%s» отражена!,The attack of “%s” is blocked!
-log.lasso,Аркан пустоты! «%s» нападает на %s: пропуск ходов: %d,Void Lasso! “%s” attacks %s: turns skipped: %d
+log.lasso,Шлем сомнений! «%s» нападает на %s: пропуск ходов: %d,Helm of Doubt! “%s” attacks %s: turns skipped: %d
 log.monster_hit,Клетка %d: %s! %s пропускает ходов: %d,Cell %d: %s! %s skips turns: %d
 draft.cell_title,Клетка %d — Новый артефакт (%s),Cell %d — New artifact (%s)
 log.cell_skip,Клетка %d: %s пропускает ход (+%d),Cell %d: %s skips a turn (+%d)
@@ -261,7 +261,7 @@ react.art_desc,%s разыгрывает «%s». Ответить?,%s plays “%
 log.cancelled,%s: «%s» отменён!,%s: “%s” is cancelled!
 react.hero_desc,%s применяет «%s». Ответить?,%s uses “%s”. Respond?
 react.shield_monster,Щит героя: отразить атаку,Hero's Shield: block the attack
-react.lasso,Аркан пустоты: направить атаку на противника,Void Lasso: send the attack to the opponent
+react.lasso,Шлем сомнений: направить атаку на противника,Helm of Doubt: send the attack to the opponent
 react.monster_desc,Чудище «%s» нападает (пропуск ходов: %d). Ответить?,“%s” attacks (turns skipped: %d). Respond?
 react.roll_desc,%s собирается бросить кубик. Ответить?,%s is about to roll. Respond?
 zone.mountain,Гора,Mountain
@@ -433,7 +433,7 @@ artifact.silence_sphere.name,Сфера безмолвия,Sphere of Silence
 artifact.silence_sphere.desc,"В ответ на чужой ход: отмени ход противника, право хода сразу переходит дальше.","In reply to the opponent's turn: cancel it, play passes on at once."
 artifact.hero_shield.name,Щит героя,Hero's Shield
 artifact.hero_shield.desc,"Отражает атаку чудища, направленное действие артефакта или способность героя противника. В свой ход включает защиту заранее, в чужой — играется в ответ.","Blocks a monster attack, a targeted artifact or the opponent's hero ability. On your turn it raises protection in advance, on theirs it is played in reply."
-artifact.void_lasso.name,Аркан пустоты,Void Lasso
+artifact.void_lasso.name,Шлем сомнений,Helm of Doubt
 artifact.void_lasso.desc,"В ответ на атаку чудища: атака уходит на противника, он пропускает 2 или 3 хода на своей клетке.","In reply to a monster attack: it hits the opponent instead, who skips 2 or 3 turns on their cell."
 artifact.black_king_rod.name,Жезл чёрного короля,Black King's Rod
 artifact.black_king_rod.desc,В ответ на артефакт противника: отмени его действие.,In reply to the opponent's artifact: cancel its effect.
@@ -502,3 +502,10 @@ online.err.no_free_rooms,На сервере сейчас нет свободн�
 online.err.other,Не получилось (%s).,Something went wrong (%s).
 timer.pick,Время на выбор,Time to choose
 timer.pick_over,Время на выбор вышло: %s,Choice time is up: %s
+draft.artifact_screen_title,Выбор артефакта,Choose an Artifact
+draft.choose_artifact,Выбрать артефакт,Choose Artifact
+draft.counter,%d из %d,%d of %d
+artifact.timing.turn,В свой ход,On your turn
+artifact.timing.opp_turn,Можно в чужой ход,Playable on the opponent's turn
+artifact.timing.attack_monster,При атаке чудища,When a monster attacks
+artifact.timing.attack,При атаке,When attacked

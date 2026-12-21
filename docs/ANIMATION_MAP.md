@@ -84,7 +84,7 @@
 | Эффект | `obj_smoke_puff_anim.png` | 8 | 10 | `256×256` | Облачко дыма «грибок» (левый склон + VFX телепортов) |
 
 ### Статичные 1-кадровые PNG (оживляются в 60 FPS кодом/шейдерами Godot)
-- **Гора:** `obj_portal_vortex.png` (`384×384`, круглый бирюзовый вихрь без арки — вращается), опц. `obj_watchtower.png` (`256×256`), 6 парящих эмблем островов (`prop_island_{sword,bow,shield,skull,crown,grimoire}.png`, по `192×192` — плавное парение + блики).
+- **Гора:** `obj_portal_vortex_anim.png` (с 2026-12-21: 60 кадров из `PvP_Vortex_Alpha_60.webp`, крутится в проёмах арок 33 и 34; прежний круглый `obj_portal_vortex.png` не нужен), опц. `obj_watchtower.png` (`256×256`), 6 парящих эмблем островов (`prop_island_{sword,bow,shield,skull,crown,grimoire}.png`, по `192×192` — плавное парение + блики).
 - **Подземелье и ловушки:** `obj_dungeon_torch.png` (`192×192`, живой огонь кодом), `obj_finish_cup.png` (`384×384`, золотой кубок без текста + лучи/салют), `trap_skeleton.png` и `trap_joker.png` (`192×192`, без букв «СК»/«ДЖ»).
 
 ---

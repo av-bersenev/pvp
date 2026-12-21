@@ -16,7 +16,7 @@ const DUNGEON_H: float = TOTAL_H - MOUNTAIN_H # 678.69
 const START_OVERHANG: float = 24.0 # «СТАРТ» слегка нависает над стыком: зона «Гора» захватывает его целиком
 const ZONE_ZOOM: float = 1.6 # крупность камеры на зоне
 const START_ZOOM: float = 2.6 # крупный план старта
-const TURN_ZOOM: float = 3.0 # крупность камеры на время хода (× от «весь стол»): герой крупно, на той же карте
+const TURN_ZOOM: float = 4.2 # крупность камеры на время хода (× от «весь стол»): герой крупно, на той же карте
 const TURN_FOLLOW_SPEED: float = 7.0 # резкость слежения камеры за героем, 1/с
 const INTRO_SECONDS: float = 1.5
 const ZONE_MOUNTAIN: String = "mountain"
@@ -120,6 +120,9 @@ var pause_button: Button
 var results_button: Button # «Итоги»: снова открыть статистику законченной партии
 var _move_effect: String = "" # артефакт, чей эффект заменяет обычный шаг в ближайшем перемещении
 var hero_select: HeroSelect # экран выбора героя внутри modal_overlay
+var artifact_select: ArtifactSelect # экран выбора стартового артефакта внутри modal_overlay
+var _starter_line: String = "" # «Игрок 1 · Чарли» и портрет героя для экрана стартового артефакта
+var _starter_portrait: Texture2D
 var draft_menu_button: Button # «← В главное меню» на экранах драфта (не входит в варианты выбора)
 var _in_draft: bool = false
 var start_mark: StartMark
@@ -189,6 +192,8 @@ var highlight_layer: BoardHighlights
 var symbols_overlay: Sprite2D # SymbolsOverlay (assets/PvP_Symbols.png)
 const SYMBOLS_PATH: String = "res://assets/PvP_Symbols.png"
 const PATTERNS_PATH: String = "res://assets/PvP_Patterns.png" # трещины и кости на тропах Горы
+const MAP_MARGIN_PATH: String = "res://assets/art/world/map_margin.png" # продолжение рисунка за краями карты (tools/make_map_margin.gd)
+const MAP_MARGIN_PX := Vector2i(190, 142) # поля слева-справа и сверху-снизу в пикселях этой картинки; равно MARGIN_PX в инструменте
 var last_board_highlights: Array = [] # подсветка последнего выбора на карте (для тестов)
 var end_turn_highlighted: bool = false # кнопка «ЗАВЕРШИТЬ ХОД» выделена: действий нет
 var force_timer_in_tests: bool = false
@@ -524,6 +529,17 @@ func _on_settings_pressed() -> void:
 func _build_dynamic_ui() -> void:
 	# слой символов клеток и стрелок телепортов: 1:1 поверх PvP_Cells.png, под подсветкой и героями
 	var cells_layer: Sprite2D = $WorldCellsLayer
+	# поля за краями карты: при «Весь стол» на высоком или широком экране вместо пустых полос продолжается рисунок
+	if ResourceLoader.exists(MAP_MARGIN_PATH):
+		var margin := Sprite2D.new()
+		margin.name = "MapMargin"
+		margin.centered = false
+		margin.texture = load(MAP_MARGIN_PATH)
+		var inner: Vector2 = margin.texture.get_size() - Vector2(MAP_MARGIN_PX) * 2.0
+		margin.scale = ($WorldMap.texture.get_size() * $WorldMap.scale) / inner
+		margin.position = -Vector2(MAP_MARGIN_PX) * margin.scale
+		add_child(margin)
+		move_child(margin, $WorldMap.get_index()) # под картой
 	# трещины и кости: сразу над картой и ПОД клетками, иначе они перечёркивают номера
 	if ResourceLoader.exists(PATTERNS_PATH):
 		var patterns := Sprite2D.new()
@@ -648,6 +664,12 @@ func _build_dynamic_ui() -> void:
 	hero_select.chosen.connect(_on_modal_btn_pressed)
 	hero_select.back_pressed.connect(_on_draft_menu_pressed)
 	modal_overlay.add_child(hero_select) # последним: непрозрачный экран поверх обычного окна
+	artifact_select = ArtifactSelect.new()
+	artifact_select.name = "ArtifactSelect"
+	artifact_select.visible = false
+	artifact_select.chosen.connect(_on_modal_btn_pressed)
+	artifact_select.back_pressed.connect(_on_draft_menu_pressed)
+	modal_overlay.add_child(artifact_select)
 	
 	# Выход из драфта: отдельная кнопка вне options, чтобы не менять варианты выбора и test_choices
 	draft_recommend_button = UITheme.make_button(I18n.t("draft.recommended"), "gold", 30)
@@ -807,10 +829,23 @@ func _ask_modal(title: String, desc: String, options: Array, use_grid: bool = fa
 		hero_select.open(hero_line, free, options.any(func(o): return str(o["value"]) == "__random_all__"))
 	else:
 		hero_select.close()
+	# стартовый артефакт тоже отдельным экраном; варианты и ответ — те же, что у карточек
+	if _starter_choice:
+		var shown: Array = options.filter(func(o): return not o.get("disabled", false) and GameData.ARTIFACTS.has(str(o["value"]))).map(func(o): return str(o["value"]))
+		var recommended: String = ""
+		for aid in NEWBIE_ARTIFACTS:
+			if aid in shown:
+				recommended = aid
+				break
+		artifact_select.open(_starter_line, _starter_portrait, shown, recommended)
+	else:
+		artifact_select.close()
+	_refresh_modal_timer() # экраны выбора только что открылись: время на них
 	modal_overlay.visible = true
 	var chosen: Variant = await _modal_selected
 	modal_overlay.visible = false
 	hero_select.close()
+	artifact_select.close()
 	peek_back_button.visible = false
 	modal_picks_cells = false
 	is_modal_open = false
@@ -1696,6 +1731,10 @@ func _grant_artifact_choice(player_idx: int, title: String, starter: bool = fals
 	
 	var desc: String = I18n.t("draft.pick_one")
 	_starter_choice = starter and not is_auto_test and not _is_ai_player(player_idx) and not _is_remote(player_idx)
+	if _starter_choice:
+		var hero: String = players[player_idx].hero_id
+		_starter_line = I18n.t("draft.player_line") % [player_idx + 1, GameData.hero_short(hero).get_slice(" (", 0)]
+		_starter_portrait = ArtAssets.hero_portrait(hero)
 	if _starter_choice and _onboarding_enabled():
 		desc = I18n.t("draft.pick_start")
 	var chosen = await _decide({"kind": "artifact"}, title, desc, opts, player_idx)
@@ -2586,7 +2625,7 @@ func _fx_monster_lunge(monster_id: String, target_pos: Vector2) -> void:
 		return
 	await world_animator.play_monster_attack(monster_id, target_pos)
 
-# Атака чудища по остановившемуся герою. Реакции: Щит героя (отражает), Аркан пустоты (на противника).
+# Атака чудища по остановившемуся герою. Реакции: Щит героя (отражает), Шлем сомнений (на противника).
 func _monster_attack(player_idx: int, monster_id: String) -> void:
 	var p: PlayerState = players[player_idx]
 	var opp: PlayerState = players[1 - player_idx]
@@ -2615,7 +2654,7 @@ func _monster_attack(player_idx: int, monster_id: String) -> void:
 		_count_stat("monster_hits", 1 - player_idx)
 		opp.skip_turns += skip
 		_push_event(I18n.t("log.lasso") % [GameData.monster_name(monster_id), opp.display_name(), skip])
-		print("Аркан пустоты: «%s» перенаправлен на %s (+%d пропуск(а))" % [m["name"], opp.display_name(), skip])
+		print("Шлем сомнений: «%s» перенаправлен на %s (+%d пропуск(а))" % [m["name"], opp.display_name(), skip])
 		await _wait_readable(0.9, _take_event_text())
 		return
 
@@ -2757,7 +2796,7 @@ func _artifact_block_reason(player_idx: int, aid: String, reactive: bool = false
 			return I18n.t("block.later")
 		if player_idx != current_turn:
 			return I18n.t("block.own_turn")
-		# в пропускаемый ход из своих артефактов играется только защитный «Щит героя» (Жезл чёрного короля и Аркан —
+		# в пропускаемый ход из своих артефактов играется только защитный «Щит героя» (Жезл чёрного короля и Шлем сомнений —
 		# ответы, им пропуск не мешает); после движения пропуск, полученный в этом ходу, артефактам не мешает
 		if p.skip_turns > 0 and turn_phase == TurnPhase.PRE_ROLL and aid != "hero_shield":
 			return I18n.t("block.skipping")
@@ -3002,7 +3041,7 @@ func _hero_negated(hero_owner_idx: int) -> bool:
 	return false
 
 # Реакция на атаку чудища по игроку victim_idx. Возвращает "negated" (Щит героя),
-# "redirected" (Аркан пустоты) или "" (реакции нет).
+# "redirected" (Шлем сомнений) или "" (реакции нет).
 func _monster_window(victim_idx: int, monster_id: String) -> String:
 	var victim: PlayerState = players[victim_idx]
 	var m: Dictionary = GameData.MONSTERS[monster_id]
@@ -4778,6 +4817,7 @@ func _refresh_modal_timer() -> void:
 	var own: bool = is_modal_open and _modal_who == current_turn and _timer_applies()
 	_modal_timer_box.visible = reaction or own
 	if not _modal_timer_box.visible:
+		_show_screen_timer("", 0.0, false)
 		return
 	var left: float = _reaction_time_left if reaction else _turn_time_left
 	var total: float = _reaction_timer_limit if reaction else float(_turn_limit())
@@ -4790,6 +4830,14 @@ func _refresh_modal_timer() -> void:
 	_modal_timer_label.add_theme_color_override("font_color", Color("#FF5040") if alarm else Color("#F9D87E"))
 	_modal_timer_bar.color = Color("#E5372A") if alarm else Color("#E6B34A")
 	_modal_timer_bar.anchor_right = clampf(left / total, 0.0, 1.0)
+	_show_screen_timer(_modal_timer_label.text, left / total, alarm)
+
+# Те же время и полоска на полноэкранных экранах выбора героя и артефакта (они закрывают обычное окно целиком)
+func _show_screen_timer(text: String, fraction: float, alarm: bool) -> void:
+	if hero_select != null:
+		hero_select.set_timer(text, fraction, alarm)
+	if artifact_select != null:
+		artifact_select.set_timer(text, fraction, alarm)
 
 # Автоход: до броска — бросок и движение (без POST_MOVE), после движения — конец хода
 func _run_timeout_action() -> void:

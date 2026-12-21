@@ -27,6 +27,7 @@ var _name: Label
 var _ability: Label
 var _desc: Label
 var _press_x: float = -1.0
+var _timer: SelectTimer # остаток времени на выбор (онлайн-драфт), его задаёт игра
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -72,10 +73,20 @@ func close() -> void:
 	visible = false
 	_hero.texture = null
 	portraits.clear()
+	_timer = null
 	if _content != null:
 		remove_child(_content)
 		_content.queue_free()
 		_content = null
+
+# Остаток времени на выбор (пустая подпись — скрыть)
+func set_timer(text: String, fraction: float, alarm: bool) -> void:
+	if _timer == null:
+		return
+	if text.is_empty():
+		_timer.hide_time()
+	else:
+		_timer.show_time(text, fraction, alarm)
 
 func show_hero(hid: String) -> void:
 	if not _free.has(hid):
@@ -109,16 +120,18 @@ func _build(player_line: String, allow_random: bool) -> void:
 	var top := HBoxContainer.new()
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(top)
-	var back := _round_button("‹", 96.0, 20)
+	var back := make_round_button("‹", 96.0, 20)
 	back.pressed.connect(func(): back_pressed.emit())
 	top.add_child(back)
-	var title := _text(I18n.t("draft.screen_title"), 56, UITheme.GOLD_LIGHT, true)
+	var title := make_text(I18n.t("draft.screen_title"), 56, UITheme.GOLD_LIGHT, true)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(title)
 	var balance := Control.new()
 	balance.custom_minimum_size = Vector2(96, 0)
 	top.add_child(balance)
-	col.add_child(_text(player_line, 34, Color("#A9E8FF"), true))
+	col.add_child(make_text(player_line, 34, Color("#A9E8FF"), true))
+	_timer = SelectTimer.new()
+	col.add_child(_timer)
 
 	# свободное место над пьедесталом: стрелки по краям, свайп по всей области
 	var stage_area := Control.new()
@@ -127,7 +140,7 @@ func _build(player_line: String, allow_random: bool) -> void:
 	stage_area.gui_input.connect(_on_area_input)
 	col.add_child(stage_area)
 	for side in [-1, 1]:
-		var arrow := _round_button("‹" if side < 0 else "›", 104.0, 52)
+		var arrow := make_round_button("‹" if side < 0 else "›", 104.0, 52)
 		arrow.name = "ArrowLeft" if side < 0 else "ArrowRight"
 		arrow.pressed.connect(step.bind(side))
 		stage_area.add_child(arrow)
@@ -141,11 +154,11 @@ func _build(player_line: String, allow_random: bool) -> void:
 		arrow.offset_top = -52.0
 		arrow.offset_bottom = 52.0
 
-	_name = _text("", 46, UITheme.GOLD_LIGHT, true)
+	_name = make_text("", 46, UITheme.GOLD_LIGHT, true)
 	col.add_child(_name)
-	_ability = _text("", 36, Color("#6DE7FF"), true)
+	_ability = make_text("", 36, Color("#6DE7FF"), true)
 	col.add_child(_ability)
-	_desc = _text("", 31, UITheme.CREAM, false)
+	_desc = make_text("", 31, UITheme.CREAM, false)
 	_desc.custom_minimum_size = Vector2(0, 132) # три строки: ряд портретов не прыгает при листании
 	col.add_child(_desc)
 
@@ -191,7 +204,7 @@ func _on_area_input(event: InputEvent) -> void:
 		if absf(dx) >= SWIPE:
 			step(-1 if dx > 0.0 else 1)
 
-func _text(value: String, size_px: int, color: Color, bold: bool) -> Label:
+static func make_text(value: String, size_px: int, color: Color, bold: bool) -> Label:
 	var l := Label.new()
 	l.text = value
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -203,7 +216,7 @@ func _text(value: String, size_px: int, color: Color, bold: bool) -> Label:
 	l.add_theme_constant_override("outline_size", 8)
 	return l
 
-func _round_button(glyph: String, side: float, radius: int) -> Button:
+static func make_round_button(glyph: String, side: float, radius: int) -> Button:
 	var b := Button.new()
 	b.text = glyph
 	b.focus_mode = Control.FOCUS_NONE
