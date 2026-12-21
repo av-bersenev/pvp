@@ -1,7 +1,8 @@
 extends SceneTree
 # Одна сторона партии по сети для tools/test_net.sh: играет за своего игрока как человек —
 # жмёт кнопки, отвечает в окнах, открывает паузу и иногда даёт истечь таймеру.
-#   -- --role=host|join --server=URL --room=КОД --seed=N --out=ФАЙЛ [--sabotage=N]
+#   -- --role=host|join --server=URL --room=КОД --seed=N --out=ФАЙЛ [--sabotage=N] [--turn=СЕК]
+# --turn=СЕК: создатель комнаты задаёт лимит хода, обе стороны обязаны получить именно его.
 # В ФАЙЛ пишутся журнал партии, список решений и отпечаток конца: у обеих сторон они обязаны совпасть.
 # --sabotage=N после N-го решения портит своё состояние — расхождение должно быть замечено.
 # Код выхода: 0 — партия доиграна, 2 — партии разошлись или связь потеряна, 3 — зависла.
@@ -9,7 +10,7 @@ extends SceneTree
 const TEST_TIME_SCALE: float = 40.0
 const DEADLINE_MS: int = 120000
 # печатается только на том телефоне, где решали
-const LOCAL_LINES: Array[String] = ["Время вышло:", "Время реакции вышло:", "СЕТЬ:"]
+const LOCAL_LINES: Array[String] = ["Время вышло:", "Время реакции вышло:", "Время на выбор вышло:", "СЕТЬ:"]
 
 class JournalLogger extends Logger:
 	var lines: PackedStringArray = []
@@ -24,6 +25,7 @@ class JournalLogger extends Logger:
 
 var rng := RandomNumberGenerator.new()
 var timeouts: int = 0
+var draft_timeouts: int = 0
 var pauses: int = 0
 
 func _initialize() -> void:
@@ -45,7 +47,8 @@ func _run() -> void:
 	root.add_child(link)
 	var ok: bool = false
 	if host:
-		ok = await link.create_room(_arg("server"), BuildInfo.STAMP, game_seed, _arg("room"))
+		var options: Dictionary = {"turn": _arg("turn").to_int()} if not _arg("turn").is_empty() else {}
+		ok = await link.create_room(_arg("server"), BuildInfo.STAMP, game_seed, _arg("room"), options)
 		if ok:
 			ok = await link.wait_opponent()
 	else:
@@ -65,6 +68,10 @@ func _run() -> void:
 	var board: Node = load("res://scenes/game_board.tscn").instantiate()
 	root.add_child(board)
 	board.net.poll_interval = 0.02
+	if not _arg("turn").is_empty() and board._turn_limit() != _arg("turn").to_int():
+		print(">>> ЛИМИТ ХОДА НЕ СОВПАЛ: ждали %s, у партии %d" % [_arg("turn"), board._turn_limit()])
+		quit(2)
+		return
 	var code: int = await _play(board)
 	OS.remove_logger(logger)
 
@@ -85,7 +92,7 @@ func _run() -> void:
 	for entry in board.decision_log.entries:
 		var kind: String = str(entry.get("c", entry.get("a", "")))
 		kinds[kind] = int(kinds.get(kind, 0)) + 1
-	print(">>> %s: код %d, ходов %d, таймаутов %d, пауз %d, решения %s%s" % [_arg("role"), code, board.turn_count, timeouts, pauses, kinds,
+	print(">>> %s: код %d, ходов %d, таймаутов %d (в драфте %d), пауз %d, решения %s%s" % [_arg("role"), code, board.turn_count, timeouts, draft_timeouts, pauses, kinds,
 		"" if board.net_error.is_empty() else " — " + board.net_error])
 	quit(code)
 
@@ -132,6 +139,11 @@ func _answer(board: Node) -> void:
 	if values.any(func(v): return v is String and v == "resume"):
 		await create_timer(0.1, true, false, true).timeout
 		board._modal_selected.emit("resume")
+		return
+	# в драфте время на выбор тоже иногда истекает (первое окно — всегда): отвечает игра, решение уходит соперникам
+	if board._in_draft and board._modal_who >= 0 and (draft_timeouts == 0 or rng.randf() < 0.1):
+		draft_timeouts += 1
+		board._on_reaction_timeout()
 		return
 	if board._game_started and board._modal_who >= 0 and rng.randf() < 0.05:
 		if board._modal_who != board.current_turn:

@@ -1937,6 +1937,75 @@ func _t_timer_reactions(session: Node) -> void:
 	_check(not board.is_modal_open and p0.dice_modifier == -1 and "hero_shield" in p0.artifacts, "по таймауту окно закрыто")
 	p1.is_ai = false
 
+# Партия по сети: лимит хода берётся из комнаты, в драфте на свой выбор отведено 60 с
+func _t_online_timers(session: Node) -> void:
+	print("== Таймеры по сети: лимит комнаты и время на выбор в драфте")
+	var started: bool = board._game_started
+	session.turn_time_limit = 45 # настройка этого телефона на сетевую партию не влияет
+	var link := NetSession.new()
+	link.player = 0
+	link.options = {"turn": 30}
+	board.add_child(link)
+	board.net = link
+	_human(true)
+	_setup(0, 0)
+	_check(board._turn_limit() == 30, "лимит хода берётся из комнаты, а не из настроек")
+	link.options = {}
+	_check(board._turn_limit() == 45, "в комнате без настройки лимит 45 с")
+	link.options = {"turn": 0}
+	_check(board._turn_limit() == 0, "создатель выбрал «без лимита»")
+
+	# драфт: окно выбора своего героя
+	link.options = {"turn": 30}
+	board._game_started = false
+	board._in_draft = true
+	var options: Array = [{"label": "A", "value": "a"}, {"label": "B", "value": "b"}]
+	board._ask_modal("Выбор героя", "", options, false, 0)
+	_check(board.is_modal_open and board._reaction_active(), "в драфте на свой выбор идёт отсчёт")
+	_check(board._reaction_time_left == 60.0, "на выбор в драфте 60 с, а не 15 с реакции")
+	_tick(1.0)
+	_check(board._modal_timer_box.visible and board._modal_timer_label.text.begins_with(I18n.t("timer.pick")), "в окне видна подпись «время на выбор»")
+	var fired: int = board.recent_events.filter(func(e): return e["text"].begins_with(I18n.t("timer.pick_over").get_slice("%", 0))).size()
+	_tick(30.0)
+	_check(board.is_modal_open and absf(board._reaction_time_left - 29.0) < 0.5, "отсчёт идёт, окно ещё открыто")
+	_tick(31.0)
+	for i in 60:
+		if not board.is_modal_open:
+			break
+		await process_frame
+	_check(not board.is_modal_open, "по истечении времени окно закрыто")
+	var after: int = board.recent_events.filter(func(e): return e["text"].begins_with(I18n.t("timer.pick_over").get_slice("%", 0))).size()
+	_check(after == fired + 1, "истечение времени на выбор записано в ленту")
+
+	# чужое окно и обычная локальная партия таймера выбора не имеют
+	board.is_modal_open = true
+	board._modal_who = 1
+	_check(not board._reaction_active(), "выбор соперника у нас не отсчитывается (он на его телефоне)")
+	board._modal_who = 0
+	link.options = {"turn": 0}
+	_check(not board._reaction_active(), "без лимита хода нет и таймера выбора")
+	link.options = {"turn": 30}
+	board.net = null
+	_check(not board._reaction_active(), "в драфте на одном телефоне таймера нет")
+	board.net = link
+	board.is_modal_open = false
+	board._modal_who = -1
+
+	# что выбирается по истечении времени
+	board._starter_choice = true
+	_check(board._draft_timeout_choice([{"value": "spellbook"}, {"value": "hero_shield"}, {"value": "void_lasso"}], false) == "hero_shield",
+		"стартовый артефакт по таймеру — рекомендуемый для новичка")
+	board._starter_choice = false
+	_check(board._draft_timeout_choice([{"value": "a"}, {"value": "b"}], false) in ["a", "b"], "герой по таймеру — один из доступных")
+
+	board._in_draft = false
+	board._game_started = started
+	board.net = null
+	board.remove_child(link)
+	link.free()
+	_human(false)
+	session.turn_time_limit = 30
+
 func _t_timer_indicator(session: Node) -> void:
 	_setup(10, 80)
 	board._prepare_turn_ui()
@@ -2025,6 +2094,7 @@ func _t_turn_timer() -> void:
 	await _t_timer_own_windows()
 	await _t_timer_reactions(session)
 	await _t_timer_indicator(session)
+	await _t_online_timers(session)
 
 	board.force_timer_in_tests = false
 	session.turn_time_limit = 45

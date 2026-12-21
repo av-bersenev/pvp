@@ -426,6 +426,24 @@ static func make_button(text: String, kind: String = "stone", size: int = 30, he
 	style_button(b, kind, size)
 	return b
 
+# Поле ввода в стиле окон: тёмное, золотая рамка, крупный золотой текст по центру
+static func make_line_edit(placeholder: String, size: int = 64, height: float = 128.0) -> LineEdit:
+	var e := LineEdit.new()
+	e.placeholder_text = placeholder
+	e.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	e.custom_minimum_size = Vector2(0, height)
+	e.add_theme_font_override("font", bold_font())
+	e.add_theme_font_size_override("font_size", size)
+	e.add_theme_color_override("font_color", GOLD_LIGHT)
+	e.add_theme_color_override("font_placeholder_color", Color(CREAM, 0.35))
+	e.add_theme_color_override("caret_color", GOLD_LIGHT)
+	e.add_theme_color_override("selection_color", Color(GOLD, 0.4))
+	var m := Vector4(20, 14, 20, 14)
+	e.add_theme_stylebox_override("normal", box(NAVY_DARK, GOLD_DARK, 3, 12, m))
+	e.add_theme_stylebox_override("focus", box(NAVY_DARK, GOLD_LIGHT, 3, 12, m))
+	e.add_theme_stylebox_override("read_only", box(NAVY_DARK, GOLD_DARK, 3, 12, m))
+	return e
+
 # Плашки из макета меню без надписей (tools/cut_button_text.gd): растягиваются как nine-patch, подпись рисует игра
 const PLATE_GOLD: String = "res://assets/art/ui/menu/btn_gold.png"
 const PLATE_NAVY: String = "res://assets/art/ui/menu/btn_navy.png"

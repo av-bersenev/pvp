@@ -9,7 +9,6 @@ menu.continue,Продолжить партию,Continue Match
 menu.hotseat,2 игрока (Hot-Seat),2 Players (Hot-Seat)
 menu.ai,Против ИИ,vs AI
 menu.rating,Рейтинг · Скоро,Rating · Soon
-menu.online,Онлайн 1 на 1 · Скоро,Online 1v1 · Soon
 menu.encyclopedia,Герои и артефакты,Heroes & Artifacts
 menu.rules,Как играть,How to Play
 menu.settings,Настройки,Settings
@@ -479,3 +478,27 @@ hero.chuck.pick,Выбрать Чака Кроули,Choose Chuck Crowley
 hero.skairon.pick,Выбрать Скайрона,Choose Skairon
 hero.false_richard.pick,Выбрать Лжеричарда VII,Choose False Richard VII
 settings.sound,Звуки,Sound effects
+menu.online_play,Игра по сети,Play Online
+online.title,Игра по сети,Online Game
+online.create,Создать комнату,Create a Room
+online.join,Войти по коду,Join with a Code
+online.create_go,Создать,Create
+online.turn_time,Время на ход,Time per turn
+online.turn_time_hint,"Его выбирает создатель комнаты, у обоих игроков оно одинаковое",The room creator picks it; it is the same for both players
+online.code_label,Код комнаты,Room code
+online.share_hint,"Отправьте код или ссылку сопернику. Партия начнётся, как только он войдёт.",Send the code or the link to your opponent. The match starts as soon as they join.
+online.copy_code,Скопировать код,Copy Code
+online.copy_link,Скопировать ссылку,Copy Link
+online.copied,Скопировано,Copied
+online.enter_code,Введите код комнаты,Enter the room code
+online.code_hint,КОД,CODE
+online.join_go,Войти,Join
+online.creating,Создаём комнату…,Creating the room…
+online.err.no_room,Такой комнаты нет. Проверьте код.,No such room. Check the code.
+online.err.room_full,В комнате уже двое игроков.,This room already has two players.
+online.err.other_build,У соперника другая версия игры. Откройте игру заново по свежей ссылке.,Your opponent has a different game version. Reload the game from a fresh link.
+online.err.no_connection,Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.,Cannot reach the server. Check your connection and try again.
+online.err.no_free_rooms,На сервере сейчас нет свободных комнат. Попробуйте позже.,The server has no free rooms right now. Try again later.
+online.err.other,Не получилось (%s).,Something went wrong (%s).
+timer.pick,Время на выбор,Time to choose
+timer.pick_over,Время на выбор вышло: %s,Choice time is up: %s

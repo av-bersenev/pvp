@@ -2,6 +2,8 @@
 # Проверки онлайна на этом компьютере: ретранслятор, затем партии, где две копии игры без окон
 # играют друг с другом (tests/net_client.gd). Журналы и решения обеих сторон сверяются побайтово.
 # Ещё одна партия — с нарочно испорченным состоянием: расхождение должно быть замечено.
+# Перед партиями — экран комнаты (tests/lobby.gd) против того же ретранслятора. Лимит хода
+# задаёт создатель комнаты (по кругу 30, 45, 60 и «без лимита»): обе стороны обязаны получить его.
 # GAMES=N — сколько партий, FIRST_SEED=N — номер первой. Код выхода 0 — всё зелёное.
 cd "$(dirname "$0")/.." || exit 1
 GODOT="${GODOT:-/Applications/Godot.app/Contents/MacOS/Godot}"
@@ -35,6 +37,15 @@ if [ -z "$url" ]; then
 	exit 1
 fi
 
+# экран «Игра по сети»: создание, вход, ошибки, отмена, ссылка-приглашение
+if perl -e 'alarm shift; exec @ARGV' 120 "$GODOT" --headless --path . --script res://tests/lobby.gd -- --server="$url" >"$LOG_DIR/net_lobby.log" 2>&1; then
+	grep -h '^>>>' "$LOG_DIR/net_lobby.log"
+else
+	echo "FAIL: экран комнаты"
+	grep -hE 'ПРОВАЛ|ERROR' "$LOG_DIR/net_lobby.log" | head -10
+	failed=1
+fi
+
 side() { # роль, номер партии, имя журнала, прочие ключи
 	role=$1
 	seed=$2
@@ -53,10 +64,13 @@ while [ "$i" -lt "$GAMES" ]; do
 done
 
 pids=""
+n=0
 for seed in $games; do
-	side host "$seed" "$seed" &
+	turn=$(echo "30 45 60 0" | cut -d' ' -f$((n % 4 + 1)))
+	n=$((n + 1))
+	side host "$seed" "$seed" --turn="$turn" &
 	pids="$pids $!"
-	side join "$seed" "$seed" &
+	side join "$seed" "$seed" --turn="$turn" &
 	pids="$pids $!"
 done
 for pid in $pids; do

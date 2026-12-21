@@ -4,24 +4,35 @@
 Правил игры не знает. Только стандартная библиотека Python, всё в памяти:
 после перезапуска комнаты пропадают.
 
-Запуск: python3 server/relay.py [--host 127.0.0.1] [--port 8765]
+Запуск: python3 server/relay.py [--host 127.0.0.1] [--port 8765] [--static ПАПКА]
+
+С ключом --static тот же адрес отдаёт и файлы игры (веб-сборку), поэтому браузеру
+не нужны ни второй адрес, ни настройки CORS. В интернете перед ним ставят Caddy:
+он даёт HTTPS и сжатие.
 
 Протокол (JSON; ключ участника — в заголовке X-Token):
-  POST /rooms                 {build, seed, code?}   -> {code, token, player: 0, seed}
-  POST /rooms/<code>/join     {build}                -> {code, token, player: 1, seed}
+  POST /rooms                 {build, seed, code?, options?} -> {code, token, player: 0, seed, options}
+  POST /rooms/<code>/join     {build}                -> {code, token, player: 1, seed, options}
   GET  /rooms/<code>?from=N                          -> {joined, entries: [...]}
   POST /rooms/<code>/entries  {from, entries: [...]} -> {length}
+  POST /rooms/<code>/close                           -> {} (только пока соперник не вошёл)
+options — настройки комнаты, выбранные создателем (например {"turn": 45}); сервер только
+хранит их и отдаёт обоим, смысла не знает.
 Ошибки: {"error": "..."} с кодом 400, 403, 404, 409, 413 или 503.
 """
 
 import argparse
+import email.utils
 import json
+import mimetypes
+import os
 import re
 import secrets
+import shutil
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 MAX_BODY = 64 * 1024
 MAX_ROOMS = 200
@@ -30,6 +41,9 @@ ROOM_TTL = 24 * 3600  # комната без обращений живёт су
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # без похожих O/0 и I/1
 CODE_LENGTH = 5
 CODE_PATTERN = re.compile(r"^[A-Z0-9]{4,12}$")
+MAX_OPTIONS = 8
+MAX_OPTION_VALUE = 3600
+CONTENT_TYPES = {".wasm": "application/wasm", ".js": "text/javascript", ".pck": "application/octet-stream"}
 
 
 class Refused(Exception):
@@ -37,6 +51,19 @@ class Refused(Exception):
         super().__init__(text)
         self.status = status
         self.text = text
+
+
+def clean_options(value):
+    """Настройки комнаты: небольшой словарь «имя -> целое число»."""
+    if value is None:
+        return {}
+    if not isinstance(value, dict) or len(value) > MAX_OPTIONS:
+        raise Refused(400, "bad_options")
+    for key, number in value.items():
+        if not isinstance(key, str) or not 0 < len(key) <= 16 or isinstance(number, bool) \
+                or not isinstance(number, int) or not 0 <= number <= MAX_OPTION_VALUE:
+            raise Refused(400, "bad_options")
+    return dict(value)
 
 
 class Rooms:
@@ -51,6 +78,7 @@ class Rooms:
         wanted = str(body.get("code", "")).upper()
         if wanted and not CODE_PATTERN.match(wanted):
             raise Refused(400, "bad_code")
+        options = clean_options(body.get("options"))
         with self.lock:
             now = time.time()
             for code in [c for c, r in self.rooms.items() if now - r["seen"] > ROOM_TTL]:
@@ -63,8 +91,9 @@ class Rooms:
             while not code or code in self.rooms:
                 code = "".join(secrets.choice(CODE_ALPHABET) for _ in range(CODE_LENGTH))
             token = secrets.token_hex(16)
-            self.rooms[code] = {"build": build, "seed": seed, "tokens": [token], "entries": [], "seen": now}
-        return {"code": code, "token": token, "player": 0, "seed": seed}
+            self.rooms[code] = {"build": build, "seed": seed, "options": options, "tokens": [token],
+                                "entries": [], "seen": now}
+        return {"code": code, "token": token, "player": 0, "seed": seed, "options": options}
 
     def join(self, code, body):
         with self.lock:
@@ -75,7 +104,16 @@ class Rooms:
                 raise Refused(409, "room_full")
             token = secrets.token_hex(16)
             room["tokens"].append(token)
-            return {"code": code, "token": token, "player": 1, "seed": room["seed"]}
+            return {"code": code, "token": token, "player": 1, "seed": room["seed"], "options": room["options"]}
+
+    def close(self, code, token):
+        """Создатель передумал ждать: код освобождается. После входа соперника комнату не трогаем."""
+        with self.lock:
+            room = self._member_room(code, token)
+            if len(room["tokens"]) > 1:
+                raise Refused(409, "room_busy")
+            del self.rooms[code]
+            return {}
 
     def read(self, code, token, start):
         with self.lock:
@@ -119,7 +157,19 @@ class Handler(BaseHTTPRequestHandler):
     timeout = 15  # зависшее соединение не должно держать поток вечно
 
     def do_GET(self):
-        self._answer(self._get)
+        if self.server.static is not None and not self._is_api():
+            self._send_file(head=False)
+        else:
+            self._answer(self._get)
+
+    def do_HEAD(self):
+        if self.server.static is not None and not self._is_api():
+            self._send_file(head=True)
+        else:
+            self.send_error(405)
+
+    def _is_api(self):
+        return urlsplit(self.path).path.startswith("/rooms")
 
     def do_POST(self):
         self._answer(self._post)
@@ -140,6 +190,8 @@ class Handler(BaseHTTPRequestHandler):
             return rooms.join(parts[1].upper(), self._body())
         if len(parts) == 3 and parts[0] == "rooms" and parts[2] == "entries":
             return rooms.append(parts[1].upper(), self._token(), self._body())
+        if len(parts) == 3 and parts[0] == "rooms" and parts[2] == "close":
+            return rooms.close(parts[1].upper(), self._token())
         raise Refused(404, "no_route")
 
     def _token(self):
@@ -171,14 +223,50 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(payload)
 
+    def _send_file(self, head):
+        """Файл из папки --static. Выйти из неё нельзя: путь проверяется после разбора «..» и ссылок."""
+        root = self.server.static
+        name = unquote(urlsplit(self.path).path).lstrip("/") or "index.html"
+        path = os.path.realpath(os.path.join(root, name))
+        if os.path.isdir(path):
+            path = os.path.join(path, "index.html")
+        if os.path.commonpath([root, path]) != root or not os.path.isfile(path):
+            self._plain(404, b"not found")
+            return
+        info = os.stat(path)
+        modified = email.utils.formatdate(info.st_mtime, usegmt=True)
+        if self.headers.get("If-Modified-Since") == modified:  # повторное открытие не качает 72 МБ заново
+            self.send_response(304)
+            self.send_header("Last-Modified", modified)
+            self.end_headers()
+            return
+        kind = CONTENT_TYPES.get(os.path.splitext(path)[1]) or mimetypes.guess_type(path)[0] or "application/octet-stream"
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(info.st_size))
+        self.send_header("Last-Modified", modified)
+        self.send_header("Cache-Control", "no-cache")  # браузер каждый раз спрашивает, не изменился ли файл
+        self.end_headers()
+        if not head:
+            with open(path, "rb") as source:
+                shutil.copyfileobj(source, self.wfile)
+
+    def _plain(self, status, text):
+        self.send_response(status)
+        self.send_header("Content-Type", "text/plain")
+        self.send_header("Content-Length", str(len(text)))
+        self.end_headers()
+        self.wfile.write(text)
+
     def log_message(self, *args):
         pass  # опрос идёт постоянно, журнал запросов только мешает
 
 
-def make_server(host, port):
+def make_server(host, port, static=None):
     server = ThreadingHTTPServer((host, port), Handler)
     server.daemon_threads = True
     server.rooms = Rooms()
+    server.static = os.path.realpath(static) if static else None
     return server
 
 
@@ -186,8 +274,11 @@ def main():
     parser = argparse.ArgumentParser(description="Ретранслятор онлайна «ПвП»")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--static", help="папка с веб-сборкой игры, которую тоже отдавать")
     args = parser.parse_args()
-    server = make_server(args.host, args.port)
+    if args.static and not os.path.isdir(args.static):
+        parser.error("нет папки " + args.static)
+    server = make_server(args.host, args.port, args.static)
     print("relay: http://%s:%d" % (args.host, server.server_address[1]), flush=True)
     try:
         server.serve_forever()

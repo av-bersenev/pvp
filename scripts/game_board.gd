@@ -204,6 +204,7 @@ var _timeout_pending: bool = false # ждём освобождения парт�
 var _modal_who: int = -1 # кому адресовано открытое окно или выбор цели
 var _modal_timeout_call: Callable # чем закрыть окно по тайм-ауту; считается, только если время вышло
 const REACTION_TIME_LIMIT: float = 15.0 # на окно соперника: реакция или выбор не в свой ход
+const DRAFT_PICK_LIMIT: float = 60.0 # на выбор героя или артефакта в драфте партии по сети
 var _reaction_time_left: float = 0.0
 var _reaction_timer_limit: float = 0.0
 var _modal_timer_box: VBoxContainer # остаток времени внутри модального окна
@@ -742,7 +743,7 @@ func _ask_modal(title: String, desc: String, options: Array, use_grid: bool = fa
 	_close_player_info()
 	_close_cell_popover()
 	_modal_who = who
-	_modal_timeout_call = _timeout_choice.bind(options, use_grid)
+	_modal_timeout_call = _draft_timeout_choice.bind(options, use_grid) if _in_draft else _timeout_choice.bind(options, use_grid)
 	_start_reaction_timer()
 	is_modal_open = true
 	_set_main_buttons_disabled(true)
@@ -835,6 +836,15 @@ func _timeout_choice(options: Array, use_grid: bool) -> Variant:
 	if use_grid or values.is_empty():
 		return "__cancel__"
 	return rng_choices.pick(values)
+
+# Время на выбор в драфте вышло: стартовый артефакт — рекомендуемый для новичка, иначе как обычно
+func _draft_timeout_choice(options: Array, use_grid: bool) -> Variant:
+	if _starter_choice:
+		var shown: Array = options.filter(func(o): return not o.get("disabled", false)).map(func(o): return o["value"])
+		for aid in NEWBIE_ARTIFACTS:
+			if aid in shown:
+				return aid
+	return _timeout_choice(options, use_grid)
 
 # Безопасная проверка отмены: значения опций бывают int/bool/String,
 # а сравнение int == String в Godot 4 — ошибка выполнения.
@@ -4663,6 +4673,8 @@ func _toggle_event_feed() -> void:
 
 # --- ЛИМИТ ВРЕМЕНИ НА ХОД ---
 func _turn_limit() -> int:
+	if net != null: # по сети лимит один для обоих и задан создателем комнаты
+		return int(net.options.get("turn", 45))
 	var sess: Node = _session()
 	return sess.turn_time_limit if sess != null else 45
 
@@ -4731,15 +4743,19 @@ func _skip_pending() -> bool:
 	return turn_phase == TurnPhase.PRE_ROLL and not _turn_executing and players[current_turn].skip_turns > 0
 
 func _start_reaction_timer() -> void:
-	_reaction_timer_limit = minf(REACTION_TIME_LIMIT, float(_turn_limit()))
+	_reaction_timer_limit = DRAFT_PICK_LIMIT if _in_draft else minf(REACTION_TIME_LIMIT, float(_turn_limit()))
 	_reaction_time_left = _reaction_timer_limit
 
-# Открыто окно живого не ходящего игрока (в том числе во время хода ИИ)
+# Открыто окно живого не ходящего игрока (в том числе во время хода ИИ).
+# В драфте партии по сети то же окно выбора своего героя или артефакта: на него есть DRAFT_PICK_LIMIT.
 func _reaction_active() -> bool:
-	if _turn_limit() <= 0 or not _game_started or game_over or is_auto_test or _intro_active \
-			or overlay_layer.get_child_count() > 0:
+	if _turn_limit() <= 0 or game_over or is_auto_test or _intro_active or overlay_layer.get_child_count() > 0:
 		return false
 	if DisplayServer.get_name() == "headless" and not force_timer_in_tests:
+		return false
+	if _in_draft:
+		return net != null and is_modal_open and _modal_who >= 0 and not _is_remote(_modal_who)
+	if not _game_started:
 		return false
 	return is_modal_open and _modal_who >= 0 and _modal_who != current_turn and not _is_ai_player(_modal_who)
 
@@ -4747,8 +4763,12 @@ func _reaction_active() -> bool:
 func _on_reaction_timeout() -> void:
 	_reaction_time_left = 0.0
 	var who_name: String = players[_modal_who].display_name()
-	_push_event(I18n.t("timer.react_over") % who_name)
-	print("Время реакции вышло: %s" % who_name)
+	if _in_draft:
+		_push_event(I18n.t("timer.pick_over") % who_name)
+		print("Время на выбор вышло: %s" % who_name)
+	else:
+		_push_event(I18n.t("timer.react_over") % who_name)
+		print("Время реакции вышло: %s" % who_name)
 	_modal_selected.emit(_modal_timeout_call.call())
 
 func _refresh_modal_timer() -> void:
@@ -4762,8 +4782,11 @@ func _refresh_modal_timer() -> void:
 	var left: float = _reaction_time_left if reaction else _turn_time_left
 	var total: float = _reaction_timer_limit if reaction else float(_turn_limit())
 	var secs: int = ceili(maxf(left, 0.0))
-	var alarm: bool = secs <= (5 if reaction else 10)
-	_modal_timer_label.text = "%s: %d:%02d" % [I18n.t("timer.react") if reaction else I18n.t("timer.turn"), secs / 60, secs % 60]
+	var alarm: bool = secs <= (5 if reaction and not _in_draft else 10)
+	var caption: String = I18n.t("timer.turn")
+	if reaction:
+		caption = I18n.t("timer.pick") if _in_draft else I18n.t("timer.react")
+	_modal_timer_label.text = "%s: %d:%02d" % [caption, secs / 60, secs % 60]
 	_modal_timer_label.add_theme_color_override("font_color", Color("#FF5040") if alarm else Color("#F9D87E"))
 	_modal_timer_bar.color = Color("#E5372A") if alarm else Color("#E6B34A")
 	_modal_timer_bar.anchor_right = clampf(left / total, 0.0, 1.0)

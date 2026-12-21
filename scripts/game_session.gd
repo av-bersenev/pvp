@@ -32,7 +32,7 @@ var sound_volume: float = 1.0 # громкость звуков 0..1, 0 — вы
 var onboarding_done: bool = false # подсказки первой партии пройдены или пропущены
 var turn_time_limit: int = 45 # лимит времени на ход человека, см. TURN_LIMITS
 
-const DEFAULT_SERVER: String = "http://127.0.0.1:8765"
+const DEFAULT_SERVER: String = "http://127.0.0.1:8765" # без ключа --server и вне браузера; боевой адрес появится на шаге 4
 
 func _ready() -> void:
 	load_settings()
@@ -41,14 +41,55 @@ func _ready() -> void:
 		get_window().content_scale_aspect = Window.CONTENT_SCALE_ASPECT_KEEP
 	_start_online_from_args()
 
-# Пока нет экранов комнаты (этап 3, шаг 2), партия по сети запускается ключами:
-# `-- --online=host|join --room=КОД [--server=URL]` (так делает tools/online_local.sh)
-func _start_online_from_args() -> void:
+# Ключи после `--` в командной строке: {"имя": "значение"}
+func _user_args() -> Dictionary:
 	var args: Dictionary = {}
 	for arg in OS.get_cmdline_user_args():
 		var parts: PackedStringArray = arg.trim_prefix("--").split("=", true, 1)
 		if parts.size() == 2:
 			args[parts[0]] = parts[1]
+	return args
+
+# Адрес сервера комнат: ключ --server, в браузере — тот же адрес, откуда открыта игра
+# (сервер отдаёт и игру, и комнаты), иначе DEFAULT_SERVER
+func online_server() -> String:
+	var arg: String = str(_user_args().get("server", ""))
+	if not arg.is_empty():
+		return arg
+	if OS.has_feature("web"):
+		var origin: Variant = JavaScriptBridge.eval("window.location.origin")
+		if origin is String and not (origin as String).is_empty() and origin != "null":
+			return origin
+	return DEFAULT_SERVER
+
+# Ссылка-приглашение в комнату (только в браузере; в других сборках пустая строка)
+func invite_link(room_code: String) -> String:
+	if not OS.has_feature("web"):
+		return ""
+	var base: Variant = JavaScriptBridge.eval("window.location.origin + window.location.pathname")
+	return "%s?room=%s" % [base, room_code] if base is String else ""
+
+# Код комнаты из адреса страницы (`…/?room=ABCDE`): отдаётся один раз и убирается из адреса,
+# чтобы обновление страницы не пыталось войти в ту же комнату снова
+func take_invite_code() -> String:
+	if not OS.has_feature("web"):
+		return ""
+	var raw: Variant = JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('room') || ''")
+	if not (raw is String) or (raw as String).is_empty():
+		return ""
+	JavaScriptBridge.eval("window.history.replaceState(null, '', window.location.pathname)")
+	return OnlineLobby.clean_code(raw)
+
+# Оба игрока в комнате: начать партию по сети
+func begin_online(link: NetSession) -> void:
+	online = link.config()
+	link.queue_free()
+	start_game(MODE_ONLINE)
+
+# Запуск без экранов, для тестов и tools/online_local.sh:
+# `-- --online=host|join --room=КОД [--server=URL]`
+func _start_online_from_args() -> void:
+	var args: Dictionary = _user_args()
 	if not args.has("online"):
 		return
 	var layer := CanvasLayer.new()
@@ -67,7 +108,7 @@ func _start_online_from_args() -> void:
 
 	var link := NetSession.new()
 	add_child(link)
-	var server: String = args.get("server", DEFAULT_SERVER)
+	var server: String = online_server()
 	var room: String = args.get("room", "")
 	var ok: bool = false
 	if args["online"] == "host":
@@ -80,10 +121,8 @@ func _start_online_from_args() -> void:
 	if not ok:
 		label.text = I18n.t("online.failed") % link.error
 		return
-	online = link.config()
-	link.queue_free()
 	layer.queue_free()
-	start_game(MODE_ONLINE)
+	begin_online(link)
 
 # «ru» или «en»: что реально показывать при текущей настройке
 func resolved_language() -> String:

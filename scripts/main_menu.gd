@@ -18,6 +18,9 @@ func _ready() -> void:
 	add_child(_overlay_layer)
 	if _session != null:
 		_session.language_changed.connect(_on_language_changed)
+		var invite: String = _session.take_invite_code() # открыли ссылку-приглашение в комнату
+		if not invite.is_empty():
+			_open_online(invite)
 
 func _exit_tree() -> void:
 	if _session != null and _session.language_changed.is_connected(_on_language_changed):
@@ -64,6 +67,7 @@ func _build_content() -> void:
 	_plate_button(col, I18n.t("menu.rating"), true, Callable(), true)
 	_plate_button(col, I18n.t("menu.hotseat"), false, _on_hotseat)
 	_plate_button(col, I18n.t("menu.ai"), false, _on_ai)
+	_plate_button(col, I18n.t("menu.online_play"), false, func(): _open_online())
 	var row := HBoxContainer.new()
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_theme_constant_override("separation", 14)
@@ -86,9 +90,6 @@ func _build_content() -> void:
 	settings.pressed.connect(_on_settings)
 	col.add_child(settings)
 
-	var online := UITheme.make_label(I18n.t("menu.online"), 28, UITheme.CREAM, false)
-	online.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	col.add_child(online)
 	var ver := UITheme.make_label(I18n.t("menu.version") % _version(), 22, UITheme.PARCHMENT_DARK, false)
 	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(ver)
@@ -200,6 +201,12 @@ func _refresh_if_save_changed() -> void:
 	if (_continue_button != null) == (not _save.is_empty()):
 		return
 	_rebuild_content()
+
+# Экран комнаты. С кодом из ссылки сразу входит в эту комнату. Сохранённая партия не трогается.
+func _open_online(invite: String = "") -> void:
+	var lobby := OnlineLobby.new(invite)
+	lobby.connected.connect(func(link: NetSession): _session.begin_online(link))
+	_open_overlay(lobby)
 
 func _on_encyclopedia() -> void:
 	_open_overlay(Encyclopedia.new())

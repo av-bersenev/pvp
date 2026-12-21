@@ -14,6 +14,7 @@ var server: String = ""
 var code: String = ""
 var player: int = -1 # 0 — создал комнату, 1 — вошёл по коду
 var seed_value: int = 0
+var options: Dictionary = {} # настройки комнаты от создателя: {"turn": секунд на ход}; у обоих игроков одни и те же
 var error: String = "" # непустая — обмена больше нет
 var poll_interval: float = 0.7
 
@@ -21,10 +22,11 @@ var _token: String = ""
 var _inbox: Array[Dictionary] = [] # копия списка решений с сервера, с начала
 var _outbox: Array = [] # ещё не принятые сервером: [номер, запись]
 var _sending: bool = false
+var _cancelled: bool = false
 
 # Данные комнаты, чтобы передать соединение из лобби в партию
 func config() -> Dictionary:
-	return {"server": server, "code": code, "player": player, "seed": seed_value, "token": _token}
+	return {"server": server, "code": code, "player": player, "seed": seed_value, "token": _token, "options": options}
 
 func setup(data: Dictionary) -> void:
 	server = str(data["server"])
@@ -32,17 +34,22 @@ func setup(data: Dictionary) -> void:
 	player = int(data["player"])
 	seed_value = int(data["seed"])
 	_token = str(data["token"])
+	_read_options(data)
 
-func create_room(url: String, build: String, game_seed: int, wanted_code: String = "") -> bool:
+func create_room(url: String, build: String, game_seed: int, wanted_code: String = "", room_options: Dictionary = {}) -> bool:
 	server = url
 	var body: Dictionary = {"build": build, "seed": game_seed}
 	if not wanted_code.is_empty():
 		body["code"] = wanted_code
+	if not room_options.is_empty():
+		body["options"] = room_options
 	return _enter(await _request(HTTPClient.METHOD_POST, "/rooms", body))
 
-func join_room(url: String, wanted_code: String, build: String) -> bool:
+# patience — сколько секунд ждать, пока комната появится: тестам с двумя копиями, запущенными
+# разом, нужно ждать, человеку с неверным кодом — сразу получить отказ (0)
+func join_room(url: String, wanted_code: String, build: String, patience: float = JOIN_WAIT) -> bool:
 	server = url
-	var deadline: int = Time.get_ticks_msec() + int(JOIN_WAIT * 1000.0)
+	var deadline: int = Time.get_ticks_msec() + int(patience * 1000.0)
 	while true:
 		var res: Dictionary = await _request(HTTPClient.METHOD_POST, "/rooms/%s/join" % wanted_code.uri_encode(), {"build": build})
 		if (res["status"] == 404 or res["status"] == 0) and Time.get_ticks_msec() < deadline:
@@ -51,10 +58,12 @@ func join_room(url: String, wanted_code: String, build: String) -> bool:
 		return _enter(res)
 	return false
 
-# Создатель комнаты ждёт, пока войдёт соперник
+# Создатель комнаты ждёт, пока войдёт соперник; false — обмен прерван или ожидание отменено
 func wait_opponent() -> bool:
-	while error.is_empty():
+	while error.is_empty() and not _cancelled:
 		var res: Dictionary = await _request(HTTPClient.METHOD_GET, "/rooms/%s?from=0" % code)
+		if _cancelled:
+			break
 		if res["status"] == 200:
 			if bool(res["data"].get("joined", false)):
 				return true
@@ -62,6 +71,12 @@ func wait_opponent() -> bool:
 		else:
 			await _retry_or_fail(res)
 	return false
+
+# Создатель передумал: ожидание прекращается, код освобождается (если связи нет — комната сама истечёт)
+func cancel_wait() -> void:
+	_cancelled = true
+	if not code.is_empty() and not _token.is_empty():
+		await _request(HTTPClient.METHOD_POST, "/rooms/%s/close" % code, {})
 
 # Отправить своё решение с номером index в списке партии. Ждать не нужно.
 func send(index: int, entry: Dictionary) -> void:
@@ -110,7 +125,12 @@ func _enter(res: Dictionary) -> bool:
 	player = int(data["player"])
 	seed_value = int(data["seed"])
 	_token = str(data["token"])
+	_read_options(data)
 	return true
+
+func _read_options(data: Dictionary) -> void:
+	var saved: Variant = data.get("options", {})
+	options = DecisionLog.normalize(saved) if saved is Dictionary else {}
 
 # Нет связи или сервер не справился — повторяем; отказ по существу прекращает обмен
 func _retry_or_fail(res: Dictionary) -> void:
