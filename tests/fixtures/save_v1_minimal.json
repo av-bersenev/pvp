@@ -1,0 +1,73 @@
+{
+	"available_artifacts": [
+		"diamond_arrow",
+		"sword_of_honor",
+		"lords_mark",
+		"poison_arrow",
+		"portal_scroll",
+		"pathfinder_boots",
+		"sorcery_curse",
+		"spellbook",
+		"fortune_mantle",
+		"double_dragon",
+		"dream_scepter",
+		"joker_trap",
+		"chief_talisman",
+		"crown_of_power",
+		"silence_sphere",
+		"hero_shield",
+		"void_lasso",
+		"voodoo_doll",
+		"clan_harpoon",
+		"black_king_rod"
+	],
+	"current_player_idx": 1.0,
+	"mode": "ai",
+	"players": [
+		{
+			"artifacts": [
+				"poison_arrow",
+				"spellbook",
+				"voodoo_doll"
+			],
+			"base_name": "Синий Л",
+			"color": "blue",
+			"dice_mod": 1.0,
+			"hero_charges": 0.0,
+			"hero_id": "skairon",
+			"side": "left",
+			"skips": 2.0,
+			"step": 47.0
+		},
+		{
+			"artifacts": [
+				"sword_of_honor",
+				"hero_shield",
+				"clan_harpoon"
+			],
+			"base_name": "Красный П",
+			"color": "red",
+			"dice_mod": 0.0,
+			"hero_charges": 1.0,
+			"hero_id": "charlie",
+			"side": "right",
+			"skips": 0.0,
+			"step": 38.0
+		}
+	],
+	"save_version": 1.0,
+	"traps": [
+		{
+			"owner_idx": 1.0,
+			"step": 55.0,
+			"type": "skeleton"
+		},
+		{
+			"owner_idx": 0.0,
+			"step": 60.0,
+			"type": "joker"
+		}
+	],
+	"turn_count": 23.0,
+	"turn_phase": 1.0
+}

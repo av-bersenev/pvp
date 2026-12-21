@@ -37,8 +37,8 @@ fi
 run scenarios --script res://tests/scenarios.gd &
 run autorun --script res://tests/autorun.gd -- --games=25 --replay &
 run autorun_ai --script res://tests/autorun.gd -- --games=10 --ai --replay &
-run hotseat --script res://tests/autorun.gd -- --games=20 --seed=1 --journal="$LOG_DIR/hotseat.txt" &
-run ai_novice --script res://tests/autorun.gd -- --games=10 --seed=1001 --ai --novice --journal="$LOG_DIR/ai_novice.txt" &
+run hotseat --script res://tests/autorun.gd -- --games=20 --seed=1 --journal="$LOG_DIR/hotseat.txt" --trace="$LOG_DIR/hotseat.trace" &
+run ai_novice --script res://tests/autorun.gd -- --games=10 --seed=1001 --ai --novice --journal="$LOG_DIR/ai_novice.txt" --trace="$LOG_DIR/ai_novice.trace" &
 run solo --script res://tests/autorun.gd -- --games=1 --seed=20 --journal="$LOG_DIR/solo.txt" &
 { SKIP_IMPORT=1 LOG_DIR="$LOG_DIR" tools/test_net.sh >"$LOG_DIR/net.log" 2>&1; echo $? >"$LOG_DIR/net.code"; } &
 wait
@@ -55,13 +55,27 @@ fi
 mkdir -p tests/golden
 for name in hotseat ai_novice; do
 	if [ "$UPDATE" = 1 ]; then
-		if [ "$failed" = 0 ]; then cp "$LOG_DIR/$name.txt" "tests/golden/$name.txt"; echo "эталон $name перезаписан"; fi
-	elif cmp -s "tests/golden/$name.txt" "$LOG_DIR/$name.txt"; then
-		echo "журнал $name совпал с эталоном"
+		if [ "$failed" = 0 ]; then
+			cp "$LOG_DIR/$name.txt" "tests/golden/$name.txt"
+			cp "$LOG_DIR/$name.trace" "tests/golden/$name.trace"
+			echo "эталоны $name перезаписаны"
+		fi
 	else
-		echo "FAIL: журнал $name разошёлся с эталоном:"
-		diff "tests/golden/$name.txt" "$LOG_DIR/$name.txt" | head -10
-		failed=1
+		if cmp -s "tests/golden/$name.txt" "$LOG_DIR/$name.txt"; then
+			echo "журнал $name совпал с эталоном"
+		else
+			echo "FAIL: журнал $name разошёлся с эталоном:"
+			diff "tests/golden/$name.txt" "$LOG_DIR/$name.txt" | head -10
+			failed=1
+		fi
+		# отпечатки состояния по ходу партий: тут видно, что перенос состояния ничего не поменял
+		if cmp -s "tests/golden/$name.trace" "$LOG_DIR/$name.trace"; then
+			echo "отпечатки состояния $name совпали с эталоном"
+		else
+			echo "FAIL: отпечатки состояния $name разошлись с эталоном (первые отличия):"
+			diff "tests/golden/$name.trace" "$LOG_DIR/$name.trace" | head -6
+			failed=1
+		fi
 	fi
 done
 grep -hE '>>> СЦЕНАРИИ|>>> НОМЕРА|>>> ИТОГ|post_move|lair_escape' "$LOG_DIR"/scenarios.log "$LOG_DIR"/autorun.log "$LOG_DIR"/autorun_ai.log

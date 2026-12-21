@@ -9,6 +9,10 @@ extends SceneTree
 # Партия с тем же номером и флагами повторяется один в один: --seed=<номер из журнала> --games=1.
 # --journal=<файл> пишет в файл всё, что напечатала игра в партиях (для сравнения прогонов).
 # --replay после каждой партии проигрывает её заново по записи решений и сверяет ход и итог.
+# --trace=<файл> на каждую напечатанную игрой строку берёт отпечаток состояния партии (state_hash)
+#   и пишет по строке на партию: номер, сколько отпечатков взято, цепочка из них, итоговый отпечаток.
+#   Перенос состояния в другие файлы не должен менять ни одной цепочки (tests/golden/*.trace).
+#   --trace-full=<файл> кладёт рядом все отпечатки подряд: так ищут, где именно разошлись два прогона.
 #
 # Кроме «партия дошла до конца» после каждой партии проверяются инварианты правил,
 # а в конце печатается покрытие: какие артефакты, герои и события реально сыграли.
@@ -25,6 +29,10 @@ class JournalLogger extends Logger:
 	var to_file: bool = true
 	var lines: PackedStringArray = []
 	var mutex := Mutex.new()
+	var board: Node = null # не null — снимать отпечаток состояния на каждую строку журнала
+	var chain: String = ""
+	var samples: int = 0
+	var full: FileAccess = null
 
 	func _log_message(message: String, error: bool) -> void:
 		if error:
@@ -33,7 +41,20 @@ class JournalLogger extends Logger:
 		lines.append(message)
 		if to_file and file != null:
 			file.store_string(message)
+		if to_file and board != null and not message.begins_with("Автотест:"):
+			var h: String = board.state_hash()
+			chain = (chain + h).md5_text()
+			samples += 1
+			if full != null:
+				full.store_line("%d %s" % [samples, h])
 		mutex.unlock()
+
+	# Строка трассы партии; счётчики начинаются заново
+	func take_trace(game_seed: int, final_hash: String) -> String:
+		var line: String = "партия №%d: отпечатков %d, цепочка %s, итог %s" % [game_seed, samples, chain, final_hash]
+		chain = ""
+		samples = 0
+		return line
 
 	# Напечатанное с прошлого вызова; реплики самого автотеста («Автотест: …») повтор не говорит
 	func take_game_text() -> PackedStringArray:
@@ -352,8 +373,18 @@ func _run() -> void:
 
 	var replay_check: bool = "--replay" in OS.get_cmdline_user_args()
 	var logger: JournalLogger = null
-	if replay_check or not _arg("--journal").is_empty():
+	var trace_file: FileAccess = null
+	if replay_check or not _arg("--journal").is_empty() or not _arg("--trace").is_empty():
 		logger = JournalLogger.new()
+		if not _arg("--trace").is_empty():
+			trace_file = FileAccess.open(_arg("--trace"), FileAccess.WRITE)
+			if trace_file == null:
+				push_error("Не открыт файл трассы: " + _arg("--trace"))
+				quit(1)
+				return
+			logger.board = board
+			if not _arg("--trace-full").is_empty():
+				logger.full = FileAccess.open(_arg("--trace-full"), FileAccess.WRITE)
 		if not _arg("--journal").is_empty():
 			logger.file = FileAccess.open(_arg("--journal"), FileAccess.WRITE)
 			if logger.file == null:
@@ -385,6 +416,8 @@ func _run() -> void:
 			finished += 1
 			_check_invariants(board)
 			_record_game(board)
+		if trace_file != null:
+			trace_file.store_line(logger.take_trace(board.game_seed, board.state_hash()))
 		_collect_stats(board)
 		if replay_check and board.game_over:
 			await _check_replay(board, logger)
@@ -395,6 +428,10 @@ func _run() -> void:
 		OS.remove_logger(logger)
 		if logger.file != null:
 			logger.file.close()
+		if logger.full != null:
+			logger.full.close()
+	if trace_file != null:
+		trace_file.close()
 
 	if not _arg("--dump").is_empty():
 		_dump(_arg("--dump"), games, finished)

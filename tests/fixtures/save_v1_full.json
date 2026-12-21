@@ -1,0 +1,181 @@
+{
+	"ai_difficulty": "novice",
+	"auto_draft": true,
+	"available_artifacts": [
+		"diamond_arrow",
+		"sword_of_honor",
+		"lords_mark",
+		"poison_arrow",
+		"portal_scroll",
+		"pathfinder_boots",
+		"sorcery_curse",
+		"spellbook",
+		"fortune_mantle",
+		"double_dragon",
+		"dream_scepter",
+		"joker_trap",
+		"chief_talisman",
+		"crown_of_power",
+		"silence_sphere",
+		"hero_shield",
+		"void_lasso",
+		"voodoo_doll",
+		"clan_harpoon",
+		"black_king_rod"
+	],
+	"current_player_idx": 1.0,
+	"decisions": [],
+	"event_log": [
+		{
+			"id": "poison_arrow",
+			"kind": "got",
+			"player": 0.0
+		},
+		{
+			"id": "sword_of_honor",
+			"kind": "got",
+			"player": 1.0
+		},
+		{
+			"id": "spellbook",
+			"kind": "got",
+			"player": 0.0
+		},
+		{
+			"id": "voodoo_doll",
+			"kind": "got",
+			"player": 0.0
+		},
+		{
+			"id": "hero_shield",
+			"kind": "got",
+			"player": 1.0
+		},
+		{
+			"id": "clan_harpoon",
+			"kind": "got",
+			"player": 1.0
+		},
+		{
+			"id": "spellbook",
+			"kind": "got",
+			"player": 0.0
+		},
+		{
+			"id": "hero_shield",
+			"kind": "used",
+			"player": 1.0
+		},
+		{
+			"id": "skairon",
+			"kind": "hero",
+			"player": 0.0
+		}
+	],
+	"match_stats": {
+		"artifacts_used": [
+			3.0,
+			1.0
+		],
+		"duels_won": [
+			3.0,
+			1.0
+		],
+		"hero_powers": [
+			3.0,
+			1.0
+		],
+		"monster_hits": [
+			3.0,
+			1.0
+		],
+		"traps_triggered": [
+			3.0,
+			1.0
+		]
+	},
+	"mode": "ai",
+	"monster_pending": true,
+	"players": [
+		{
+			"advantage_next_roll": false,
+			"artifact_charges": {
+				"spellbook": 3.0
+			},
+			"artifacts": [
+				"poison_arrow",
+				"spellbook",
+				"voodoo_doll"
+			],
+			"base_name": "Синий Л",
+			"color": "blue",
+			"dice_mod": 1.0,
+			"double_next_roll": true,
+			"fixed_roll": 0.0,
+			"guard_active": false,
+			"hero_charges": 0.0,
+			"hero_id": "skairon",
+			"is_ai": false,
+			"king_attacked": true,
+			"shadow_active": true,
+			"shield_active": false,
+			"side": "left",
+			"skips": 2.0,
+			"step": 47.0,
+			"voodoo": false
+		},
+		{
+			"advantage_next_roll": true,
+			"artifact_charges": {},
+			"artifacts": [
+				"sword_of_honor",
+				"hero_shield",
+				"clan_harpoon"
+			],
+			"base_name": "Красный П",
+			"color": "red",
+			"dice_mod": 0.0,
+			"double_next_roll": false,
+			"fixed_roll": 4.0,
+			"guard_active": true,
+			"hero_charges": 1.0,
+			"hero_id": "charlie",
+			"is_ai": true,
+			"king_attacked": false,
+			"shadow_active": false,
+			"shield_active": true,
+			"side": "right",
+			"skips": 0.0,
+			"step": 38.0,
+			"voodoo": true
+		}
+	],
+	"recent_events": [
+		{
+			"text": "Первое событие ленты",
+			"turn": 23.0
+		},
+		{
+			"text": "Второе событие ленты",
+			"turn": 23.0
+		}
+	],
+	"rng_choices": "-52514514820167979",
+	"rng_rules": "-329137245658155025",
+	"save_version": 1.0,
+	"seed": 424242.0,
+	"traps": [
+		{
+			"owner_idx": 1.0,
+			"step": 55.0,
+			"type": "skeleton"
+		},
+		{
+			"owner_idx": 0.0,
+			"step": 60.0,
+			"type": "joker"
+		}
+	],
+	"turn_count": 23.0,
+	"turn_phase": 1.0
+}

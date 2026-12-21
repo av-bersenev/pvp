@@ -145,6 +145,7 @@ func _run() -> void:
 	await _t_artifact_fx()
 	await _t_replay()
 	await _t_seed() # последним: начинает новые партии, p0 и p1 после него недействительны
+	_t_old_saves() # после него: открытие образцов заменяет игроков, p0 и p1 тоже недействительны
 
 	print(">>> СЦЕНАРИИ: пройдено %d, провалено %d" % [passed, failed])
 	quit(1 if failed > 0 else 0)
@@ -1020,6 +1021,43 @@ func _t_voodoo_and_harpoon() -> void:
 	_check(not ("voodoo_doll" in BotAI.artifacts_to_play(board, 0)), "бот не играет куклу, когда у соперника нет артефактов")
 	_give(1, "pathfinder_boots")
 	_check("voodoo_doll" in BotAI.artifacts_to_play(board, 0), "бот играет куклу, когда у соперника есть артефакты")
+
+# Сохранения, снятые до рефакторинга состояния партии (tests/fixtures/): обязаны открываться
+# и записываться тем же текстом, а отпечаток после открытия — совпадать с записанным тогда
+func _read_fixture(name: String) -> Dictionary:
+	var f := FileAccess.open("res://tests/fixtures/" + name, FileAccess.READ)
+	if f == null:
+		return {}
+	var parsed: Variant = JSON.parse_string(f.get_as_text())
+	return parsed if parsed is Dictionary else {}
+
+func _t_old_saves() -> void:
+	print("--- старые сохранения открываются ---")
+	var full: Dictionary = _read_fixture("save_v1_full.json")
+	var want_hash: String = FileAccess.get_file_as_string("res://tests/fixtures/save_v1_full.hash").strip_edges()
+	_check(not full.is_empty() and SaveManager.validate(full), "сохранение-образец читается и проходит проверку формата")
+	board._restore_state(full)
+	var a = board.players[0]
+	var b = board.players[1]
+	_check(a.hero_id == "skairon" and b.hero_id == "charlie" and a.step == 47 and b.step == 38, "образец: герои и клетки")
+	_check(a.skip_turns == 2 and a.king_attacked and a.shadow_active and a.double_next_roll and a.dice_modifier == 1, "образец: пропуски и флаги первого игрока")
+	_check(b.shield_active and b.guard_active and b.voodoo and b.fixed_roll == 4 and b.advantage_next_roll and b.is_ai, "образец: флаги второго игрока")
+	_check(a.artifact_charges.get("spellbook", 0) == 3 and a.artifacts == ["poison_arrow", "spellbook", "voodoo_doll"] and b.artifacts == ["sword_of_honor", "hero_shield", "clan_harpoon"], "образец: артефакты и заряды")
+	_check(board.traps.size() == 2 and board.turn_count == 23 and board.current_turn == 1 and board.turn_phase == board.TurnPhase.POST_MOVE and board._monster_pending, "образец: ловушки, номер и фаза хода, ждущая атака чудища")
+	_check(board.match_stats["monster_hits"] == [3, 1] and board.event_log.size() == full["event_log"].size() and board.game_mode == "ai" and board.ai_difficulty == "novice", "образец: статистика, журнал баланса, режим и сложность")
+	_check(board.state_hash() == want_hash, "образец: отпечаток партии совпадает с записанным до рефакторинга")
+	var again: Dictionary = JSON.parse_string(JSON.stringify(board._serialize_state()))
+	_check(JSON.stringify(again) == JSON.stringify(full), "образец: запись состояния даёт тот же текст, что был в файле")
+	# самый старый вид: только обязательные поля, остальное берётся по умолчанию
+	var old: Dictionary = _read_fixture("save_v1_minimal.json")
+	_check(not old.is_empty() and SaveManager.validate(old), "старый минимальный образец читается и проходит проверку")
+	board._restore_state(old)
+	a = board.players[0]
+	b = board.players[1]
+	_check(a.step == 47 and b.step == 38 and a.skip_turns == 2 and board.traps.size() == 2, "минимальный образец: позиции, пропуски и ловушки")
+	_check(not a.voodoo and not b.voodoo and not b.shield_active and b.fixed_roll == 0 and a.artifact_charges.is_empty() and not a.is_ai, "минимальный образец: новых полей нет — берутся значения по умолчанию")
+	_check(board.match_stats["artifacts_used"] == [0, 0] and board.event_log.is_empty() and not board._monster_pending, "минимальный образец: статистика, журнал и атака чудища пусты")
+	_check(board.ai_difficulty == "experienced" and board.game_seed != 0, "минимальный образец: сложность по умолчанию и новый номер партии")
 
 const COVERED: Array = [
 	"diamond_arrow", "sword_of_honor", "lords_mark", "poison_arrow", "portal_scroll", "pathfinder_boots",
@@ -4316,6 +4354,7 @@ func _drive_humans(max_steps: int) -> Dictionary:
 		if p.skip_turns > 0 and board.turn_phase == board.TurnPhase.PRE_ROLL:
 			continue # пропуск проходит сам
 		steps += 1
+		seen["steps"] = steps
 		var phase_key: String = "%d:%d" % [board.turn_count, board.turn_phase]
 		if phase_key != panel_turn and (not p.artifacts.is_empty() or board._hero_power_block_reason(board.current_turn).is_empty()):
 			panel_turn = phase_key
@@ -4346,9 +4385,9 @@ func _t_replay() -> void:
 	board.test_choices.clear()
 	board.next_seed = 31
 	await board.start_new_game(true)
-	var seen: Dictionary = await _drive_humans(600)
+	var seen: Dictionary = await _drive_humans(2500) # партия идёт 220–540 шагов; лимит с запасом, иначе проверка мигает
 	_check(board.game_over and seen["panel"] > 0 and seen["timeout"] > 0 and seen["answers"] > 0,
-		"партия за людей доиграна: окно героя %d, тайм-ауты %d, ответы %d" % [seen["panel"], seen["timeout"], seen["answers"]])
+		"партия за людей доиграна: окно героя %d, тайм-ауты %d, ответы %d, шагов %d" % [seen["panel"], seen["timeout"], seen["answers"], seen.get("steps", 0)])
 
 	var record: Dictionary = JSON.parse_string(JSON.stringify(board.game_record()))
 	var played: String = _snapshot()
