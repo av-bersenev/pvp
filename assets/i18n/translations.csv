@@ -529,3 +529,19 @@ online.rejoin_no_connection,Нет связи с сервером. Провер�
 online.rejoin_no_room,Эта партия уже закончилась или комната закрыта.,This match is over or the room is closed.
 online.rejoin_other_build,"Игра обновилась, и эту партию уже не продолжить.","The game was updated, so this match cannot be continued."
 online.rejoin_failed,Не удалось восстановить партию на этом устройстве.,Could not restore the match on this device.
+artifact.voodoo_doll.name,Кукла Вуду,Voodoo Doll
+artifact.voodoo_doll.desc,В свой следующий ход противник не может играть артефакты.,In their next turn your opponent cannot play artifacts.
+artifact.clan_harpoon.name,Гарпун клана Ветвей,Branch Clan Harpoon
+artifact.clan_harpoon.desc,Поменяйся местами с противником в радиусе 4 клеток общего трека.,Swap places with your opponent within 4 cells on the shared track.
+log.art_voodoo,%s: %s не сможет играть артефакты в свой следующий ход!,%s: %s cannot play artifacts in their next turn!
+log.art_swap,%s: %s и %s меняются местами!,%s: %s and %s swap places!
+choice.swap,Поменяться местами с %s (клетка %d)?,Swap places with %s (cell %d)?
+choice.confirm_swap,Подтвердить: поменяться местами,Confirm: swap places
+block.voodoo, [Кукла Вуду: в этот ход артефакты запрещены], [Voodoo Doll: no artifacts this turn]
+block.voodoo_set, [запрет уже наложен], [already cursed]
+block.dist4," [нужна дистанция 1–4 на общем треке, %s]"," [needs distance 1–4 on the shared track, %s]"
+block.harpoon_guard, [Сторожевой пёс не пускает вперёд], [the Guard Dog blocks the way forward]
+chip.voodoo,Кукла Вуду,Voodoo
+status.voodoo,Кукла Вуду: в свой следующий ход артефакты играть нельзя.,Voodoo Doll: no artifacts can be played in the next turn.
+note.voodoo,У врага артефактов: %d — в его ход он их не сыграет,The enemy holds %d artifact(s) — they cannot play them next turn
+note.harpoon,"Вы на кл. %d, враг на кл. %d — поменяетесь местами","You are on cell %d, the enemy on cell %d — you will swap"

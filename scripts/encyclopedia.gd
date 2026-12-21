@@ -16,9 +16,9 @@ const HERO_CONDITIONS: Dictionary = {
 
 # Группы артефактов (порядок вывода)
 const ARTIFACT_GROUPS: Array = [
-	["enc.group.move", ["sword_of_honor", "diamond_arrow", "poison_arrow", "portal_scroll", "lords_mark"]],
+	["enc.group.move", ["sword_of_honor", "diamond_arrow", "poison_arrow", "portal_scroll", "lords_mark", "clan_harpoon"]],
 	["enc.group.dice", ["pathfinder_boots", "sorcery_curse", "spellbook", "fortune_mantle", "double_dragon"]],
-	["enc.group.control", ["dream_scepter", "crown_of_power", "silence_sphere", "joker_trap"]],
+	["enc.group.control", ["dream_scepter", "crown_of_power", "silence_sphere", "joker_trap", "voodoo_doll"]],
 	["enc.group.defense", ["hero_shield", "chief_talisman", "void_lasso", "black_king_rod"]],
 ]
 

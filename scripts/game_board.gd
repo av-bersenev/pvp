@@ -61,6 +61,7 @@ class PlayerState:
 	var fixed_roll: int = 0 # число «Мантии фортуны» вместо ближайшего броска хода
 	var double_next_roll: bool = false # «Двойной дракон»: ближайший основной бросок удваивается
 	var advantage_next_roll: bool = false # «Книга заклинаний»: ближайший основной бросок — лучший из двух кубиков
+	var voodoo: bool = false # «Кукла Вуду»: в свой ближайший настоящий ход игрок не может играть артефакты
 	var artifact_charges: Dictionary = {} # заряды артефактов с ограничением (Книга заклинаний)
 	var is_ai: bool = false # игрок управляется ИИ (режим «Против ИИ»)
 
@@ -234,6 +235,7 @@ var is_auto_test: bool = false
 var net: NetSession = null # партия по сети; null — обычная
 var net_error: String = "" # непустая — сетевая партия остановлена
 var _net_banner: Label # полоса «нет связи» / «соперник не на связи»
+var _skipped_turn: bool = false # идущий ход пропущен: Кукла Вуду на нём не тратится
 var _rejoin_cover: CanvasLayer # занавес «Возвращаем вас в партию…»
 var _replay_speed: float = 1.0 # скорость игры до повтора
 var _replay_live: bool = false # повтор записи закончился посреди действия и передал партию живой игре
@@ -1625,6 +1627,9 @@ func _end_turn() -> void:
 			_stat("lair_escape")
 	var opp: PlayerState = players[1 - current_turn]
 	opp.guard_active = false
+	if not _skipped_turn:
+		players[current_turn].voodoo = false # Кукла Вуду отработала весь этот ход (пропущенный ход её не тратит)
+	_skipped_turn = false
 	turn_phase = TurnPhase.PRE_ROLL
 	_turn_executing = false
 	_turn_timed_out = false
@@ -1634,6 +1639,7 @@ func _end_turn() -> void:
 	_prepare_turn_ui()
 
 func _reset_turn_state() -> void:
+	_skipped_turn = false
 	turn_phase = TurnPhase.PRE_ROLL
 	_turn_executing = false
 	_auto_skip_running = false
@@ -1964,6 +1970,13 @@ func _use_artifact(player_idx: int, aid: String, reactive: bool = false) -> bool
 			var opts := [{"label": I18n.t("choice.confirm3"), "value": 3}, {"label": I18n.t("ui.cancel"), "value": "__cancel__"}]
 			chosen_val = await _decide_board({"kind": "param", "artifact": aid, "auto": 3, "ai": 3}, aname, I18n.t("choice.poison") % opp.display_name(), opts,
 				_move_highlights(player_idx, [{"value": 3, "delta": 3, "label": "+3"}], "self"), player_idx)
+		"clan_harpoon":
+			# предпросмотр обмена с подтверждением нужен только человеку: боты отвечают «да» сразу
+			var swap_opts := [{"label": I18n.t("choice.confirm_swap"), "value": 1}, {"label": I18n.t("ui.cancel"), "value": "__cancel__"}]
+			var swap_marks: Array = _move_highlights(player_idx, [{"value": 1, "delta": opp.step - p.step, "label": "↔"}], "self") \
+				+ _move_highlights(opp_idx, [{"value": 1, "delta": p.step - opp.step, "label": "↔"}], "enemy")
+			chosen_val = await _decide_board({"kind": "param", "artifact": aid, "auto": 1, "ai": 1}, aname,
+				I18n.t("choice.swap") % [opp.display_name(), opp.step], swap_opts, swap_marks, player_idx)
 		"joker_trap":
 			for slot in range(1, 3):
 				var picked = await _pick_trap_cell(player_idx, "%s (%d/2)" % [aname, slot], I18n.t("choice.shared_cell"), GameData.SHARED_START, picked_cells)
@@ -1972,7 +1985,7 @@ func _use_artifact(player_idx: int, aid: String, reactive: bool = false) -> bool
 				picked_cells.append(int(picked))
 	if aid in ["diamond_arrow", "sword_of_honor", "lords_mark", "portal_scroll", "fortune_mantle"] and _is_cancel(chosen_val):
 		return false
-	if aid == "poison_arrow" and chosen_val is String:
+	if aid in ["poison_arrow", "clan_harpoon"] and chosen_val is String:
 		return false
 
 	# 2) артефакт уходит из руки насовсем
@@ -2075,6 +2088,18 @@ func _use_artifact(player_idx: int, aid: String, reactive: bool = false) -> bool
 			_push_event(I18n.t("log.art_traps") % [aname, picked_cells[0], picked_cells[1]])
 			print("Ловушки Джокера: клетки %s" % [str(picked_cells)])
 			await _wait_readable(0.9, _take_event_text())
+		"voodoo_doll":
+			opp.voodoo = true
+			opp.actor.play_hit(true)
+			if not _fast_mode():
+				fx.flash(opp.route[opp.step], Color("#B06CD8"), 40.0, 0.5)
+			_push_event(I18n.t("log.art_voodoo") % [aname, opp.display_name()])
+			print("Кукла Вуду: %s не сможет играть артефакты в свой следующий ход" % opp.display_name())
+			await _wait_readable(0.9, _take_event_text())
+		"clan_harpoon":
+			_push_event(I18n.t("log.art_swap") % [aname, p.display_name(), opp.display_name()])
+			await _wait_readable(0.7, _take_event_text())
+			await _swap_places(player_idx)
 		"chief_talisman":
 			var mid: String = GameData.monster_near(opp.step)
 			if not mid.is_empty():
@@ -2291,6 +2316,7 @@ func _execute_turn_body() -> void:
 
 	if p.skip_turns > 0:
 		p.skip_turns -= 1
+		_skipped_turn = true
 		if _skip_announced:
 			_skip_announced = false
 		else:
@@ -2465,6 +2491,15 @@ func _move_player_body(player_idx: int, new_step: int, is_teleport: bool = false
 			await _animate_artifact(effect_id, player_idx, old_step, new_step)
 
 	p.step = new_step
+	await _arrive_at_cell(player_idx, chain_depth)
+
+# Всё, что происходит, когда герой встал на клетку p.step: победа, «Шаг в тени», ловушки, чудища, эффект клетки.
+# Общая часть обычного движения и обмена местами («Гарпун клана Ветвей»).
+func _arrive_at_cell(player_idx: int, chain_depth: int = 0) -> void:
+	var p: PlayerState = players[player_idx]
+	var opp_idx: int = 1 - player_idx
+	var opp: PlayerState = players[opp_idx]
+	var max_index: int = p.route.size() - 1
 	if p.king_attacked and GameData.monster_at(p.step) != "abyss_king":
 		p.king_attacked = false # вышел за клетки логова: Король снова может напасть
 
@@ -2765,6 +2800,40 @@ func _animate_jump(p: PlayerState, to_step: int) -> void:
 	await tween.finished
 	await p.actor.play_teleport_in()
 
+# «Гарпун клана Ветвей»: герои меняются клетками общего трека. Потом для каждого срабатывает всё, что бывает при остановке
+# на клетке (ловушки, чудища, эффект клетки), сначала для того, кто сыграл артефакт. Обмен телепортом: порталом это не проход.
+func _swap_places(player_idx: int) -> void:
+	var p: PlayerState = players[player_idx]
+	var opp_idx: int = 1 - player_idx
+	var opp: PlayerState = players[opp_idx]
+	var a: int = p.step # клетка того, кто играет
+	var b: int = opp.step # клетка соперника
+	await _begin_turn_zoom(player_idx)
+	_fx_projectile(player_idx, opp_idx, Color("#7FC36B"))
+	# оба переходят одновременно: сначала свои движения, потом общее ожидание
+	var pending: Array = [2]
+	var done := func(): pending[0] -= 1
+	var go_a := func():
+		await _animate_jump(p, b)
+		done.call()
+	var go_b := func():
+		await _animate_jump(opp, a)
+		done.call()
+	go_a.call()
+	go_b.call()
+	while pending[0] > 0:
+		await get_tree().process_frame
+	p.step = b
+	opp.step = a
+	_push_event(I18n.t("log.moved") % [p.display_name(), a, b])
+	_push_event(I18n.t("log.moved") % [opp.display_name(), b, a])
+	print("Гарпун: %s и %s меняются местами (%d <-> %d)" % [p.display_name(), opp.display_name(), a, b])
+	await _arrive_at_cell(player_idx)
+	# если эффекты клетки уже сдвинули соперника с места обмена (например, отбросили), второй раз ничего не срабатывает
+	if not game_over and opp.step == a:
+		await _arrive_at_cell(opp_idx)
+	await _end_turn_zoom()
+
 # Короткая тряска камеры при ударе чудища
 func _shake_camera(strength: float = 7.0) -> void:
 	if _fast_mode() or camera == null:
@@ -2952,6 +3021,8 @@ func _artifact_block_reason(player_idx: int, aid: String, reactive: bool = false
 	var opp: PlayerState = players[1 - player_idx]
 	if not (aid in p.artifacts):
 		return I18n.t("block.not_held")
+	if _voodoo_blocks(player_idx):
+		return I18n.t("block.voodoo")
 	var uses: Array = GameData.ARTIFACTS[aid]["use"]
 	if not reactive:
 		if not ("turn" in uses):
@@ -2980,7 +3051,23 @@ func _artifact_block_reason(player_idx: int, aid: String, reactive: bool = false
 		"hero_shield":
 			if p.shield_active:
 				return I18n.t("block.shield_on")
+		"voodoo_doll":
+			if opp.voodoo:
+				return I18n.t("block.voodoo_set")
+		"clan_harpoon":
+			var hd := _shared_distance(player_idx)
+			if hd < 1 or hd > 4:
+				var now_h: String = I18n.t("block.diff_branches") if hd < 0 else I18n.t("block.now_n") % hd
+				return I18n.t("block.dist4") % now_h
+			if opp.guard_active and opp.step > p.step: # «Сторожевой пёс» не пускает вперёд, в том числе обменом
+				return I18n.t("block.harpoon_guard")
 	return ""
+
+# Действует ли на игрока «Кукла Вуду»: только в его собственном настоящем ходу (пропускаемый ход не считается);
+# в чужой ход, в том числе в ответ на артефакт или атаку, играть можно
+func _voodoo_blocks(player_idx: int) -> bool:
+	var p: PlayerState = players[player_idx]
+	return p.voodoo and player_idx == current_turn and not (p.skip_turns > 0 and turn_phase == TurnPhase.PRE_ROLL)
 
 # Ловушка на клетке маршрута противника. kind: "skeleton" (Скайрон) или "joker" (Ловушка Джокера).
 func _spawn_trap(cell_idx: int, owner_idx: int, kind: String) -> void:
@@ -3210,6 +3297,8 @@ func _monster_window(victim_idx: int, monster_id: String) -> String:
 		return "negated"
 
 	var opts: Array = []
+	if _voodoo_blocks(victim_idx): # Кукла Вуду: в свой ход артефакты не играются, в том числе в ответ на удар чудища
+		return ""
 	if "hero_shield" in victim.artifacts:
 		opts.append({"label": I18n.t("react.shield_monster"), "value": "hero_shield"})
 	if "void_lasso" in victim.artifacts:
@@ -3755,7 +3844,7 @@ func _process(delta: float) -> void:
 			player_cards[i].text = txt
 		player_cards[i].add_theme_color_override("font_color", _token_color(p).lerp(Color.WHITE, 0.35))
 		var active: bool = i == current_turn and not game_over
-		var sig: String = "%d|%d|%d|%d|%d|%d|%d|%d|%s|%s" % [p.step, p.hero_uses, p.dice_modifier, p.skip_turns, 1 if p.shield_active else 0, 1 if p.is_ai else 0, 1 if p.double_next_roll else 0, 1 if p.advantage_next_roll else 0, p.hero_id, p.base_name] + ai_difficulty + I18n.locale()
+		var sig: String = "%d|%d|%d|%d|%d|%d|%d|%d|%d|%s|%s" % [p.step, p.hero_uses, p.dice_modifier, p.skip_turns, 1 if p.shield_active else 0, 1 if p.is_ai else 0, 1 if p.double_next_roll else 0, 1 if p.advantage_next_roll else 0, 1 if p.voodoo else 0, p.hero_id, p.base_name] + ai_difficulty + I18n.locale()
 		if sig != _card_sig[i]:
 			_card_sig[i] = sig
 			_rebuild_chips(i, p)
@@ -3800,6 +3889,8 @@ func _rebuild_chips(i: int, p: PlayerState) -> void:
 		box.add_child(UITheme.make_chip(I18n.t("chip.double"), Color("#3F7D4E"), 20))
 	if p.advantage_next_roll:
 		box.add_child(UITheme.make_chip(I18n.t("chip.two_dice"), Color("#3F7D4E"), 20))
+	if p.voodoo:
+		box.add_child(UITheme.make_chip(I18n.t("chip.voodoo"), Color("#7A3E8E"), 20))
 
 # Вступление: крупный план старта + VS-оверлей, затем общий план и наезд на Гору
 func _play_intro() -> void:
@@ -3862,6 +3953,7 @@ func _serialize_state() -> Dictionary:
 			"fixed_roll": p.fixed_roll,
 			"double_next_roll": p.double_next_roll,
 			"advantage_next_roll": p.advantage_next_roll,
+			"voodoo": p.voodoo,
 			"is_ai": p.is_ai,
 		})
 	var tlist: Array = []
@@ -3936,6 +4028,7 @@ func _restore_state(d: Dictionary) -> void:
 		p.fixed_roll = int(pd.get("fixed_roll", 0))
 		p.double_next_roll = bool(pd.get("double_next_roll", false))
 		p.advantage_next_roll = bool(pd.get("advantage_next_roll", false))
+		p.voodoo = bool(pd.get("voodoo", false))
 		p.is_ai = bool(pd.get("is_ai", false))
 		p.sprite.global_position = p.route[p.step] + p.offset
 		_make_actor(p)
@@ -4667,6 +4760,10 @@ func _artifact_hint(player_idx: int, aid: String) -> String:
 			return I18n.t("note.scepter") % _shared_distance(player_idx)
 		"joker_trap":
 			return I18n.t("note.joker") % opp.step
+		"voodoo_doll":
+			return I18n.t("note.voodoo") % opp.artifacts.size()
+		"clan_harpoon":
+			return I18n.t("note.harpoon") % [p.step, opp.step]
 		"chief_talisman":
 			var mid: String = GameData.monster_near(opp.step)
 			return I18n.t("note.talisman") % [opp.step, GameData.monster_name(mid)]
@@ -4708,6 +4805,8 @@ func _player_info(player_idx: int) -> Dictionary:
 		statuses.append(I18n.t("status.double"))
 	if p.advantage_next_roll:
 		statuses.append(I18n.t("status.advantage"))
+	if p.voodoo:
+		statuses.append(I18n.t("status.voodoo"))
 	var trap_lines: Array[String] = []
 	for kind in ["skeleton", "joker"]:
 		var cells: Array = []

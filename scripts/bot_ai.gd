@@ -14,8 +14,8 @@ const HERO_PRIORITY: Dictionary = {
 const ARTIFACT_PRIORITY: Array = [
 	"sorcery_curse", "pathfinder_boots", "void_lasso", "hero_shield", "crown_of_power",
 	"black_king_rod", "silence_sphere", "poison_arrow", "lords_mark", "portal_scroll",
-	"sword_of_honor", "diamond_arrow", "double_dragon", "spellbook", "dream_scepter",
-	"chief_talisman", "joker_trap", "fortune_mantle",
+	"sword_of_honor", "diamond_arrow", "double_dragon", "spellbook", "voodoo_doll", "dream_scepter",
+	"clan_harpoon", "chief_talisman", "joker_trap", "fortune_mantle",
 ]
 
 # Бонус артефакта для конкретного героя: id героя -> {id артефакта: бонус}
@@ -265,6 +265,18 @@ static func should_use_hero(board: Node, idx: int) -> bool:
 		return p.step >= GameData.SHARED_START and board.players[1 - idx].step < p.step
 	return true
 
+# Есть ли смысл играть артефакт сейчас (остальные бот играет, как только они доступны)
+static func _worth_playing(board: Node, idx: int, aid: String) -> bool:
+	var me = board.players[idx]
+	var opp = board.players[1 - idx]
+	match aid:
+		"voodoo_doll": # запрет бьёт только по тому, у кого есть что играть
+			return not opp.artifacts.is_empty()
+		"clan_harpoon": # обмен выгоден тому, кто сзади, и только если новая клетка не хуже прежней
+			return opp.step > me.step and landing_score(board, idx, opp.step) >= landing_score(board, 1 - idx, me.step) - 1.0 \
+				and landing_score(board, idx, opp.step) > -5.0
+	return true
+
 # Артефакты «в свой ход» в порядке полезности. Карты с реакцией (Щит, Корона) бот держит на чужой ход.
 static func artifacts_to_play(board: Node, idx: int) -> Array:
 	var p = board.players[idx]
@@ -273,6 +285,8 @@ static func artifacts_to_play(board: Node, idx: int) -> Array:
 		if not board._artifact_block_reason(idx, aid).is_empty():
 			continue
 		if "react" in GameData.ARTIFACTS[aid]["use"]:
+			continue
+		if not _worth_playing(board, idx, aid):
 			continue
 		out.append(aid)
 	out.sort_custom(func(a, b): return ARTIFACT_PRIORITY.find(a) < ARTIFACT_PRIORITY.find(b))

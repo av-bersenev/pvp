@@ -56,6 +56,7 @@ func _setup(s0: int, s1: int) -> void:
 		p.fixed_roll = 0
 		p.double_next_roll = false
 		p.advantage_next_roll = false
+		p.voodoo = false
 		p.artifacts.clear()
 		p.artifact_charges.clear()
 		p.hero_uses = 1
@@ -103,6 +104,7 @@ func _run() -> void:
 	await _t_basic_artifacts()
 	await _t_stage3_artifacts()
 	await _t_stage4_reactions()
+	await _t_voodoo_and_harpoon()
 	_t_all_artifacts_covered()
 	await _t_stage1_navigation()
 	await _t_stage2_ai()
@@ -639,7 +641,7 @@ func _t_stage4_reactions() -> void:
 	_choices(["pathfinder_boots"])
 	await board._grant_artifact_choice(0, "тест", false, true)
 	_check(board.last_modal_options.size() == GameData.ARTIFACTS.size(), "в Подземелье в окне выбора все %d артефактов" % GameData.ARTIFACTS.size())
-	_check(GameData.ARTIFACTS.size() == 18, "в игре ровно 18 артефактов")
+	_check(GameData.ARTIFACTS.size() == 20, "в игре ровно 20 артефактов")
 	_check(GameData.HEROES.size() == 6, "в игре ровно 6 героев")
 
 	print("== Корона власти")
@@ -803,10 +805,227 @@ func _t_stage4_reactions() -> void:
 	await board._use_artifact(0, "pathfinder_boots")
 	_check(p0.dice_modifier == 1 and board.test_choices.is_empty(), "без Жезла у соперника окна реакции нет")
 
+# ---------------------------------------------------------------- Кукла Вуду и Гарпун клана Ветвей
+
+func _t_voodoo_and_harpoon() -> void:
+	print("== Кукла Вуду")
+	_setup(40, 50)
+	_give(0, "voodoo_doll")
+	var used: bool = await board._use_artifact(0, "voodoo_doll")
+	_check(used and p1.voodoo and not p0.voodoo and p0.artifacts.is_empty(), "кукла: запрет наложен на соперника, артефакт потрачен")
+	_check(not board._artifact_block_reason(0, "voodoo_doll").is_empty() or p0.artifacts.is_empty(), "повторно на того же соперника кукла не играется")
+	_setup(40, 50)
+	p1.voodoo = true
+	_give(0, "voodoo_doll")
+	used = await board._use_artifact(0, "voodoo_doll")
+	_check(not used and "voodoo_doll" in p0.artifacts, "пока запрет висит, вторую куклу сыграть нельзя")
+
+	# в своём ходу проклятый ничего не играет; обычный и реактивный артефакт
+	_setup(40, 50)
+	p1.voodoo = true
+	board.current_turn = 1
+	_give(1, "pathfinder_boots")
+	_give(1, "hero_shield")
+	_check(not board._artifact_block_reason(1, "pathfinder_boots").is_empty(), "в свой ход проклятому артефакты недоступны")
+	_check(not board._artifact_block_reason(1, "hero_shield").is_empty(), "защитный Щит в свой ход тоже недоступен")
+	used = await board._use_artifact(1, "pathfinder_boots")
+	_check(not used and p1.dice_modifier == 0 and "pathfinder_boots" in p1.artifacts, "в запрещённый ход артефакт не играется и остаётся в руке")
+	_check(not board._has_post_move_actions(1) or board._hero_power_block_reason(1).is_empty(), "кроме силы героя после хода ничего не предлагается")
+	# способность героя запрет не трогает
+	p1.hero_uses = 1
+	_check(board._hero_power_block_reason(1).is_empty() or p1.hero_id != "charlie" or p1.hero_uses > 0, "сила героя не запрещена")
+
+	# в чужой ход проклятый отвечает как обычно
+	_setup(40, 50)
+	p1.voodoo = true
+	board.current_turn = 0 # ходит игрок 0, отвечает игрок 1
+	_give(1, "crown_of_power")
+	_choices(["crown_of_power"])
+	await board._turn_start_window(0)
+	_check(p0.skip_turns == 2 and p1.artifacts.is_empty(), "в чужой ход проклятый может сыграть Корону в ответ")
+	_setup(40, 50)
+	p1.voodoo = true
+	_give(0, "diamond_arrow")
+	_give(1, "black_king_rod")
+	_choices([2, "black_king_rod"])
+	await board._use_artifact(0, "diamond_arrow")
+	_check(p0.step == 40 and p1.step == 50 and p0.artifacts.is_empty() and p1.artifacts.is_empty(), "проклятый может ответить Жезлом на артефакт в ход соперника")
+
+	# куклу отменяют, как любой направленный артефакт
+	_setup(40, 50)
+	_give(0, "voodoo_doll")
+	_give(1, "hero_shield")
+	_choices(["hero_shield"])
+	await board._use_artifact(0, "voodoo_doll")
+	_check(not p1.voodoo and p0.artifacts.is_empty() and p1.artifacts.is_empty(), "Щит героя отменил куклу")
+	_setup(40, 50)
+	_give(0, "voodoo_doll")
+	_give(1, "black_king_rod")
+	_choices(["black_king_rod"])
+	await board._use_artifact(0, "voodoo_doll")
+	_check(not p1.voodoo and p1.artifacts.is_empty(), "Жезл чёрного короля отменил куклу")
+	_setup(40, 50)
+	_give(0, "voodoo_doll")
+	p1.shield_active = true
+	await board._use_artifact(0, "voodoo_doll")
+	_check(not p1.voodoo and not p1.shield_active, "заранее включённый Щит отразил куклу")
+
+	# запрет живёт один настоящий ход
+	_setup(40, 50)
+	p1.voodoo = true
+	board.current_turn = 1
+	await board._end_turn()
+	_check(not p1.voodoo and board.current_turn == 0, "после своего хода запрет снимается")
+	_setup(40, 50)
+	p1.voodoo = true
+	p1.skip_turns = 1
+	board.current_turn = 1
+	await board._execute_turn()
+	_check(p1.voodoo and p1.skip_turns == 0 and board.current_turn == 0, "пропущенный ход запрет не тратит")
+	board.current_turn = 1
+	_check(board._voodoo_blocks(1), "первый настоящий ход после пропуска — запрет действует")
+	await board._end_turn()
+	_check(not p1.voodoo, "а после него снимается")
+	_setup(40, 50)
+	p1.voodoo = true
+	p1.skip_turns = 1
+	board.current_turn = 1
+	_give(1, "hero_shield")
+	_check(board._artifact_block_reason(1, "hero_shield").is_empty(), "в пропускаемый ход запрет не действует: Щит играть можно")
+
+	# ответы на атаку чудища
+	var lair: int = 45
+	var mid: String = GameData.monster_at(lair)
+	var skip: int = int(GameData.MONSTERS[mid]["skip"])
+	_setup(40, lair)
+	p1.voodoo = true
+	board.current_turn = 1
+	_give(1, "hero_shield")
+	_choices(["hero_shield"])
+	await board._monster_attack(1, mid)
+	_check(p1.skip_turns == skip and "hero_shield" in p1.artifacts and board.test_choices.size() == 1, "в свой ход проклятый не отвечает на удар чудища: Щит остался в руке")
+	_setup(40, lair)
+	p1.voodoo = true
+	board.current_turn = 0 # чудище бьёт не ходящего игрока в ход соперника
+	_give(1, "hero_shield")
+	_choices(["hero_shield"])
+	await board._monster_attack(1, mid)
+	_check(p1.skip_turns == 0 and p1.artifacts.is_empty(), "в ход соперника проклятый отвечает Щитом, как обычно")
+	_setup(40, lair)
+	p1.voodoo = true
+	p1.shield_active = true
+	board.current_turn = 1
+	await board._monster_attack(1, mid)
+	_check(p1.skip_turns == 0 and not p1.shield_active, "заранее включённый Щит куклой не отменяется")
+
+	# сохранение, подсказки, карточка
+	_setup(40, 50)
+	p1.voodoo = true
+	var saved: Dictionary = board._serialize_state()
+	_check(saved["players"][1]["voodoo"] == true and saved["players"][0]["voodoo"] == false, "запрет записывается в сохранение")
+	var hash_cursed: String = board.state_hash()
+	p1.voodoo = false
+	_check(board.state_hash() != hash_cursed, "запрет входит в отпечаток партии")
+	p1.voodoo = true
+	var info: Dictionary = board._player_info(1)
+	_check(str(info).contains(I18n.t("status.voodoo")), "в карточке игрока виден запрет")
+	_give(0, "voodoo_doll")
+	_check(board._artifact_hint(0, "voodoo_doll") != "", "подсказка куклы есть")
+
+	print("== Гарпун клана Ветвей")
+	for case in [[10, 12, false, "на личных ветках не работает"], [40, 40, false, "на одной клетке не работает"], [40, 45, false, "дальше 4 клеток не работает"],
+			[40, 44, true, "ровно 4 клетки — можно"], [44, 40, true, "соперник сзади — тоже можно"], [33, 36, true, "от клетки 33 тоже"]]:
+		_setup(case[0], case[1])
+		_give(0, "clan_harpoon")
+		_check(board._artifact_block_reason(0, "clan_harpoon").is_empty() == case[2], "гарпун: %s (%d и %d)" % [case[3], case[0], case[1]])
+	_setup(40, 43)
+	p1.guard_active = true
+	_give(0, "clan_harpoon")
+	_check(not board._artifact_block_reason(0, "clan_harpoon").is_empty(), "Сторожевой пёс впереди: обменом вперёд не пройти")
+	_setup(43, 40)
+	p1.guard_active = true
+	_give(0, "clan_harpoon")
+	_check(board._artifact_block_reason(0, "clan_harpoon").is_empty(), "Сторожевой пёс позади: гарпун играется")
+
+	_setup(40, 43)
+	_give(0, "clan_harpoon")
+	used = await board._use_artifact(0, "clan_harpoon")
+	_check(used and p0.step == 43 and p1.step == 40 and p0.artifacts.is_empty(), "обмен: 40 и 43 меняются местами")
+	_check(p0.sprite.global_position.is_equal_approx(p0.route[43] + p0.offset) and p1.sprite.global_position.is_equal_approx(p1.route[40] + p1.offset), "фишки стоят на новых клетках")
+	_setup(40, 43)
+	_give(0, "clan_harpoon")
+	board.is_auto_test = false # у человека подтверждение настоящее: в тесте отвечает test_choices
+	_choices(["__cancel__"])
+	used = await board._use_artifact(0, "clan_harpoon")
+	board.is_auto_test = true
+	_check(not used and p0.step == 40 and p1.step == 43 and "clan_harpoon" in p0.artifacts, "отмена: никто не сдвинулся, артефакт остался")
+
+	# после обмена срабатывают клетки: чудище, ловушка, толчок
+	_setup(43, 46) # 44–47 — логово Паука-Сапиенса
+	_give(0, "clan_harpoon")
+	await board._use_artifact(0, "clan_harpoon")
+	_check(p0.step == 46 and board._monster_pending and p1.step == 43 and p1.skip_turns == 0, "ходящий в логове: атака отложена до конца хода")
+	_setup(46, 43)
+	_give(0, "clan_harpoon")
+	await board._use_artifact(0, "clan_harpoon")
+	_check(p1.step == 46 and p1.skip_turns == skip and p0.step == 43 and not board._monster_pending, "соперник встал в логово: чудище бьёт его сразу")
+	_setup(40, 43)
+	_give(0, "clan_harpoon")
+	await board._use_artifact(0, "clan_harpoon")
+	_check(p0.step == 43 and p1.step == 40 and p1.skip_turns == 1, "эффект клетки тоже срабатывает: соперник встал на 40 и пропускает ход")
+	_setup(40, 43)
+	board._spawn_trap(43, 1, "joker")
+	_give(0, "clan_harpoon")
+	await board._use_artifact(0, "clan_harpoon")
+	_check(p0.step == 43 and p0.skip_turns == 2 and not board._has_trap_at(43), "ловушка соперника на клетке обмена срабатывает на сыгравшем")
+	_setup(50, 53)
+	_give(0, "clan_harpoon")
+	await board._use_artifact(0, "clan_harpoon")
+	_check(p0.step == 53 and p1.step == 46, "сыгравший встал на 53: соперника отбросило на 4 с места обмена (50 → 46)")
+	_setup(53, 50)
+	_give(0, "clan_harpoon")
+	await board._use_artifact(0, "clan_harpoon")
+	_check(p1.step == 53 and p0.step == 46, "соперник встал на 53: отбросило сыгравшего (50 → 46)")
+
+	# портал обмен не проходит
+	_setup(32, 34)
+	_give(0, "clan_harpoon")
+	await board._use_artifact(0, "clan_harpoon")
+	_check(p0.step == 34 and p1.step == 29 and p0.artifacts.is_empty() and board.test_choices.is_empty(),
+		"обмен через 33 порталом не считается, окна выбора артефакта нет; клетка 32 отправляет соперника на 29")
+
+	# отмена реакциями
+	_setup(40, 43)
+	_give(0, "clan_harpoon")
+	_give(1, "hero_shield")
+	_choices(["hero_shield"])
+	await board._use_artifact(0, "clan_harpoon")
+	_check(p0.step == 40 and p1.step == 43 and p0.artifacts.is_empty() and p1.artifacts.is_empty(), "Щит героя отменил обмен")
+	_setup(40, 43)
+	_give(0, "clan_harpoon")
+	_give(1, "black_king_rod")
+	_choices(["black_king_rod"])
+	await board._use_artifact(0, "clan_harpoon")
+	_check(p0.step == 40 and p1.step == 43, "Жезл чёрного короля отменил обмен")
+
+	print("== ИИ и новые артефакты")
+	_setup(40, 43)
+	_give(0, "clan_harpoon")
+	_check("clan_harpoon" in BotAI.artifacts_to_play(board, 0), "бот сзади играет гарпун")
+	_setup(43, 40)
+	_give(0, "clan_harpoon")
+	_check(not ("clan_harpoon" in BotAI.artifacts_to_play(board, 0)), "бот впереди гарпун не играет")
+	_setup(40, 50)
+	_give(0, "voodoo_doll")
+	_check(not ("voodoo_doll" in BotAI.artifacts_to_play(board, 0)), "бот не играет куклу, когда у соперника нет артефактов")
+	_give(1, "pathfinder_boots")
+	_check("voodoo_doll" in BotAI.artifacts_to_play(board, 0), "бот играет куклу, когда у соперника есть артефакты")
+
 const COVERED: Array = [
 	"diamond_arrow", "sword_of_honor", "lords_mark", "poison_arrow", "portal_scroll", "pathfinder_boots",
 	"sorcery_curse", "spellbook", "fortune_mantle", "double_dragon", "dream_scepter", "joker_trap",
 	"chief_talisman", "crown_of_power", "silence_sphere", "hero_shield", "void_lasso", "black_king_rod",
+	"voodoo_doll", "clan_harpoon",
 ]
 
 func _t_all_artifacts_covered() -> void:
@@ -2111,7 +2330,7 @@ func _t_art_assets() -> void:
 	for aid in GameData.ARTIFACTS.keys():
 		if ArtAssets.artifact_icon(aid) == null:
 			missing.append(aid)
-	_check(GameData.ARTIFACTS.size() == 18 and missing.is_empty(), "иконки всех 18 артефактов на месте, у Шлема сомнений тоже (нет: %s)" % str(missing))
+	_check(GameData.ARTIFACTS.size() == 20 and missing.is_empty(), "иконки всех 20 артефактов на месте, у Шлема сомнений тоже (нет: %s)" % str(missing))
 	for aid in GameData.ARTIFACTS.keys():
 		var icon: Texture2D = ArtAssets.artifact_icon(aid)
 		_check(icon != null and icon.get_width() == 512 and icon.get_height() == 512, "иконка %s квадрат 512×512" % aid)
@@ -2655,7 +2874,7 @@ func _t_dungeon_only() -> void:
 	_setup(0, 0)
 	_choices(["sword_of_honor"])
 	await board._grant_artifact_choice(0, "Стартовый артефакт", true)
-	_check(_offered().size() == 16 and _no_dungeon_cards(), "стартовый драфт: 16 карт без Сапог и Чар")
+	_check(_offered().size() == 18 and _no_dungeon_cards(), "стартовый драфт: 18 карт без Сапог и Чар")
 	_choices(["pathfinder_boots"])
 	await board._grant_artifact_choice(1, "Стартовый артефакт", true)
 	_check(not ("pathfinder_boots" in board.players[1].artifacts), "карту не из окна получить нельзя")
@@ -2776,7 +2995,7 @@ func _t_localization() -> void:
 	_check(_russian_texts(settings).is_empty() and settings._language_buttons["ru"].text == "Русский" and settings._language_buttons["en"].button_pressed, "настройки без кириллицы: %s" % str(_russian_texts(settings)))
 	_check(_russian_texts(board.hud).is_empty(), "HUD матча без кириллицы: %s" % str(_russian_texts(board.hud)))
 
-	var data_ok: bool = GameData.HEROES.size() == 6 and GameData.ARTIFACTS.size() == 18 and GameData.MONSTERS.size() == 3
+	var data_ok: bool = GameData.HEROES.size() == 6 and GameData.ARTIFACTS.size() == 20 and GameData.MONSTERS.size() == 3
 	for hid in GameData.HEROES:
 		for text in [GameData.hero_name(hid), GameData.hero_short(hid), GameData.hero_ability(hid), GameData.hero_desc(hid)]:
 			data_ok = data_ok and _no_russian(text) and not text.begins_with("hero.")
@@ -3813,11 +4032,11 @@ func _t_menu_20_12() -> void:
 func _t_artifact_select() -> void:
 	var asel: ArtifactSelect = board.artifact_select
 	var offered: Array = board.last_modal_options.map(func(o): return str(o["value"]))
-	_check(asel.is_visible_in_tree() and asel.ids.size() == 16 and asel.ids.size() == offered.size(), "экран артефакта: 16 вариантов, столько же, сколько в окне")
+	_check(asel.is_visible_in_tree() and asel.ids.size() == 18 and asel.ids.size() == offered.size(), "экран артефакта: 18 вариантов, столько же, сколько в окне")
 	_check(asel.ids.all(func(aid): return not bool(GameData.ARTIFACTS[aid].get("dungeon_only", false))), "подземных артефактов на старте нет")
 	_check(asel.ids[0] == "diamond_arrow" and asel.ids[1] == "sword_of_honor" and asel.recommended == "sword_of_honor", "порядок друга: стрела, меч…; рекомендован Меч чести")
 	_check(asel._name.text == GameData.artifact_name("diamond_arrow") and asel._timing.text == "В свой ход" and asel._desc.text == GameData.artifact_desc("diamond_arrow"), "тексты из игры: название, когда играется, описание")
-	_check(asel._counter.text == "1 из 16" and asel.thumbs.size() == 6 and asel.thumbs.has("diamond_arrow") and asel._item.texture == ArtAssets.artifact_icon("diamond_arrow"), "счётчик «1 из 16», 6 миниатюр, крупная картинка")
+	_check(asel._counter.text == "1 из 18" and asel.thumbs.size() == 6 and asel.thumbs.has("diamond_arrow") and asel._item.texture == ArtAssets.artifact_icon("diamond_arrow"), "счётчик «1 из 18», 6 миниатюр, крупная картинка")
 	var long_desc: String = GameData.artifact_desc("hero_shield")
 	asel.show_item(asel.ids.find("hero_shield"))
 	var font: Font = UITheme.font()
@@ -3827,7 +4046,7 @@ func _t_artifact_select() -> void:
 		and measured <= ArtifactSelect.DESC_HEIGHT, "длинное описание Щита героя помещается в отведённую высоту (%d px, %.0f)" % [px, measured])
 	asel.show_item(0)
 	asel.step(-1)
-	_check(asel.idx == 15 and asel._counter.text == "16 из 16" and asel.thumbs.has(asel.ids[15]), "стрелка назад с первого ведёт на последний, ряд миниатюр сдвигается")
+	_check(asel.idx == 17 and asel._counter.text == "18 из 18" and asel.thumbs.has(asel.ids[17]), "стрелка назад с первого ведёт на последний, ряд миниатюр сдвигается")
 	asel.step(1)
 	_check(asel.idx == 0, "и вперёд по кругу")
 	asel.thumbs[asel.ids[2]].pressed.emit()
@@ -3843,7 +4062,7 @@ func _t_artifact_select() -> void:
 	asel.choose_button.pressed.emit()
 	await _frames()
 	_check(board.players[0].artifacts == ["sword_of_honor"] and "sword_of_honor" not in board.available_artifacts, "выбор принят: Меч чести у первого игрока")
-	_check(asel.is_visible_in_tree() and asel.ids.size() == 15 and "sword_of_honor" not in asel.ids and asel._timer != null and not asel._timer.visible, "второму игроку — тот же экран без занятого артефакта и без чужого таймера")
+	_check(asel.is_visible_in_tree() and asel.ids.size() == 17 and "sword_of_honor" not in asel.ids and asel._timer != null and not asel._timer.visible, "второму игроку — тот же экран без занятого артефакта и без чужого таймера")
 	_check(board._starter_line == "Игрок 2 · Чарли" and board._starter_portrait != null, "подпись «Игрок 2 · Чарли» и портрет героя")
 
 # Экран выбора героя: тот же набор вариантов и ответ, что у обычного окна

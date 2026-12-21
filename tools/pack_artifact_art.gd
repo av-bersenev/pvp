@@ -2,11 +2,11 @@ extends SceneTree
 # Картинки артефактов от друга (прозрачные, разного размера) → квадраты SIDE×SIDE в assets/art/artifacts/art_<id>.png.
 # Предмет масштабируется по большей стороне (и вверх, и вниз) и ставится по центру: все иконки одного размера.
 # Запуск: godot --headless --path . --script res://tools/pack_artifact_art.gd -- <папка с art/*.png>
-# Шлем сомнений (helm_of_doubt) — картинка артефакта void_lasso; Куклы Вуду и Гарпуна клана в игре пока нет.
+# Шлем сомнений (helm_of_doubt) — картинка артефакта void_lasso.
 const SIDE: int = 512
 const DST := "res://assets/art/artifacts/art_%s.png"
 const RENAMED := {"helm_of_doubt": "void_lasso"}
-const SKIP := ["voodoo_doll", "clan_harpoon"]
+const SKIP := []
 
 func _initialize() -> void:
 	var dir_path: String = OS.get_cmdline_user_args()[0] if OS.get_cmdline_user_args().size() > 0 else ""
