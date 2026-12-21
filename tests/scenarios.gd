@@ -147,6 +147,7 @@ func _run() -> void:
 	await _t_replay()
 	await _t_seed() # последним: начинает новые партии, p0 и p1 после него недействительны
 	_t_game_state_core()
+	_t_rules_without_scene()
 	_t_old_saves() # после него: открытие образцов заменяет игроков, p0 и p1 тоже недействительны
 
 	print(">>> СЦЕНАРИИ: пройдено %d, провалено %d" % [passed, failed])
@@ -1169,6 +1170,85 @@ func _t_game_state_core() -> void:
 	full_b["step"] = 6
 	_check(GameState.hash_of(full_a) != GameState.hash_of(full_b), "отпечаток видит разницу в состоянии")
 	_check(MatchStats.from_saved({"monster_hits": [4]})["monster_hits"] == [4, 0] and MatchStats.from_saved({}) == MatchStats.empty(), "счётчики из неполного сохранения")
+
+# Правила из scripts/core/rules/ на одном состоянии партии, без сцены, экрана и доски
+func _t_rules_without_scene() -> void:
+	print("--- правила без сцены ---")
+	var no_route: Array[Vector2] = []
+	var gs := GameState.new()
+	for i in 2:
+		gs.players.append(PlayerState.new("Синий Л" if i == 0 else "Красный П", "left" if i == 0 else "right", null, no_route, Vector2.ZERO))
+	gs.players[0].hero_id = "chuck"
+	gs.players[1].hero_id = "charlie"
+	gs.players[0].hero_uses = 1
+	_check(GameData.FINISH_STEP == board.players[0].route.size() - 1, "конечная клетка маршрута: FINISH_STEP равна длине маршрута минус 1")
+
+	# расстояния и портал
+	gs.players[0].step = 31
+	gs.players[1].step = 40
+	_check(MoveRules.shared_distance(gs, 0) == -1, "расстояние: на личной ветке — минус единица")
+	gs.players[0].step = 38
+	_check(MoveRules.shared_distance(gs, 0) == 2 and MoveRules.shared_distance(gs, 1) == 2, "расстояние на общем треке")
+	gs.players[0].step = 31
+	var dest: Dictionary = MoveRules.resolve_destination(gs, 0, 35)
+	_check(dest["step"] == 36 and dest["via_portal"] and not dest["blocked"], "назначение: проход мимо портала сдвигает клетку на +1")
+	_check(MoveRules.resolve_destination(gs, 0, 200)["step"] == GameData.FINISH_STEP, "назначение: не дальше конечной клетки")
+	gs.players[0].step = 36
+	gs.players[1].step = 40
+	gs.players[1].guard_active = true
+	dest = MoveRules.resolve_destination(gs, 0, 45)
+	_check(dest["step"] == 39 and dest["blocked"], "назначение: «Сторожевой пёс» держит за клетку до Чарли")
+	_check(MoveRules.cell_effect(gs.players[0]).is_empty() and MoveRules.cell_effect(PlayerState.new("Синий Л", "left", null, no_route, Vector2.ZERO)).is_empty(), "на обычной клетке эффекта нет")
+	gs.players[0].step = 42
+	_check(MoveRules.cell_effect(gs.players[0]).get("duel", false), "клетка 42: поединок")
+	gs.traps.append({"cell": 55, "owner": 0, "kind": "skeleton", "node": null})
+	_check(MoveRules.has_trap_at(gs, 55) and not MoveRules.has_trap_at(gs, 54), "ловушка на клетке")
+
+	# артефакты: выдача, пул, запреты
+	ArtifactRules.give(gs, 0, "spellbook")
+	_check(gs.players[0].artifacts == ["spellbook"] and gs.players[0].artifact_charges["spellbook"] == 3 and gs.event_log.back()["kind"] == "got", "выдача: артефакт в руке, заряды Книги, запись в журнал")
+	gs.available_artifacts.append_array(["pathfinder_boots", "diamond_arrow"])
+	_check(ArtifactRules.pool(gs, false) == ["diamond_arrow"] and ArtifactRules.pool(gs, true).size() == 2, "пул: подземные артефакты только после портала")
+	gs.available_artifacts.erase("diamond_arrow")
+	_check(ArtifactRules.pool(gs, false) == ["pathfinder_boots"], "пул: если из Горы брать нечего, страховка — весь пул")
+	gs.current_turn = 0
+	gs.players[0].step = 40
+	gs.players[1].step = 41
+	_check(ArtifactRules.block_reason(gs, 0, "spellbook").is_empty(), "артефакт в руке и в свой ход играется")
+	gs.players[0].artifacts.append("clan_harpoon")
+	gs.players[1].guard_active = true
+	_check(not ArtifactRules.block_reason(gs, 0, "clan_harpoon").is_empty(), "Гарпун: «Сторожевой пёс» впереди не пускает")
+	gs.players[1].guard_active = false
+	_check(ArtifactRules.block_reason(gs, 0, "clan_harpoon").is_empty(), "Гарпун: на общем треке рядом играется")
+	gs.players[0].voodoo = true
+	_check(ArtifactRules.voodoo_blocks(gs, 0) and not ArtifactRules.block_reason(gs, 0, "spellbook").is_empty(), "Кукла Вуду: в свой ход артефакты не играются")
+	gs.current_turn = 1
+	_check(not ArtifactRules.voodoo_blocks(gs, 0), "Кукла Вуду: в чужой ход можно")
+	ArtifactRules.consume(RulesContext.new(gs, RulesView.new(), GameRng.new(), [] as Array[int], {}), 0, "clan_harpoon")
+	_check("clan_harpoon" not in gs.players[0].artifacts and gs.event_log.back()["kind"] == "used" and gs.match_stats["artifacts_used"] == [1, 0], "расход артефакта: из руки, в журнал, в счётчик")
+
+	# силы героев
+	gs.current_turn = 0
+	gs.players[0].voodoo = false
+	gs.players[0].step = 40
+	gs.players[1].step = 41
+	_check(HeroRules.power_block_reason(gs, 0).is_empty(), "Чак рядом с соперником может зарычать")
+	gs.players[1].step = 50
+	_check(not HeroRules.power_block_reason(gs, 0).is_empty(), "Чак далеко от соперника не может")
+	gs.players[0].hero_uses = 0
+	_check(not HeroRules.power_block_reason(gs, 0).is_empty(), "силы нет — отказ")
+
+	# кубик: подставные значения, потом поток случайности
+	var rolls: Array[int] = [4, 2]
+	var rng := GameRng.new()
+	rng.reseed(5)
+	var ctx := RulesContext.new(gs, RulesView.new(), rng, rolls, {})
+	_check(ctx.base_roll() == 4 and ctx.base_roll() == 2 and rolls.is_empty(), "бросок: сначала подставные значения")
+	var r: int = ctx.base_roll()
+	_check(r >= 1 and r <= 6, "бросок: потом поток случайности")
+	ctx.stat("x")
+	ctx.stat("x")
+	_check(ctx.play_stats["x"] == 2, "счётчик событий автотеста")
 
 # Сохранения, снятые до рефакторинга состояния партии (tests/fixtures/): обязаны открываться
 # и записываться тем же текстом, а отпечаток после открытия — совпадать с записанным тогда

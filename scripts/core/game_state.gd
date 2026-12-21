@@ -25,6 +25,12 @@ var monster_pending: bool = false # ходящий встал в логово: �
 var match_stats: Dictionary = MatchStats.empty() # счётчики для экрана итогов
 var event_log: Array = [] # журнал для статистики баланса: {kind: got|used|hero, player, id}
 
+func log_event(kind: String, player_idx: int, id: String) -> void:
+	event_log.append({"kind": kind, "player": player_idx, "id": id})
+
+func count_stat(key: String, player_idx: int) -> void:
+	MatchStats.count(match_stats, key, player_idx)
+
 # Запись в сохранение: только данные состояния. Номер партии, случайные потоки, журнал решений и
 # ленту событий добавляет game_board.gd. Ключи менять нельзя: от них зависит формат файла.
 func to_dict() -> Dictionary:

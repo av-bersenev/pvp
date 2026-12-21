@@ -203,6 +203,7 @@ const SHARED_CELLS: Dictionary = {
 const SHARED_START: int = 32
 const PORTAL_FROM: int = 33
 const PORTAL_TO: int = 34
+const FINISH_STEP: int = 90 # последняя клетка маршрута (кубок): индексы клеток 0–90
 
 # Логова чудищ: атака при каждой остановке на любой клетке min..max, пропуск skip ходов
 const MONSTERS: Dictionary = {

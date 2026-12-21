@@ -247,6 +247,8 @@ var turn_count: int: # ходов в текущей партии (включая
 	get: return state.turn_count
 	set(value): state.turn_count = value
 var play_stats: Dictionary = {} # счётчики событий партии для автотеста: ключ -> сколько раз
+# Что правилам нужно кроме состояния: пульт к экрану, случайность, тестовые лазейки (scripts/core/rules/rules_context.gd)
+var ctx := RulesContext.new(state, view, rng_rules, test_rolls, play_stats)
 
 func _ready() -> void:
 	camera = $Camera
@@ -923,9 +925,8 @@ func _reset_match_stats() -> void:
 	match_stats = MatchStats.empty()
 
 func _count_stat(key: String, player_idx: int) -> void:
-	MatchStats.count(match_stats, key, player_idx)
+	state.count_stat(key, player_idx)
 
-# Номер партии задаёт оба потока случайности
 func _seed_game(value: int) -> void:
 	game_seed = value
 	rng_rules.reseed(value)
@@ -1852,14 +1853,9 @@ func _refresh_hero_slots() -> void:
 			hud.set_avatar(texture, initial, _token_color(p))
 
 # Артефакты, доступные для выбора: «подземные» открываются только с Портала и в Подземелье
+# Правила без ожиданий лежат в scripts/core/rules/*_rules.gd; здесь переходники с прежними именами
 func _artifact_pool(allow_dungeon: bool) -> Array[String]:
-	var pool: Array[String] = []
-	for aid in available_artifacts:
-		if allow_dungeon or not bool(GameData.ARTIFACTS[aid].get("dungeon_only", false)):
-			pool.append(aid)
-	if pool.is_empty():
-		pool = available_artifacts.duplicate() # страховка: все карты Горы разобраны
-	return pool
+	return ArtifactRules.pool(state, allow_dungeon)
 
 func _grant_artifact_choice(player_idx: int, title: String, starter: bool = false, allow_dungeon: bool = false) -> void:
 	# Пул не пополняется: взятый или сыгранный артефакт изъят до конца партии
@@ -2084,30 +2080,7 @@ func _use_artifact(player_idx: int, aid: String, reactive: bool = false) -> bool
 # Почему сила героя сейчас недоступна ("" — можно применять).
 # Общая проверка для окна героя и для автотеста.
 func _hero_power_block_reason(player_idx: int) -> String:
-	var p: PlayerState = players[player_idx]
-	if p.hero_uses <= 0:
-		return I18n.t("block.spent")
-	if p.hero_id == "fatih":
-		return I18n.t("block.auto")
-	# Активные способности — только в свой непропускаемый ход
-	if player_idx != current_turn:
-		return I18n.t("block.own_turn")
-	if p.skip_turns > 0 and turn_phase == TurnPhase.PRE_ROLL:
-		return I18n.t("block.skipping")
-	# Дистанции считаются только на общем треке: ветки 0–31 у героев разные
-	var dist := _shared_distance(player_idx)
-	match p.hero_id:
-		"jane":
-			if dist < 0:
-				return I18n.t("block.branches")
-			if dist > 2:
-				return I18n.t("block.dist2") % dist
-		"chuck":
-			if dist < 0:
-				return I18n.t("block.branches")
-			if dist < 1 or dist > 2:
-				return I18n.t("block.dist12") % dist
-	return ""
+	return HeroRules.power_block_reason(state, player_idx)
 
 func _activate_hero_power(player_idx: int) -> void:
 	var p: PlayerState = players[player_idx]
@@ -2180,12 +2153,8 @@ func _activate_hero_power(player_idx: int) -> void:
 			await _run_duel(player_idx, true)
 
 func _has_trap_at(cell_idx: int) -> bool:
-	for trap in traps:
-		if trap["cell"] == cell_idx:
-			return true
-	return false
+	return MoveRules.has_trap_at(state, cell_idx)
 
-# Сработавший скелет исчезает с поля: живой скелет уходит в дым (despawn), в fast_mode узел удаляется сразу
 func _remove_trap(trap: Dictionary) -> void:
 	traps.erase(trap)
 	view.trap_removed(trap["node"])
@@ -2348,38 +2317,7 @@ func _execute_turn_body() -> void:
 # Куда на самом деле придёт герой: границы маршрута, портал и «Сторожевой пёс».
 # Возвращает {step, via_portal, blocked}. Общий расчёт для движения и подсветки клеток.
 func _resolve_destination(player_idx: int, new_step: int, is_teleport: bool = false) -> Dictionary:
-	var p: PlayerState = players[player_idx]
-	var opp: PlayerState = players[1 - player_idx]
-	var old_step: int = p.step
-	var max_index: int = p.route.size() - 1
-	new_step = clampi(new_step, 0, max_index)
-
-	# Портал 33 → 34 срабатывает при проходе мимо 33 или остановке на ней (только вперёд).
-	# Телепорт «проходом» не считается — только если он приземляется ровно на 33.
-	# Шаг на клетку 33 — это шаг, перенос на 34 бесплатный, поэтому итоговая клетка сдвигается на +1.
-	var via_portal: bool = false
-	if new_step > old_step and old_step < GameData.PORTAL_FROM and new_step >= GameData.PORTAL_FROM \
-			and (not is_teleport or new_step == GameData.PORTAL_FROM):
-		via_portal = true
-		new_step = mini(new_step + 1, max_index)
-
-	# «Сторожевой пёс» Чарли: вперёд (в т.ч. телепортом) нельзя пройти через его клетку
-	# или встать на неё — остановка за 1 клетку до Чарли. Откат назад не блокируется.
-	# Работает только когда Чарли стоит на общем треке (32+): личные ветки героев не пересекаются.
-	var blocked: bool = false
-	if opp.guard_active and opp.step >= GameData.SHARED_START and new_step > old_step \
-			and old_step < opp.step and new_step >= opp.step:
-		var stop_step: int = opp.step - 1
-		# Перенос порталом на клетку Чарли разрешён: герой встаёт на 34 и дальше не идёт
-		if via_portal and opp.step == GameData.PORTAL_TO:
-			stop_step = GameData.PORTAL_TO
-		new_step = stop_step
-		blocked = true
-
-	# Если Чарли не пустил даже на 33 (стоит на 33 или раньше), портал не пройден
-	if via_portal and new_step < GameData.PORTAL_TO:
-		via_portal = false
-	return {"step": new_step, "via_portal": via_portal, "blocked": blocked}
+	return MoveRules.resolve_destination(state, player_idx, new_step, is_teleport)
 
 func _move_player_to(player_idx: int, new_step: int, is_teleport: bool = false, chain_depth: int = 0) -> void:
 	if game_over or chain_depth > MAX_CHAIN_DEPTH:
@@ -2816,10 +2754,7 @@ func _monster_attack(player_idx: int, monster_id: String) -> void:
 	await view.pause(0.9)
 
 func _get_cell_effect(p: PlayerState) -> Dictionary:
-	if p.step <= 31:
-		var branch := GameData.LEFT_CELLS if p.side == "left" else GameData.RIGHT_CELLS
-		return branch.get(p.step, {})
-	return GameData.SHARED_CELLS.get(p.step, {})
+	return MoveRules.cell_effect(p)
 
 func _resolve_cell_effect(player_idx: int, chain_depth: int) -> void:
 	var p: PlayerState = players[player_idx]
@@ -2911,82 +2846,20 @@ func _run_duel(initiator_idx: int, is_richard_duel: bool = false, chain_depth: i
 # Расстояние между героями на общем треке (клетки 32–90). -1, если кто-то из них ещё на личной ветке:
 # левая и правая ветки — разные дорожки, герои на них не пересекаются.
 func _shared_distance(player_idx: int) -> int:
-	var a: PlayerState = players[player_idx]
-	var b: PlayerState = players[1 - player_idx]
-	if a.step < GameData.SHARED_START or b.step < GameData.SHARED_START:
-		return -1
-	return absi(a.step - b.step)
+	return MoveRules.shared_distance(state, player_idx)
 
-# Выдать артефакт в руку (с зарядами, если они у артефакта есть)
 func _give_artifact(player_idx: int, aid: String) -> void:
-	var p: PlayerState = players[player_idx]
-	p.artifacts.append(aid)
-	_log_event("got", player_idx, aid)
-	if GameData.ARTIFACTS[aid].has("charges"):
-		p.artifact_charges[aid] = int(GameData.ARTIFACTS[aid]["charges"])
+	ArtifactRules.give(state, player_idx, aid)
 
 func _artifact_title(player_idx: int, aid: String) -> String:
-	var aname: String = GameData.artifact_name(aid)
-	var p: PlayerState = players[player_idx]
-	if p.artifact_charges.has(aid):
-		return I18n.t("art.with_charges") % [aname, p.artifact_charges[aid]]
-	return aname
+	return ArtifactRules.title(state, player_idx, aid)
 
-# Почему артефакт сейчас нельзя сыграть ("" — можно). reactive = играется как реакция в чужой ход.
 func _artifact_block_reason(player_idx: int, aid: String, reactive: bool = false) -> String:
-	var p: PlayerState = players[player_idx]
-	var opp: PlayerState = players[1 - player_idx]
-	if not (aid in p.artifacts):
-		return I18n.t("block.not_held")
-	if _voodoo_blocks(player_idx):
-		return I18n.t("block.voodoo")
-	var uses: Array = GameData.ARTIFACTS[aid]["use"]
-	if not reactive:
-		if not ("turn" in uses):
-			return I18n.t("block.later")
-		if player_idx != current_turn:
-			return I18n.t("block.own_turn")
-		# в пропускаемый ход из своих артефактов играется только защитный «Щит героя» (Жезл чёрного короля и Шлем сомнений —
-		# ответы, им пропуск не мешает); после движения пропуск, полученный в этом ходу, артефактам не мешает
-		if p.skip_turns > 0 and turn_phase == TurnPhase.PRE_ROLL and aid != "hero_shield":
-			return I18n.t("block.skipping")
-	match aid:
-		"double_dragon":
-			if p.double_next_roll:
-				return I18n.t("block.armed_m")
-		"spellbook":
-			if p.advantage_next_roll:
-				return I18n.t("block.armed_f")
-		"dream_scepter":
-			var d := _shared_distance(player_idx)
-			if d < 0 or d > 1:
-				var now: String = I18n.t("block.diff_branches") if d < 0 else I18n.t("block.now_n") % d
-				return I18n.t("block.dist1") % now
-		"chief_talisman":
-			if GameData.monster_near(opp.step).is_empty():
-				return I18n.t("block.lair_far") % opp.step
-		"hero_shield":
-			if p.shield_active:
-				return I18n.t("block.shield_on")
-		"voodoo_doll":
-			if opp.voodoo:
-				return I18n.t("block.voodoo_set")
-		"clan_harpoon":
-			var hd := _shared_distance(player_idx)
-			if hd < 1 or hd > 4:
-				var now_h: String = I18n.t("block.diff_branches") if hd < 0 else I18n.t("block.now_n") % hd
-				return I18n.t("block.dist4") % now_h
-			if opp.guard_active and opp.step > p.step: # «Сторожевой пёс» не пускает вперёд, в том числе обменом
-				return I18n.t("block.harpoon_guard")
-	return ""
+	return ArtifactRules.block_reason(state, player_idx, aid, reactive)
 
-# Действует ли на игрока «Кукла Вуду»: только в его собственном настоящем ходу (пропускаемый ход не считается);
-# в чужой ход, в том числе в ответ на артефакт или атаку, играть можно
 func _voodoo_blocks(player_idx: int) -> bool:
-	var p: PlayerState = players[player_idx]
-	return p.voodoo and player_idx == current_turn and not (p.skip_turns > 0 and turn_phase == TurnPhase.PRE_ROLL)
+	return ArtifactRules.voodoo_blocks(state, player_idx)
 
-# Ловушка на клетке маршрута противника. kind: "skeleton" (Скайрон) или "joker" (Ловушка Джокера).
 func _spawn_trap(cell_idx: int, owner_idx: int, kind: String) -> void:
 	traps.append({"cell": cell_idx, "owner": owner_idx, "kind": kind, "node": view.trap_marker(cell_idx, owner_idx, kind)})
 
@@ -3122,23 +2995,11 @@ func _build_finish_marker() -> void:
 
 # Один бросок d6 (в тестах значения можно подменить через test_rolls)
 func _base_roll() -> int:
-	if not test_rolls.is_empty():
-		return test_rolls.pop_front()
-	return rng_rules.range_i(1, 6)
+	return ctx.base_roll()
 
-# Убрать артефакт из руки (сыгран в ответ на событие)
 func _consume_artifact(player_idx: int, aid: String) -> void:
-	var p: PlayerState = players[player_idx]
-	p.artifacts.erase(aid)
-	p.artifact_charges.erase(aid)
-	print("Применён артефакт: %s -> «%s»" % [p.display_name(), GameData.ARTIFACTS[aid]["name"]])
-	_stat("artifact:" + aid)
-	_log_event("used", player_idx, aid)
-	_count_stat("artifacts_used", player_idx)
+	ArtifactRules.consume(ctx, player_idx, aid)
 
-# Реакция на розыгрыш артефакта игроком actor_idx. Соперник может отменить действие
-# «Жезлом чёрного короля» (любой артефакт) или «Щитом героя» (только направленный на него).
-# Возвращает true, если действие артефакта отменено.
 func _artifact_negated(actor_idx: int, aid: String) -> bool:
 	var victim_idx: int = 1 - actor_idx
 	var victim: PlayerState = players[victim_idx]
@@ -3262,10 +3123,10 @@ func _turn_start_window(roller_idx: int) -> void:
 
 # Счётчик событий для автотеста (см. tests/autorun.gd)
 func _log_event(kind: String, player_idx: int, id: String) -> void:
-	event_log.append({"kind": kind, "player": player_idx, "id": id})
+	state.log_event(kind, player_idx, id)
 
 func _stat(key: String) -> void:
-	play_stats[key] = int(play_stats.get(key, 0)) + 1
+	ctx.stat(key)
 
 # --- КАМЕРА ---
 # В автотесте и в headless (tests/) все анимации камеры и паузы вступления пропускаются
