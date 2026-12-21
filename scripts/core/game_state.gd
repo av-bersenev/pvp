@@ -28,6 +28,7 @@ var event_log: Array = [] # журнал для статистики балан�
 # Временное: в сохранение и в отпечаток не входит (партия сохраняется и сверяется между ходами)
 var game_over: bool = false
 var move_effect: String = "" # артефакт, чей эффект заменяет обычный шаг в ближайшем перемещении
+var turn_cancelled: bool = false # «Сфера безмолвия» отменила текущий ход
 
 func log_event(kind: String, player_idx: int, id: String) -> void:
 	event_log.append({"kind": kind, "player": player_idx, "id": id})

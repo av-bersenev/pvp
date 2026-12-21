@@ -27,3 +27,8 @@ func base_roll() -> int:
 
 func stat(key: String) -> void:
 	play_stats[key] = int(play_stats.get(key, 0)) + 1
+
+# Безопасная проверка отмены: значения опций бывают int/bool/String,
+# а сравнение int == String в Godot 4 — ошибка выполнения.
+static func is_cancel(val: Variant) -> bool:
+	return val == null or (val is String and val == "__cancel__")

@@ -228,7 +228,9 @@ var _net_waiting: bool = false # уже ждём действие соперни
 var _pause_menu_open: bool = false
 var _auto_running: bool = false # идёт цикл _run_auto_test (сценарии ставят is_auto_test и без него)
 var auto_defer_chance: float = AUTO_TEST_DEFER_CHANCE # 0 — боты играют всё сразу (прогоны баланса)
-var turn_cancelled: bool = false # «Сфера безмолвия» отменила текущий ход
+var turn_cancelled: bool: # «Сфера безмолвия» отменила текущий ход (не сохраняется)
+	get: return state.turn_cancelled
+	set(value): state.turn_cancelled = value
 # Случайность партии (scripts/core/game_rng.gd): по номеру партии она повторяется
 var game_seed: int = 0
 var next_seed: int = 0 # номер следующей новой партии (тесты, повтор); 0 — случайный
@@ -885,7 +887,7 @@ func _draft_timeout_choice(options: Array, use_grid: bool) -> Variant:
 # Безопасная проверка отмены: значения опций бывают int/bool/String,
 # а сравнение int == String в Godot 4 — ошибка выполнения.
 func _is_cancel(val: Variant) -> bool:
-	return val == null or (val is String and val == "__cancel__")
+	return RulesContext.is_cancel(val)
 
 # Перед выходом в меню: законченную партию не оставляем в «Продолжить», идущую сохраняем
 func _save_before_menu() -> void:
@@ -1865,197 +1867,9 @@ func _grant_artifact_choice(player_idx: int, title: String, starter: bool = fals
 	await ArtifactRules.grant_choice(ctx, player_idx, title, starter, allow_dungeon)
 
 
-# Сыграть артефакт. Возвращает true, если артефакт разыгран (даже если его отменили реакцией).
 func _use_artifact(player_idx: int, aid: String, reactive: bool = false) -> bool:
-	var p: PlayerState = players[player_idx]
-	var opp_idx: int = 1 - player_idx
-	var opp: PlayerState = players[opp_idx]
-	var aname: String = GameData.artifact_name(aid)
+	return await ArtifactRules.use(ctx, player_idx, aid, reactive)
 
-	if not _artifact_block_reason(player_idx, aid, reactive).is_empty():
-		return false
-
-	# 1) выбор параметров (отмена на этом шаге ничего не тратит)
-	var chosen_val: Variant = null
-	var picked_cells: Array[int] = []
-	match aid:
-		"diamond_arrow":
-			var opts := []
-			var moves := []
-			for n in range(1, 6):
-				opts.append({"label": I18n.t("choice.back_n") % n, "value": n})
-				moves.append({"value": n, "delta": -n, "label": "-%d" % n})
-			opts.append({"label": I18n.t("ui.cancel"), "value": "__cancel__"})
-			chosen_val = await view.ask_board({"kind": "param", "artifact": aid}, aname, I18n.t("choice.push_back") % opp.display_name(), opts, view.move_marks(opp_idx, moves, "enemy"), player_idx)
-		"sword_of_honor":
-			var opts := []
-			var moves := []
-			for n in range(1, 6):
-				opts.append({"label": I18n.t("choice.fwd_n") % n, "value": n})
-				moves.append({"value": n, "delta": n, "label": "+%d" % n})
-			opts.append({"label": I18n.t("ui.cancel"), "value": "__cancel__"})
-			chosen_val = await view.ask_board({"kind": "param", "artifact": aid}, aname, I18n.t("choice.own_fwd"), opts, view.move_marks(player_idx, moves, "self"), player_idx)
-		"lords_mark", "portal_scroll":
-			var own: bool = aid == "portal_scroll"
-			var opts := []
-			var moves := []
-			for delta in [-3, -2, -1, 1, 2, 3]:
-				var dir_txt := I18n.t("choice.fwd_n") % delta if delta > 0 else I18n.t("choice.back_n") % abs(delta)
-				opts.append({"label": dir_txt, "value": delta})
-				moves.append({"value": delta, "delta": delta, "label": "%+d" % delta})
-			opts.append({"label": I18n.t("ui.cancel"), "value": "__cancel__"})
-			var question: String = I18n.t("choice.own_where") if own else I18n.t("choice.opp_where") % opp.display_name()
-			chosen_val = await view.ask_board({"kind": "param", "artifact": aid}, aname, question, opts, view.move_marks(player_idx if own else opp_idx, moves, "self" if own else "enemy"), player_idx)
-		"fortune_mantle":
-			var opts := []
-			var moves := []
-			for n in range(1, 7):
-				opts.append({"label": I18n.t("choice.roll_n") % n, "value": n, "icon": view.dice_face_icon(n)})
-				moves.append({"value": n, "delta": maxi(0, n + p.dice_modifier), "label": str(n)})
-			opts.append({"label": I18n.t("ui.cancel"), "value": "__cancel__"})
-			chosen_val = await view.ask_board({"kind": "param", "artifact": aid}, aname, I18n.t("choice.roll_pick"), opts, view.move_marks(player_idx, moves, "self"), player_idx)
-		"poison_arrow":
-			# предпросмотр с подтверждением нужен только человеку: боты отвечают «да» сразу
-			var opts := [{"label": I18n.t("choice.confirm3"), "value": 3}, {"label": I18n.t("ui.cancel"), "value": "__cancel__"}]
-			chosen_val = await view.ask_board({"kind": "param", "artifact": aid, "auto": 3, "ai": 3}, aname, I18n.t("choice.poison") % opp.display_name(), opts,
-				view.move_marks(player_idx, [{"value": 3, "delta": 3, "label": "+3"}], "self"), player_idx)
-		"clan_harpoon":
-			# предпросмотр обмена с подтверждением нужен только человеку: боты отвечают «да» сразу
-			var swap_opts := [{"label": I18n.t("choice.confirm_swap"), "value": 1}, {"label": I18n.t("ui.cancel"), "value": "__cancel__"}]
-			var swap_marks: Array = view.move_marks(player_idx, [{"value": 1, "delta": opp.step - p.step, "label": "↔"}], "self") \
-				+ view.move_marks(opp_idx, [{"value": 1, "delta": p.step - opp.step, "label": "↔"}], "enemy")
-			chosen_val = await view.ask_board({"kind": "param", "artifact": aid, "auto": 1, "ai": 1}, aname,
-				I18n.t("choice.swap") % [opp.display_name(), opp.step], swap_opts, swap_marks, player_idx)
-		"joker_trap":
-			for slot in range(1, 3):
-				var picked = await view.pick_trap_cell(player_idx, "%s (%d/2)" % [aname, slot], I18n.t("choice.shared_cell"), GameData.SHARED_START, picked_cells)
-				if _is_cancel(picked):
-					return false
-				picked_cells.append(int(picked))
-	if aid in ["diamond_arrow", "sword_of_honor", "lords_mark", "portal_scroll", "fortune_mantle"] and _is_cancel(chosen_val):
-		return false
-	if aid in ["poison_arrow", "clan_harpoon"] and chosen_val is String:
-		return false
-
-	# 2) артефакт уходит из руки насовсем
-	if p.artifact_charges.has(aid) and int(p.artifact_charges[aid]) > 1:
-		p.artifact_charges[aid] = int(p.artifact_charges[aid]) - 1 # многозарядный: остаётся в руке
-	else:
-		p.artifacts.erase(aid)
-		p.artifact_charges.erase(aid)
-	print("Применён артефакт: %s -> «%s»" % [p.display_name(), aname])
-	_stat("artifact:" + aid)
-	if turn_phase == TurnPhase.POST_MOVE:
-		_stat("post_move_artifact")
-	_log_event("used", player_idx, aid)
-	_count_stat("artifacts_used", player_idx)
-	view.event(I18n.t("log.uses") % [p.display_name(), aname])
-	view.hero_cast(player_idx)
-	if aid == "poison_arrow": # у стрелы и метки свои эффекты
-		view.fx_projectile(player_idx, opp_idx, Color("#9FE870"))
-	
-	# 3) реакция соперника (Жезл чёрного короля / Щит героя) может отменить действие
-	if await _artifact_negated(player_idx, aid):
-		return true
-	
-	# 4) эффект
-	match aid:
-		"diamond_arrow":
-			view.arrow_hit(opp_idx)
-			view.event(I18n.t("log.art_back") % [aname, opp.display_name(), chosen_val])
-			await view.pause(0.7)
-			_move_effect = aid
-			await _move_player_to(opp_idx, opp.step - int(chosen_val))
-			_move_effect = ""
-		"sword_of_honor":
-			view.event(I18n.t("log.art_fwd") % [aname, p.display_name(), chosen_val])
-			await view.pause(0.7)
-			_move_effect = "sword_of_honor"
-			await _move_player_to(player_idx, p.step + int(chosen_val))
-			_move_effect = ""
-		"lords_mark":
-			var delta: int = int(chosen_val)
-			view.event(I18n.t("log.art_shift") % [aname, opp.display_name(), delta])
-			await view.pause(0.7)
-			_move_effect = aid
-			await _move_player_to(opp_idx, opp.step + delta)
-			_move_effect = ""
-		"portal_scroll":
-			var delta: int = int(chosen_val)
-			view.event(I18n.t("log.art_shift") % [aname, p.display_name(), delta])
-			await view.pause(0.7)
-			_move_effect = aid
-			await _move_player_to(player_idx, p.step + delta)
-			_move_effect = ""
-		"poison_arrow":
-			view.hero_hit(opp_idx, true)
-			opp.skip_turns += 1
-			view.event(I18n.t("log.art_poison") % [aname, p.display_name(), opp.display_name()])
-			await view.pause(0.8)
-			await _move_player_to(player_idx, p.step + 3)
-		"pathfinder_boots":
-			p.dice_modifier += 1
-			view.event(I18n.t("log.art_plus") % [aname, p.display_name()])
-			await view.pause(0.9)
-		"sorcery_curse":
-			opp.dice_modifier -= 1
-			view.event(I18n.t("log.art_minus") % [aname, opp.display_name()])
-			await view.pause(0.9)
-		"crown_of_power":
-			opp.skip_turns += 2
-			view.event(I18n.t("log.art_skip2") % [aname, opp.display_name()])
-			await view.pause(0.9)
-		"silence_sphere":
-			turn_cancelled = true
-			view.event(I18n.t("log.art_cancel") % [aname, opp.display_name()])
-			await view.pause(0.9)
-		"hero_shield":
-			p.shield_active = true
-			view.event(I18n.t("log.art_shield") % [aname, p.display_name()])
-			await view.pause(0.9)
-		"fortune_mantle":
-			p.fixed_roll = int(chosen_val)
-			view.event(I18n.t("log.art_fixed") % [aname, p.fixed_roll])
-			await view.mantle(p.fixed_roll)
-			await view.pause(0.8)
-		"double_dragon":
-			p.double_next_roll = true
-			view.event(I18n.t("log.art_double") % [aname, p.display_name()])
-			await view.pause(0.8)
-		"spellbook":
-			p.advantage_next_roll = true
-			view.event(I18n.t("log.art_advantage") % [aname, p.display_name()])
-			await view.pause(0.8)
-		"dream_scepter":
-			opp.skip_turns += 3
-			view.event(I18n.t("log.art_skip3") % [aname, opp.display_name()])
-			await view.pause(0.9)
-		"joker_trap":
-			for c in picked_cells:
-				_spawn_trap(c, player_idx, "joker")
-			view.event(I18n.t("log.art_traps") % [aname, picked_cells[0], picked_cells[1]])
-			print("Ловушки Джокера: клетки %s" % [str(picked_cells)])
-			await view.pause(0.9)
-		"voodoo_doll":
-			opp.voodoo = true
-			view.hero_hit(opp_idx, true)
-			view.fx_flash(opp_idx, opp.step, Color("#B06CD8"), 40.0, 0.5)
-			view.event(I18n.t("log.art_voodoo") % [aname, opp.display_name()])
-			print("Кукла Вуду: %s не сможет играть артефакты в свой следующий ход" % opp.display_name())
-			await view.pause(0.9)
-		"clan_harpoon":
-			view.event(I18n.t("log.art_swap") % [aname, p.display_name(), opp.display_name()])
-			await view.pause(0.7)
-			await _swap_places(player_idx)
-		"chief_talisman":
-			var mid: String = GameData.monster_near(opp.step)
-			if not mid.is_empty():
-				var m: Dictionary = GameData.MONSTERS[mid]
-				opp.skip_turns += int(m["skip"])
-				view.event(I18n.t("log.art_talisman") % [aname, GameData.monster_name(mid), opp.display_name(), m["skip"]])
-				print("Талисман вождя: %s +%d пропуск(а) от «%s»" % [opp.display_name(), m["skip"], m["name"]])
-				await view.pause(0.9)
-	return true
 
 # --- СИЛЫ ГЕРОЕВ (МОЖНО В СВОЙ И В ЧУЖОЙ ХОД) ---
 # Почему сила героя сейчас недоступна ("" — можно применять).
@@ -2064,74 +1878,8 @@ func _hero_power_block_reason(player_idx: int) -> String:
 	return HeroRules.power_block_reason(state, player_idx)
 
 func _activate_hero_power(player_idx: int) -> void:
-	var p: PlayerState = players[player_idx]
-	var opp_idx: int = 1 - player_idx
-	var opp: PlayerState = players[opp_idx]
+	await HeroRules.activate(ctx, player_idx)
 
-	if not _hero_power_block_reason(player_idx).is_empty():
-		return
-	if turn_phase == TurnPhase.POST_MOVE:
-		_stat("post_move_hero")
-
-	if p.hero_id != "skairon": # Скайрона можно отменить на выборе клеток
-		_stat("hero:" + p.hero_id)
-		_count_stat("hero_powers", player_idx)
-		_log_event("hero", player_idx, p.hero_id)
-		view.event(I18n.t("log.uses") % [p.display_name(), GameData.hero_ability(p.hero_id)])
-	view.hero_action(player_idx)
-	match p.hero_id:
-		"charlie":
-			p.hero_uses -= 1
-			p.guard_active = true
-			view.event(I18n.t("log.guard") % p.display_name())
-			print("Сила Чарли активирована на клетке %d" % p.step)
-			await view.pause(1.0)
-
-		"jane":
-			p.hero_uses -= 1
-			if await _hero_negated(player_idx):
-				return
-			p.shadow_active = true
-			view.event(I18n.t("log.shadow_set") % [p.display_name(), opp.display_name()])
-			print("Сила Джейн активирована (цель: %s)" % opp.display_name())
-			await view.pause(1.0)
-
-		"chuck":
-			var diff: int = opp.step - p.step
-			p.hero_uses -= 1
-			if await _hero_negated(player_idx):
-				return
-			var target_step: int = p.step + (3 if diff > 0 else -3)
-			view.event(I18n.t("log.roar") % [p.display_name(), opp.display_name(), clampi(target_step, 0, opp.route.size() - 1)])
-			print("Сила Чака: %s (%d -> %d)" % [opp.display_name(), opp.step, target_step])
-			view.fx_ring(player_idx, p.step, Color("#E5483A"), 70.0, 0.55)
-			view.hero_hit(opp_idx)
-			await view.pause(0.8)
-			await _move_player_to(opp_idx, target_step)
-
-		"skairon":
-			var picked_cells: Array[int] = []
-			for slot in range(1, 3):
-				var chosen = await view.pick_trap_cell(player_idx, I18n.t("choice.bones") % slot, I18n.t("choice.skeleton_cell"), 1, picked_cells)
-				if _is_cancel(chosen):
-					return
-				picked_cells.append(int(chosen))
-
-			p.hero_uses -= 1
-			_stat("hero:skairon")
-			_count_stat("hero_powers", player_idx)
-			_log_event("hero", player_idx, "skairon")
-			for c in picked_cells:
-				_spawn_trap(c, player_idx, "skeleton")
-			view.event(I18n.t("log.skeletons") % [picked_cells[0], picked_cells[1]])
-			print("Сила Скайрона: скелеты на клетках %s" % [str(picked_cells)])
-			await view.pause(1.0)
-
-		"false_richard":
-			p.hero_uses -= 1
-			if await _hero_negated(player_idx):
-				return
-			await _run_duel(player_idx, true)
 
 func _has_trap_at(cell_idx: int) -> bool:
 	return MoveRules.has_trap_at(state, cell_idx)
@@ -2681,39 +2429,8 @@ func _consume_artifact(player_idx: int, aid: String) -> void:
 	ArtifactRules.consume(ctx, player_idx, aid)
 
 func _artifact_negated(actor_idx: int, aid: String) -> bool:
-	var victim_idx: int = 1 - actor_idx
-	var victim: PlayerState = players[victim_idx]
-	var aname: String = GameData.artifact_name(aid)
-	var directed: bool = GameData.ARTIFACTS[aid].get("targets", false)
+	return await ReactionRules.artifact_negated(ctx, actor_idx, aid)
 
-	# Щит, включённый заранее, срабатывает сам, без окна
-	if directed and victim.shield_active:
-		victim.shield_active = false
-		view.event(I18n.t("log.shield_art") % aname)
-		print("Щит героя (%s) отразил артефакт «%s»" % [victim.display_name(), aname])
-		await view.shield(victim_idx, actor_idx, aid == "diamond_arrow")
-		await view.pause(0.8)
-		return true
-
-	var opts: Array = []
-	if "black_king_rod" in victim.artifacts:
-		opts.append({"label": I18n.t("react.rod") % aname, "value": "black_king_rod"})
-	if directed and "hero_shield" in victim.artifacts:
-		opts.append({"label": I18n.t("react.shield") % aname, "value": "hero_shield"})
-	if opts.is_empty():
-		return false
-	opts.append({"label": I18n.t("react.pass"), "value": "__pass__"})
-
-	var ans = await view.ask({"kind": "reaction"}, I18n.t("react.title") % victim.display_name(),
-		I18n.t("react.art_desc") % [players[actor_idx].display_name(), aname], opts, victim_idx)
-	if ans == "black_king_rod" or ans == "hero_shield":
-		_consume_artifact(victim_idx, ans)
-		view.event(I18n.t("log.cancelled") % [GameData.artifact_name(ans), aname])
-		if ans == "hero_shield":
-			await view.shield(victim_idx, actor_idx, aid == "diamond_arrow")
-		await view.pause(0.8)
-		return true
-	return false
 
 func _hero_negated(hero_owner_idx: int) -> bool:
 	return await ReactionRules.hero_negated(ctx, hero_owner_idx)
@@ -2723,29 +2440,9 @@ func _monster_window(victim_idx: int, monster_id: String) -> String:
 	return await MonsterRules.window(ctx, victim_idx, monster_id)
 
 
-# Окно реакции перед броском игрока roller_idx: соперник может сыграть «Сферу безмолвия»
-# (отменить ход) или «Корону власти» (пропуск 2 ходов). Реакций можно сыграть несколько подряд.
 func _turn_start_window(roller_idx: int) -> void:
-	var responder_idx: int = 1 - roller_idx
-	var responder: PlayerState = players[responder_idx]
-	for _i in range(4):
-		var opts: Array = []
-		for aid in responder.artifacts:
-			var a: Dictionary = GameData.ARTIFACTS[aid]
-			if a.get("react_on", "") == "opp_turn" and _artifact_block_reason(responder_idx, aid, true).is_empty():
-				opts.append(view.artifact_option(aid))
-		if opts.is_empty():
-			return
-		opts.append({"label": I18n.t("react.pass"), "value": "__pass__"})
+	await ReactionRules.turn_start_window(ctx, roller_idx)
 
-		var ans = await view.ask({"kind": "reaction"}, I18n.t("react.title") % responder.display_name(),
-			I18n.t("react.roll_desc") % players[roller_idx].display_name(), opts, responder_idx)
-		if ans is String and GameData.ARTIFACTS.has(ans):
-			await _use_artifact(responder_idx, ans, true)
-			if turn_cancelled or game_over:
-				return
-		else:
-			return
 
 # Счётчик событий для автотеста (см. tests/autorun.gd)
 func _log_event(kind: String, player_idx: int, id: String) -> void:
