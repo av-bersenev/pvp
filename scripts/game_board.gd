@@ -894,16 +894,15 @@ func _set_main_buttons_disabled(disabled: bool) -> void:
 		_set_end_turn_highlight(false)
 
 # --- СТАТИСТИКА ПАРТИИ ---
-const STAT_KEYS: Array[String] = ["artifacts_used", "hero_powers", "traps_triggered", "duels_won", "monster_hits"]
-
+# Правила счётчиков — в scripts/core/match_stats.gd; _empty_match_stats оставлен для проверок
 static func _empty_match_stats() -> Dictionary:
-	return {"artifacts_used": [0, 0], "hero_powers": [0, 0], "traps_triggered": [0, 0], "duels_won": [0, 0], "monster_hits": [0, 0]}
+	return MatchStats.empty()
 
 func _reset_match_stats() -> void:
-	match_stats = _empty_match_stats()
+	match_stats = MatchStats.empty()
 
 func _count_stat(key: String, player_idx: int) -> void:
-	match_stats[key][player_idx] += 1
+	MatchStats.count(match_stats, key, player_idx)
 
 # Номер партии задаёт оба потока случайности
 func _seed_game(value: int) -> void:
@@ -3940,13 +3939,8 @@ func _restore_state(d: Dictionary) -> void:
 	decision_log = DecisionLog.from_entries(saved_decisions if saved_decisions is Array else [])
 	decision_log.complete = saved_decisions is Array
 	ai_difficulty = "novice" if str(d.get("ai_difficulty", "")) == "novice" else "experienced"
-	_reset_match_stats()
 	_reset_onboarding()
-	var saved_stats: Dictionary = d.get("match_stats", {}) # в старых сохранениях нет — нули
-	for key in STAT_KEYS:
-		var arr: Array = saved_stats.get(key, [0, 0])
-		for i in mini(2, arr.size()):
-			match_stats[key][i] = int(arr[i])
+	match_stats = MatchStats.from_saved(d.get("match_stats", {})) # в старых сохранениях нет — нули
 	_clear_traps()
 	var left_route: Array[Vector2] = _build_route(path_p1_node)
 	var right_route: Array[Vector2] = _build_route(path_p2_node)
