@@ -41,42 +41,6 @@ const TOKEN_TAP_RADIUS: float = 40.0
 const TOKEN_SPREAD: float = 15.0 # разведение фишек в стороны, когда они на одной клетке
 const TOKEN_PAIR_SCALE: float = 0.85 # на одной клетке фишки чуть меньше, чтобы не лезть на соседние
 
-class PlayerState:
-	var base_name: String
-	var side: String
-	var sprite: Sprite2D # невидимый якорь позиции и раскладки; рисует героя actor
-	var actor: HeroActor
-	var route: Array[Vector2]
-	var offset: Vector2
-	var hero_id: String = ""
-	var hero_uses: int = 0
-	var artifacts: Array[String] = []
-	var dice_modifier: int = 0
-	var step: int = 0
-	var skip_turns: int = 0
-	var king_attacked: bool = false # Король Бездны уже напал в этом пребывании в логове (сбрасывается выходом из логова)
-	var guard_active: bool = false
-	var shadow_active: bool = false
-	var shield_active: bool = false # «Щит героя» включён заранее и отразит ближайшую атаку
-	var fixed_roll: int = 0 # число «Мантии фортуны» вместо ближайшего броска хода
-	var double_next_roll: bool = false # «Двойной дракон»: ближайший основной бросок удваивается
-	var advantage_next_roll: bool = false # «Книга заклинаний»: ближайший основной бросок — лучший из двух кубиков
-	var voodoo: bool = false # «Кукла Вуду»: в свой ближайший настоящий ход игрок не может играть артефакты
-	var artifact_charges: Dictionary = {} # заряды артефактов с ограничением (Книга заклинаний)
-	var is_ai: bool = false # игрок управляется ИИ (режим «Против ИИ»)
-
-	func _init(p_name: String, p_side: String, p_sprite: Sprite2D, p_route: Array[Vector2], p_offset: Vector2) -> void:
-		base_name = p_name
-		side = p_side
-		sprite = p_sprite
-		route = p_route
-		offset = p_offset
-
-	func display_name() -> String:
-		if hero_id.is_empty():
-			return I18n.player_name(base_name)
-		return "%s (%s)" % [GameData.hero_short(hero_id), I18n.player_name(base_name)]
-
 @onready var path_p1_node: Node2D = $Cells/Patch_P1
 @onready var path_p2_node: Node2D = $Cells/Patch_P2
 @onready var path_shared_node: Node2D = $Cells/Patch_Shared
@@ -3935,27 +3899,7 @@ func _autosave() -> void:
 func _serialize_state() -> Dictionary:
 	var plist: Array = []
 	for p in players:
-		plist.append({
-			"hero_id": p.hero_id,
-			"base_name": p.base_name,
-			"side": p.side,
-			"color": "blue" if p.base_name.begins_with("Синий") else "red",
-			"step": p.step,
-			"skips": p.skip_turns,
-			"king_attacked": p.king_attacked,
-			"dice_mod": p.dice_modifier,
-			"hero_charges": p.hero_uses,
-			"artifacts": p.artifacts.duplicate(),
-			"artifact_charges": p.artifact_charges.duplicate(),
-			"guard_active": p.guard_active,
-			"shadow_active": p.shadow_active,
-			"shield_active": p.shield_active,
-			"fixed_roll": p.fixed_roll,
-			"double_next_roll": p.double_next_roll,
-			"advantage_next_roll": p.advantage_next_roll,
-			"voodoo": p.voodoo,
-			"is_ai": p.is_ai,
-		})
+		plist.append(p.to_dict())
 	var tlist: Array = []
 	for t in traps:
 		tlist.append({"step": t["cell"], "type": t["kind"], "owner_idx": t["owner"]})
@@ -4012,24 +3956,7 @@ func _restore_state(d: Dictionary) -> void:
 		var sprite: Sprite2D = _sprite_for_color(base)
 		var left: bool = str(pd["side"]) == "left"
 		var p := PlayerState.new(base, str(pd["side"]), sprite, left_route if left else right_route, Vector2(-TOKEN_SPREAD, 0) if left else Vector2(TOKEN_SPREAD, 0))
-		p.hero_id = str(pd["hero_id"])
-		p.hero_uses = int(pd.get("hero_charges", 0))
-		for aid in pd["artifacts"]:
-			p.artifacts.append(str(aid))
-		for aid in pd.get("artifact_charges", {}).keys():
-			p.artifact_charges[str(aid)] = int(pd["artifact_charges"][aid])
-		p.dice_modifier = int(pd.get("dice_mod", 0))
-		p.step = int(pd["step"])
-		p.skip_turns = int(pd.get("skips", 0))
-		p.king_attacked = bool(pd.get("king_attacked", false))
-		p.guard_active = bool(pd.get("guard_active", false))
-		p.shadow_active = bool(pd.get("shadow_active", false))
-		p.shield_active = bool(pd.get("shield_active", false))
-		p.fixed_roll = int(pd.get("fixed_roll", 0))
-		p.double_next_roll = bool(pd.get("double_next_roll", false))
-		p.advantage_next_roll = bool(pd.get("advantage_next_roll", false))
-		p.voodoo = bool(pd.get("voodoo", false))
-		p.is_ai = bool(pd.get("is_ai", false))
+		p.apply_dict(pd)
 		p.sprite.global_position = p.route[p.step] + p.offset
 		_make_actor(p)
 		players.append(p)
