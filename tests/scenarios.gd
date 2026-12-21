@@ -143,6 +143,7 @@ func _run() -> void:
 	await _t_sword_fx()
 	print("== Эффекты стрелы, щита, свитка, метки и мантии")
 	await _t_artifact_fx()
+	await _t_cinematic_view() # после живой карты: в режиме с анимациями её атмосфера успевает ожить
 	await _t_replay()
 	await _t_seed() # последним: начинает новые партии, p0 и p1 после него недействительны
 	_t_game_state_core()
@@ -1022,6 +1023,98 @@ func _t_voodoo_and_harpoon() -> void:
 	_check(not ("voodoo_doll" in BotAI.artifacts_to_play(board, 0)), "бот не играет куклу, когда у соперника нет артефактов")
 	_give(1, "pathfinder_boots")
 	_check("voodoo_doll" in BotAI.artifacts_to_play(board, 0), "бот играет куклу, когда у соперника есть артефакты")
+
+# «Пульт» правил к экрану (scripts/presentation/board_view.gd) в режиме с анимациями. Остальные сценарии идут в
+# быстром режиме, где эффекты пропускаются: здесь те же ситуации проходят через настоящие эффекты, а проверка
+# следит, чтобы ни одна ветка пульта не падала (SCRIPT ERROR) и правила давали тот же итог.
+func _t_cinematic_view() -> void:
+	print("== Пульт правил в режиме с анимациями")
+	board.force_cinematic = true
+	_check(not board._fast_mode(), "быстрый режим выключен: эффекты настоящие")
+	_check(board.view is BoardView and board.view is RulesView, "у доски рабочий пульт")
+	board._assign_hero(p0, "false_richard")
+	board._assign_hero(p1, "charlie")
+
+	_setup(30, 80) # портал: прыжок до 33, дым, перенос, выбор артефакта, дошагать
+	await board._move_player_to(0, 36)
+	_check(p0.step == 37 and p0.artifacts.size() == 1, "портал с эффектами: клетка 37 и артефакт")
+	_setup(30, 80)
+	await board._move_player_to(0, 41, true) # телепорт мимо портала
+	_check(p0.step == 41 and p0.artifacts.is_empty(), "прыжок-телепорт с эффектами")
+
+	_setup(38, 80) # скелет: вспышка, удар, исчезновение значка
+	board._spawn_trap(40, 1, "skeleton")
+	await board._move_player_to(0, 40)
+	_check(p0.step == 38 and board.traps.is_empty(), "скелет с эффектами: отброшен на 38, значок убран")
+	_setup(38, 80) # Джокер
+	board._spawn_trap(40, 1, "joker")
+	await board._move_player_to(0, 40)
+	_check(p0.step == 40 and p0.skip_turns == 2 + 1 and board.traps.is_empty(), "Джокер с эффектами: +2 пропуска, значок убран (и клетка 40 даёт ещё 1)")
+
+	_setup(40, 80) # чудище бьёт без реакции: выпад, удар, тряска
+	await board._monster_attack(0, "spider")
+	_check(p0.skip_turns == 2 and board.match_stats["monster_hits"] == [1, 0], "чудище с эффектами: пропуск и счётчик")
+	_setup(45, 80) # Щит героя заранее: щит и выпад
+	p0.shield_active = true
+	await board._monster_attack(0, "spider")
+	_check(p0.skip_turns == 0 and not p0.shield_active, "щит отразил чудище с эффектами")
+	_setup(45, 80) # Шлем сомнений: молния на соперника
+	_give(0, "void_lasso")
+	_choices(["void_lasso"])
+	await board._monster_attack(0, "spider")
+	_check(p1.skip_turns == 2 and p0.skip_turns == 0, "Шлем сомнений с эффектами: удар ушёл сопернику")
+
+	_setup(40, 50) # Щит соперника против стрелы: снаряд с осколками
+	p1.shield_active = true
+	_give(0, "diamond_arrow")
+	_choices([2])
+	await board._use_artifact(0, "diamond_arrow")
+	_check(p1.step == 50 and not p1.shield_active, "щит против Алмазной стрелы с эффектами")
+
+	_setup(40, 50) # стрела доходит: эффект стрелы
+	_give(0, "diamond_arrow")
+	_choices([2])
+	await board._use_artifact(0, "diamond_arrow")
+	_check(p1.step == 48, "Алмазная стрела с эффектами: соперник на 48")
+
+	_setup(40, 42) # Чак: кольцо и удар; соперник встаёт на 3 клетки впереди Чака
+	board._assign_hero(p0, "chuck")
+	await board._activate_hero_power(0)
+	_check(p1.step == 43, "рёв Чака с эффектами: соперник на 43")
+	board._assign_hero(p0, "false_richard")
+
+	_setup(40, 50) # Кукла Вуду: вспышка на сопернике
+	_give(0, "voodoo_doll")
+	await board._use_artifact(0, "voodoo_doll")
+	_check(p1.voodoo, "Кукла Вуду с эффектами")
+
+	_setup(40, 43) # Гарпун: снаряд и прыжок обоих одновременно, потом клетки
+	_give(0, "clan_harpoon")
+	await board._use_artifact(0, "clan_harpoon")
+	_check(p0.step == 43 and p1.step == 40 and p1.skip_turns == 1, "Гарпун с эффектами: обмен и клетка 40")
+
+	_setup(41, 80) # поединок на клетке 42: окно кубиков, перемещения
+	_rolls([5, 2])
+	await board._move_player_to(0, 42)
+	_check(p0.step == 47 and p1.step == 78, "поединок с эффектами: победитель +5, проигравший -2")
+
+	_setup(50, 55) # катапульта на 53 отбрасывает соперника
+	await board._move_player_to(0, 53)
+	_check(p0.step == 53 and p1.step == 51, "катапульта на 53 с эффектами")
+
+	_setup(40, 50) # Мантия фортуны: подтверждение грани
+	_give(0, "fortune_mantle")
+	_choices([4])
+	await board._use_artifact(0, "fortune_mantle")
+	_check(p0.fixed_roll == 4, "Мантия фортуны с эффектами")
+
+	_setup(88, 10) # победа: салют, кубок, экран победы
+	await board._move_player_to(0, 90)
+	_check(board.game_over and board.victory_overlay.visible, "победа с эффектами: экран победы открыт")
+	board.victory_overlay.visible = false
+	board.game_over = false
+	board.force_cinematic = false
+	_setup(40, 50) # быстрый режим возвращается и у живой карты
 
 # Ядро состояния без сцены и без экрана: scripts/core/ (GameState, PlayerState, MatchStats)
 func _t_game_state_core() -> void:
