@@ -1441,7 +1441,7 @@ func _t_world_animator() -> void:
 	sheet2.save_png(mdir + "monster_ashborn_idle.png") # файл под псевдонимом
 	var strip4: Image = Image.create(1024, 256, false, Image.FORMAT_RGBA8)
 	strip4.fill(Color(0.3, 0.7, 0.9, 1))
-	for f in ["npc_white_mage_idle.png", "obj_catapult_left_anim.png", "prop_island_sword.png", "trap_skeleton.png", "trap_joker.png"]:
+	for f in ["npc_white_mage_idle.png", "obj_smoke_puff_anim.png", "prop_island_sword.png", "trap_skeleton.png", "trap_joker.png"]:
 		strip4.save_png(wdir + f)
 	var old_m: String = ArtAssets.monsters_dir
 	var old_w: String = ArtAssets.world_dir
@@ -1463,10 +1463,10 @@ func _t_world_animator() -> void:
 	_check(wa.slot_loaded("white_mage") and mage is AnimatedSprite2D and mage.sprite_frames.get_frame_count("anim") == 4 and mage.is_playing()
 		and wa.slot_loaded("island_sword") and wa.slot_node("island_sword") is Sprite2D and not wa.slot_loaded("gargoyle"),
 		"слоты Волны А3: миньон (4 кадра, цикл), эмблема острова; чужие слоты пусты")
-	var cat: AnimatedSprite2D = wa.slot_node("catapult_left")
-	_check(cat != null and cat.frame == 0 and not cat.is_playing(), "катапульта стоит на кадре 0")
-	wa.trigger_prop("catapult_left")
-	_check(cat.is_playing(), "trigger_prop проигрывает анимацию катапульты")
+	var puff: AnimatedSprite2D = wa.slot_node("smoke_puff")
+	_check(puff != null and puff.frame == 0 and not puff.is_playing(), "дым стоит на кадре 0")
+	wa.trigger_prop("smoke_puff")
+	_check(puff.is_playing(), "trigger_prop проигрывает анимацию дыма")
 	var tap_pos: Vector2 = mage.position
 	_check(wa.try_tap_minion(tap_pos) and not wa.try_tap_minion(tap_pos + Vector2(400, 0)), "тап по миньону срабатывает, мимо — нет")
 	_check(not wa.try_tap_minion(wa.slot_node("island_sword").position), "эмблемы острова не отзываются на тап")
@@ -1481,7 +1481,7 @@ func _t_world_animator() -> void:
 	# назад к штатным папкам: слоты и чудища снова пустые
 	for f in ["monster_spider_idle.png", "monster_spider_attack.png", "monster_ashborn_idle.png"]:
 		DirAccess.remove_absolute(mdir + f)
-	for f in ["npc_white_mage_idle.png", "obj_catapult_left_anim.png", "prop_island_sword.png", "trap_skeleton.png", "trap_joker.png"]:
+	for f in ["npc_white_mage_idle.png", "obj_smoke_puff_anim.png", "prop_island_sword.png", "trap_skeleton.png", "trap_joker.png"]:
 		DirAccess.remove_absolute(wdir + f)
 	DirAccess.remove_absolute(mdir)
 	DirAccess.remove_absolute(wdir)
@@ -1491,10 +1491,11 @@ func _t_world_animator() -> void:
 	ArtAssets.clear_world_cache()
 	wa.reload_monsters()
 	wa.reload_world()
-	_check(wa.slot_loaded("white_mage") and wa.slot_loaded("catapult_left") and not wa.slot_loaded("gargoyle") and wa.monster_uses_sprites("spider") and wa.monster_uses_sprites("ash_born") and wa.monster_uses_sprites("abyss_king")
-		and not spider_static.visible and wa.slot_loaded("volcano_plume"), "штатные папки: все 3 чудища на листах, кратер вулкана, Белый маг, катапульта; ненарисованной гаргульи нет")
+	_check(wa.slot_loaded("white_mage") and wa.slot_loaded("smoke_puff") and not wa.slot_loaded("catapult_left") and not wa.slot_loaded("gargoyle") and wa.monster_uses_sprites("spider") and wa.monster_uses_sprites("ash_born") and wa.monster_uses_sprites("abyss_king")
+		and not spider_static.visible and wa.slot_loaded("volcano_plume"), "штатные папки: все 3 чудища на листах, кратер вулкана, Белый маг, дым; ненарисованной гаргульи и катапульты в горе нет")
 	_t_map_20_12()
 	_t_map_21_12()
+	await _t_dungeon_21_12()
 
 	# заголовок окна дуэли
 	var dov: DiceOverlay = board.dice_overlay
@@ -3649,7 +3650,7 @@ func _rect_dist(r: Rect2, p: Vector2) -> float:
 # Партия 20.12.2026: миньоны, значки островов, дым и слой трещин под клетками
 func _t_map_20_12() -> void:
 	var wa: WorldAnimator = board.world_animator
-	var frames := {"mountain_troll": 12, "crimson_mystic": 12, "emerald_serpent": 12, "bat_small": 4, "catapult_left": 14, "smoke_puff": 13}
+	var frames := {"mountain_troll": 12, "crimson_mystic": 12, "emerald_serpent": 12, "bat_small": 4, "smoke_puff": 13}
 	for id in frames:
 		var n: Node2D = wa.slot_node(id)
 		_check(n is AnimatedSprite2D and n.sprite_frames.get_frame_count("anim") == frames[id], "слот %s: %d кадров" % [id, frames[id]])
@@ -3692,6 +3693,106 @@ func _t_map_21_12() -> void:
 		var n: Sprite2D = wa.slot_node(id)
 		_check(n != null and is_equal_approx(maxf(n.texture.get_width(), n.texture.get_height()) * n.scale.x, WorldAnimator.ISLAND_PROP_SIZE) and WorldAnimator.ISLAND_PROP_SIZE >= 70.0,
 			"предмет на острове %s крупный (%.0f единиц)" % [id, WorldAnimator.ISLAND_PROP_SIZE])
+
+# Партия 21.12.2026 (подземелье): десять оживших предметов, по одному выстрелу катапульты/баллисты за остановку, вспышка кубка
+func _t_dungeon_21_12() -> void:
+	var wa: WorldAnimator = board.world_animator
+	var vp: Node = board.board_viewport
+	var d: DungeonObjects = wa.dungeon
+	var ids := ["ThreadSpider", "BlueMage", "WallEyes", "Bat", "LowerEyes", "Sword", "Catapult53", "Ballista75", "FlyingBook", "FinishCup"]
+	_check(d != null and d.get_parent() == wa.props and d.units.size() == 10, "подземные объекты: десять штук в слое MapProps")
+	_check(wa.props.get_index() > vp.get_node("DungeonMonsters").get_index() and wa.props.get_index() < vp.get_node("WorldCellsLayer").get_index(),
+		"слой объектов над чудищами и под кружками клеток")
+	var in_dungeon: bool = true
+	for id in ids:
+		in_dungeon = in_dungeon and d.units.has(id)
+		if d.units.has(id):
+			var u: Node2D = d.units[id]
+			in_dungeon = in_dungeon and u.position.x > 0.0 and u.position.x < 1080.0 and u.position.y > board.MOUNTAIN_H and u.position.y < board.TOTAL_H
+	_check(in_dungeon, "все десять объектов внутри карты и в подземелье (ниже стыка Горы)")
+	var cat_node: Node2D = d.units["Catapult53"]
+	_check(cat_node.position.distance_to(Vector2(1361.0 * 1080.0 / 1407.0, 1542.0 * 1570.96 / 2048.0)) < 0.01 and is_equal_approx(cat_node.scale.x, 0.45 * 1080.0 / 1407.0),
+		"координаты и масштаб катапульты — из таблицы друга (поле 1407×2048 → мир)")
+	var cup_node: Node2D = d.units["FinishCup"]
+	_check(cup_node.position.x > board.players[0].route[90].x + 40.0 and absf(cup_node.position.y - 1958.0 * 1570.96 / 2048.0) < 0.5,
+		"кубок стоит правее клетки 90, а не поверх её кружка")
+	_check(board.finish_marker.get_child_count() == 3 and board.finish_marker.find_children("*", "Label", true, false).size() == 1,
+		"на клетке 90 — круг, обод и подпись; маленького кубка нет, большой стоит рядом")
+	for id in ["WallEyes", "LowerEyes", "Sword"]:
+		var layer: Sprite2D = d.units[id].get_child(1)
+		_check(d.units[id].get_child_count() == 2 and layer.hframes * layer.vframes == 72 and not layer.centered, "%s: рисунок и лист 12×6 в одной опорной точке" % id)
+	# время: нормально тикает только вне fast_mode
+	var was_fast: bool = wa.fast_mode
+	wa.fast_mode = false
+	d.build()
+	d.tick(1.5)
+	_check(absf(d._spider_body.position.y - 50.0) < 0.01 and d._thread.get_point_position(1).is_equal_approx(Vector2(0, 32)), "паучок на нити опускается на 32 к середине цикла")
+	_check(d.units["WallEyes"].get_child(1).frame == 18 and d.units["Sword"].get_child(1).frame == 18 and d._book.frame == 9, "глаза, меч и книга листают кадры по общему кругу")
+	_check(absf(d._mage.position.x + 11.0) < 0.01 and absf(d._mage.position.y) < 0.01, "синий маг парит ±11 по горизонтали")
+	d.tick(4.49)
+	_check(d.units["Sword"].get_child(1).frame == 71 and d._book.frame <= 11, "к концу круга — последние кадры, без выхода за лист")
+	# катапульта и баллиста: только на своих клетках, один выстрел за остановку
+	d.build()
+	wa.on_hero_landed(52)
+	wa.on_hero_landed(0)
+	_check(not d.shot_active(53) and not d.shot_active(75), "на обычных клетках выстрела нет")
+	var cat: Sprite2D = d.units["Catapult53"].get_child(0)
+	var ball: Sprite2D = d.units["Ballista75"].get_child(0)
+	_check(cat.frame == 0 and ball.frame == 0 and cat.hframes * cat.vframes == 14 and ball.hframes * ball.vframes == 6, "механизмы стоят в кадре 0; у катапульты 14 кадров, у баллисты 6")
+	wa.on_hero_landed(53)
+	_check(d.shot_active(53) and not d.shot_active(75), "остановка на 53: стреляет только катапульта")
+	d.tick(0.15)
+	_check(cat.frame == 2 and ball.frame == 0, "через 0.15 с катапульта на кадре 2")
+	wa.on_hero_landed(53)
+	d.tick(0.15)
+	_check(cat.frame == 4, "повторный вызов во время выстрела не перезапускает его")
+	d.tick(1.0)
+	_check(cat.frame == 0 and not d.shot_active(53), "выстрел длится 1 с, потом кадр 0")
+	wa.on_hero_landed(53)
+	_check(d.shot_active(53), "новая остановка на 53 — новый выстрел")
+	wa.on_hero_landed(75)
+	d.tick(0.15)
+	_check(ball.frame == 2, "остановка на 75: баллиста")
+	d.tick(0.5)
+	_check(ball.frame == 0 and not d.shot_active(75), "выстрел баллисты длится 6 кадров по 14 в секунду")
+	wa.fast_mode = true
+	d.build()
+	wa.on_hero_landed(53)
+	wa.play_victory()
+	_check(not d.shot_active(53) and not d.cup_winning(), "в fast_mode (автотест, повтор партии) события мира игнорируются")
+	# победа: вспышка 2 с и возврат к огню
+	wa.fast_mode = false
+	var fx: Sprite2D = d._cup_fx
+	_check(fx != null and fx.hframes == 8 and fx.vframes == 6 and is_equal_approx(fx.scale.x, 1.5), "огонь кубка: лента 8×6, сжатая до 256, растянута до 384")
+	var done: Array = [false]
+	d.victory_finished.connect(func(): done[0] = true)
+	wa.play_victory()
+	_check(d.cup_winning() and fx.texture == d._cup_win and fx.vframes == 4 and fx.frame == 0, "победа: включилась лента вспышки 8×4")
+	d.tick(1.0)
+	_check(fx.frame == 16 and not done[0], "через секунду вспышки — кадр 16")
+	d.tick(1.01)
+	_check(not d.cup_winning() and done[0] and fx.texture == d._cup_idle and fx.vframes == 6, "через 2 с вспышка кончилась, кубок снова горит ровно, сигнал отправлен")
+	d.tick(10.0)
+	_check(fx.frame >= 0 and fx.frame < 48, "огонь кубка идёт по кругу без выхода за ленту")
+	# игровое правило отбрасывания на 53 запускает выстрел
+	_setup(53, 60)
+	wa.fast_mode = false
+	d.build()
+	await board._resolve_cell_effect(0, 0)
+	_check(d.shot_active(53) and board.players[1].step == 56, "правило «отбросить на 4» на клетке 53 запускает катапульту (игрок 2: 60 → 56)")
+	_setup(75, 60)
+	wa.fast_mode = false # _setup возвращает мир в fast_mode
+	d.build()
+	await board._resolve_cell_effect(0, 0)
+	_check(d.shot_active(75) and not d.shot_active(53), "то же на клетке 75: баллиста")
+	_setup(13, 60)
+	wa.fast_mode = false
+	d.build()
+	await board._resolve_cell_effect(0, 0)
+	_check(not d.shot_active(53) and not d.shot_active(75), "отбрасывание на клетке 13 (гора) — без выстрелов подземелья")
+	wa.fast_mode = was_fast
+	d.build()
+	_setup(0, 0)
 
 # Меню 20.12: вихрь в портале, «Рейтинг · Скоро» выключен, подписи кнопок — из игры
 func _t_menu_20_12() -> void:

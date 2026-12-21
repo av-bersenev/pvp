@@ -2316,6 +2316,9 @@ func _move_player_body(player_idx: int, new_step: int, is_teleport: bool = false
 		p.actor.play_cast()
 		if not _fast_mode():
 			fx.fireworks(p.route[max_index])
+			if world_animator != null:
+				world_animator.play_victory() # кубок вспыхивает; экран победы — после короткой паузы (тап пропускает)
+				await _wait_readable(1.8)
 		_push_event(I18n.t("log.won") % p.display_name())
 		highlight_layer.clear()
 		_close_player_info()
@@ -2703,6 +2706,7 @@ func _resolve_cell_effect(player_idx: int, chain_depth: int) -> void:
 		var opp: PlayerState = players[opp_idx]
 		if world_animator != null:
 			world_animator.trigger_nearby(opp.route[opp.step])
+			world_animator.on_hero_landed(p.step) # клетки 53 и 75: стреляет катапульта / баллиста (на остальных клетках ничего)
 		_push_event(I18n.t("log.cell_push") % [p.step, opp.display_name(), steps_back])
 		print("Отбрасывание: %s (кл. %d) толкает %s на -%d" % [p.display_name(), p.step, opp.display_name(), steps_back])
 		await _wait_readable(0.8, _take_event_text())
@@ -2891,31 +2895,27 @@ func _circle_points(radius: float, count: int = 24) -> PackedVector2Array:
 		pts.append(Vector2(cos(a), sin(a)) * radius)
 	return pts
 
-# Заметный кубок на клетке 90 (Финиш)
+# Клетка 90 (Финиш): белый круг с ободом и подпись. Кубок — большой живой (DungeonObjects, Партия 21.12) стоит рядом;
+# без его листов на круге рисуется маленький процедурный кубок
 func _build_finish_marker() -> void:
 	finish_marker = Node2D.new()
 	finish_marker.name = "FinishMarker"
 	finish_marker.z_index = 1
 	finish_marker.global_position = path_shared_node.get_child(path_shared_node.get_child_count() - 1).global_position
-	var cup_tex: Texture2D = ArtAssets.world_texture("obj_finish_cup.png")
-	if cup_tex != null: # золотой кубок Волны А3 вместо процедурного круга
-		var cup := Sprite2D.new()
-		cup.texture = cup_tex
-		cup.scale = Vector2.ONE * (62.0 / maxf(cup_tex.get_width(), cup_tex.get_height()))
-		finish_marker.add_child(cup)
-	else:
-		var gold := Color(1.0, 0.82, 0.15)
-		var dark := Color(0.45, 0.3, 0.0)
-		var disc := Polygon2D.new()
-		disc.polygon = _circle_points(27.0, 32)
-		disc.color = Color(1, 1, 1, 0.85)
-		finish_marker.add_child(disc)
-		var ring := Line2D.new()
-		ring.points = _circle_points(27.0, 32)
-		ring.closed = true
-		ring.width = 4.0
-		ring.default_color = dark
-		finish_marker.add_child(ring)
+	var big_cup: bool = ArtAssets.world_texture(DungeonObjects.CUP_FILE) != null
+	var gold := Color(1.0, 0.82, 0.15)
+	var dark := Color(0.45, 0.3, 0.0)
+	var disc := Polygon2D.new()
+	disc.polygon = _circle_points(27.0, 32)
+	disc.color = Color(1, 1, 1, 0.85)
+	finish_marker.add_child(disc)
+	var ring := Line2D.new()
+	ring.points = _circle_points(27.0, 32)
+	ring.closed = true
+	ring.width = 4.0
+	ring.default_color = dark
+	finish_marker.add_child(ring)
+	if not big_cup:
 		# чаша, ножка и основание кубка
 		for shape in [
 			[PackedVector2Array([Vector2(-13, -15), Vector2(13, -15), Vector2(10, 1), Vector2(4, 7), Vector2(-4, 7), Vector2(-10, 1)]), gold],

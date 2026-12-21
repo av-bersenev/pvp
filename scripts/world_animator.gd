@@ -4,7 +4,9 @@ extends Node2D
 #   • MapAmbientFX (под DungeonMonsters) — процедурная атмосфера: вихрь портала 33 и свечение 34, кратер вулкана,
 #     искры, падающие камешки, блики на наградах, пыль подземелья, паутина/угли/туман логов;
 #   • MapProps (над DungeonMonsters) — спрайты объектов и миньонов Волны А3 из assets/art/world/ (подхватываются сами);
-#   • дыхание и атака трёх чудищ (покадровые листы Волны А2 или статичная картинка с «дыханием»).
+#   • дыхание и атака трёх чудищ (покадровые листы Волны А2 или статичная картинка с «дыханием»);
+#   • DungeonObjects (внутри MapProps) — десять оживших предметов подземелья Партии 21.12: паучок, маг, глаза, мышь, меч,
+#     книга, катапульта на 53, баллиста на 75, финишный кубок; события on_hero_landed / play_victory.
 # В fast_mode (headless, автотест) ничего не рисуется и не тикает. Игра НЕ читает assets/incoming/:
 # координаты слотов запечены в WORLD_SLOTS (мир 1080 × 1570.96).
 
@@ -26,8 +28,6 @@ const WORLD_SLOTS: Dictionary = {
 	"pink_drake": {"file": "npc_pink_drake_idle.png", "kind": "anim", "frame": Vector2i(192, 192), "fps": 6.0, "loop": true, "pos": Vector2(95, 845), "size": 64.0, "emote": "♥"},
 	"pink_imp": {"file": "npc_pink_imp_idle.png", "kind": "anim", "frame": Vector2i(192, 192), "fps": 8.0, "loop": true, "pos": Vector2(165, 828), "size": 54.0, "emote": "♥"},
 	"emerald_serpent": {"file": "npc_emerald_serpent_idle.png", "kind": "anim", "frame": Vector2i(256, 256), "fps": 6.0, "loop": true, "pos": Vector2(892, 850), "size": 78.0, "emote": "?"},
-	"catapult_left": {"file": "obj_catapult_left_anim.png", "kind": "anim", "frame": Vector2i(256, 256), "fps": 8.0, "loop": false, "pos": Vector2(508, 672), "size": 84.0},
-	"catapult_right": {"file": "obj_catapult_right_anim.png", "kind": "anim", "frame": Vector2i(256, 256), "fps": 8.0, "loop": false, "pos": Vector2(700, 560), "size": 72.0},
 	"smoke_puff": {"file": "obj_smoke_puff_anim.png", "kind": "anim", "frame": Vector2i(256, 256), "fps": 8.0, "loop": false, "pos": Vector2(170, 590), "size": 64.0},
 	"abyss_pit_front": {"file": "obj_abyss_pit_front.png", "kind": "static", "pos": Vector2(522.07, 1518.49), "size": 411.33}, # передний край ямы Короля Бездны над чудищем (tools/make_pit_front.gd)
 	"watchtower": {"file": "obj_watchtower.png", "kind": "static", "pos": Vector2(393, 392), "size": 64.0},
@@ -63,6 +63,7 @@ var _monsters: Dictionary = {} # id -> {node, base_pos, base_scale, anim: Animat
 var _slot_nodes: Dictionary = {} # id -> Node2D (спрайт слота)
 var _slot_base: Dictionary = {} # id -> Vector2
 var _vortexes: Array[Sprite2D] = [] # живые вихри в проёмах арок 33 и 34
+var dungeon: DungeonObjects # подземные объекты Партии 21.12 (null до mount)
 var _emote_busy: Dictionary = {}
 
 class Ambient extends Node2D:
@@ -214,6 +215,7 @@ func reload_world() -> void:
 		_slot_nodes[id] = node
 		_slot_base[id] = slot["pos"]
 	_place_portal()
+	_place_dungeon()
 
 # Мягкая тень-овал под ступнями миньона (рисуется за спрайтом, в координатах кадра; ступни у ~92% высоты кадра)
 func _make_shadow(slot: Dictionary, node: Node2D) -> Polygon2D:
@@ -260,11 +262,32 @@ func _place_portal() -> void:
 		props.add_child(v)
 		_vortexes.append(v)
 
-# Проиграть анимации механизмов и дыма рядом с точкой (телепорт, отбрасывание)
+# Подземные объекты: паучок, маг, глаза, мышь, меч, книга, катапульта 53, баллиста 75, кубок (assets/art/world/, нет файла — нет объекта)
+func _place_dungeon() -> void:
+	if props == null:
+		return
+	if dungeon != null and is_instance_valid(dungeon):
+		dungeon.queue_free()
+	dungeon = DungeonObjects.new()
+	dungeon.name = "DungeonObjects"
+	props.add_child(dungeon)
+	dungeon.build()
+
+# Герой остановился на клетке (конец хода, в том числе после телепорта): на 53 стреляет катапульта, на 75 баллиста
+func on_hero_landed(cell: int) -> void:
+	if not fast_mode and dungeon != null:
+		dungeon.on_hero_landed(cell)
+
+# Победа: кубок на финише вспыхивает на 2 секунды
+func play_victory() -> void:
+	if not fast_mode and dungeon != null:
+		dungeon.play_victory()
+
+# Проиграть анимацию дыма рядом с точкой (телепорт, отбрасывание)
 func trigger_nearby(world_pos: Vector2, radius: float = 260.0) -> void:
 	if fast_mode:
 		return
-	for id in ["catapult_left", "catapult_right", "smoke_puff"]:
+	for id in ["smoke_puff"]:
 		if _slot_nodes.has(id) and _slot_nodes[id].position.distance_to(world_pos) <= radius:
 			trigger_prop(id)
 
@@ -330,6 +353,8 @@ func _process(delta: float) -> void:
 		var frame: int = mini(PORTAL_GRID.x * PORTAL_GRID.y - 1, int(fmod(_time, PORTAL_CYCLE) / PORTAL_CYCLE * PORTAL_GRID.x * PORTAL_GRID.y))
 		for v in _vortexes:
 			v.frame = frame
+	if dungeon != null:
+		dungeon.tick(delta)
 	ambient.queue_redraw()
 
 # --- процедурная атмосфера ---
