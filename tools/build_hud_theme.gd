@@ -14,8 +14,7 @@ const PARCHMENT := Color("#EED9AE")
 
 func _init() -> void:
 	var theme := Theme.new()
-	var symbols := SystemFont.new()
-	symbols.font_names = PackedStringArray(["Apple Symbols", "Noto Sans Symbols", "Noto Sans Symbols 2", "Segoe UI Symbol", "DejaVu Sans", "sans-serif"])
+	var symbols: Font = load("res://assets/fonts/DejaVuSans.ttf") # значки ← → ▲ ▼ ♥ ≡, без системных шрифтов (так работает и в браузере)
 	var emoji := SystemFont.new()
 	emoji.font_names = PackedStringArray(["Apple Color Emoji", "Noto Color Emoji", "Segoe UI Emoji"])
 	var fallbacks: Array[Font] = [symbols, emoji]

@@ -37,6 +37,8 @@ const DEFAULT_SERVER: String = "http://127.0.0.1:8765"
 func _ready() -> void:
 	load_settings()
 	apply_language()
+	if OS.has_feature("web"): # окно браузера широкое, а игра вертикальная: поля по бокам вместо растягивания
+		get_window().content_scale_aspect = Window.CONTENT_SCALE_ASPECT_KEEP
 	_start_online_from_args()
 
 # Пока нет экранов комнаты (этап 3, шаг 2), партия по сети запускается ключами:

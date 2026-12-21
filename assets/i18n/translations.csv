@@ -128,7 +128,7 @@ modal.reroll_prefix,Невидимые страницы,Unseen Pages
 ai.reroll,ИИ применяет силу: Невидимые страницы,AI uses its power: Unseen Pages
 ai.picks_hero,ИИ выбирает героя: %s,AI picks a hero: %s
 ai.picks_artifact,ИИ выбирает артефакт: %s,AI picks an artifact: %s
-draft.random,🎲 Случайный драфт (быстрый старт),🎲 Random draft (quick start)
+draft.random,Случайный драфт (быстрый старт),Random draft (quick start)
 draft.hero_title,Выбор героя: %s,Choose a hero: %s
 draft.hero_desc,Выберите персонажа для партии,Pick a character for this match
 draft.artifact_title,Стартовый артефакт: %s,Starting artifact: %s

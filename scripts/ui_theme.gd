@@ -27,7 +27,7 @@ const P2_COLOR := Color("#FF5C5C")
 static var safe_area_override: Vector4 = Vector4(-1, -1, -1, -1)
 static var _font: Font
 static var _bold: Font
-static var _symbols: SystemFont
+static var _symbols: Font
 static var _emoji: SystemFont
 static var _theme: Theme
 static var _art_materials: Dictionary = {} # радиус скругления -> ShaderMaterial
@@ -37,6 +37,8 @@ const CARD_ICON_SIZE := 152.0
 # Встроенный шрифт PT Serif (SIL OFL 1.1, assets/fonts/OFL.txt)
 const FONT_REGULAR_PATH := "res://assets/fonts/PTSerif-Regular.ttf"
 const FONT_BOLD_PATH := "res://assets/fonts/PTSerif-Bold.ttf"
+# Значки ← → ▲ ▼ ♥ ≡: DejaVu Sans (свободная лицензия, assets/fonts/DejaVu-LICENSE.txt)
+const SYMBOLS_PATH := "res://assets/fonts/DejaVuSans.ttf"
 
 static func font() -> Font:
 	if _font == null:
@@ -48,7 +50,8 @@ static func bold_font() -> Font:
 		_bold = _load_bundled_font(FONT_BOLD_PATH, true)
 	return _bold
 
-# PT Serif с системными подстановками: в нём нет ← → ▲ ▼ ♥ 🎲
+# PT Serif с подстановками: в нём нет ← → ▲ ▼ ♥ ≡. Эти значки берём из встроенного DejaVu Sans
+# (в браузере системных шрифтов нет); 🎲 и другие цветные эмодзи в тексте не используем.
 static func _load_bundled_font(path: String, bold_fallback: bool) -> Font:
 	var base: FontFile = load(path) as FontFile if ResourceLoader.exists(path) else null
 	if base != null:
@@ -62,10 +65,14 @@ static func _load_bundled_font(path: String, bold_fallback: bool) -> Font:
 		sys.font_weight = 700
 	return sys
 
-static func _symbol_fallback() -> SystemFont:
+static func _symbol_fallback() -> Font:
 	if _symbols == null:
-		_symbols = SystemFont.new()
-		_symbols.font_names = PackedStringArray(["Apple Symbols", "Noto Sans Symbols", "Noto Sans Symbols 2", "Segoe UI Symbol", "DejaVu Sans", "sans-serif"])
+		if ResourceLoader.exists(SYMBOLS_PATH):
+			_symbols = load(SYMBOLS_PATH) as Font
+		else: # страховка, если файла нет
+			var sys := SystemFont.new()
+			sys.font_names = PackedStringArray(["Apple Symbols", "Noto Sans Symbols", "Noto Sans Symbols 2", "Segoe UI Symbol", "DejaVu Sans", "sans-serif"])
+			_symbols = sys
 	return _symbols
 
 static func _emoji_fallback() -> SystemFont:
