@@ -509,3 +509,23 @@ artifact.timing.turn,В свой ход,On your turn
 artifact.timing.opp_turn,Можно в чужой ход,Playable on the opponent's turn
 artifact.timing.attack_monster,При атаке чудища,When a monster attacks
 artifact.timing.attack,При атаке,When attacked
+online.offline,Нет связи с сервером. Пробуем снова…,No connection to the server. Retrying…
+online.peer_silent,Соперник не на связи. Победа через %s,Your opponent is offline. You win in %s
+online.forfeit_win_silence,Соперник не вернулся в партию.,Your opponent did not come back.
+online.forfeit_lose_silence,"Вас не было на связи больше %d мин., победа присуждена сопернику.","You were offline for more than %d min, so the win goes to your opponent."
+online.forfeit_win_left,Соперник сдался.,Your opponent gave up.
+online.forfeit_lose_left,Вы сдались.,You gave up.
+online.leave_title,Покинуть партию?,Leave the game?
+online.leave_text,"Если выйти сейчас, победа достанется сопернику. Чтобы просто отойти, закройте вкладку: партия подождёт вас %d мин.","If you leave now, your opponent wins. To just step away, close the tab: the game will wait for you for %d min."
+online.leave_yes,Сдаться,Give up
+online.leave_no,Остаться,Stay
+log.forfeit_left,%s сдаётся: победа достаётся сопернику,%s gives up: the win goes to the opponent
+log.forfeit_silence,Нет связи с игроком %s: победа по неявке,%s is offline: win by forfeit
+menu.rejoin,Вернуться в партию,Back to the match
+menu.rejoin_room,"Партия по сети, комната %s","Online match, room %s"
+online.rejoining,Возвращаем вас в партию…,Taking you back to the match…
+online.rejoin_title,Не удалось вернуться,Could not go back
+online.rejoin_no_connection,Нет связи с сервером. Проверьте интернет и нажмите ещё раз: партия вас подождёт.,No connection to the server. Check your internet and try again: the match will wait for you.
+online.rejoin_no_room,Эта партия уже закончилась или комната закрыта.,This match is over or the room is closed.
+online.rejoin_other_build,"Игра обновилась, и эту партию уже не продолжить.","The game was updated, so this match cannot be continued."
+online.rejoin_failed,Не удалось восстановить партию на этом устройстве.,Could not restore the match on this device.

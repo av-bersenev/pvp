@@ -5,6 +5,9 @@ extends SceneTree
 # --turn=СЕК: создатель комнаты задаёт лимит хода, обе стороны обязаны получить именно его.
 # В ФАЙЛ пишутся журнал партии, список решений и отпечаток конца: у обеих сторон они обязаны совпасть.
 # --sabotage=N после N-го решения портит своё состояние — расхождение должно быть замечено.
+# --rejoin=1: не создавать и не входить в комнату, а вернуться в запомненную (после --vanish): партия доигрывается по записи сервера.
+# --vanish=N после N-го решения «закрывает вкладку» (процесс просто заканчивается); --surrender=N после N-го решения
+# сдаётся, как из меню. Вторая сторона обязана закончить партию победой по неявке / сдачей (код 10 → «>>> КОНЕЦ ПО НЕЯВКЕ»).
 # Код выхода: 0 — партия доиграна, 2 — партии разошлись или связь потеряна, 3 — зависла.
 
 const TEST_TIME_SCALE: float = 40.0
@@ -45,8 +48,19 @@ func _run() -> void:
 
 	var link := NetSession.new()
 	root.add_child(link)
+	var sess: Node = root.get_node("GameSession")
+	OnlineSave.force_enabled = true # запомненная комната нужна для возврата в партию; файл у каждой стороны свой
+	OnlineSave.path = "user://test_online_%s_%s.json" % [_arg("room"), _arg("role")]
+	var rejoin: bool = not _arg("rejoin").is_empty()
 	var ok: bool = false
-	if host:
+	if rejoin:
+		var saved: Dictionary = sess.saved_online()
+		if saved.is_empty():
+			print(">>> НЕТ СОХРАНЁННОЙ ПАРТИИ")
+			quit(2)
+			return
+		ok = await link.rejoin(saved, BuildInfo.STAMP)
+	elif host:
 		var options: Dictionary = {"turn": _arg("turn").to_int()} if not _arg("turn").is_empty() else {}
 		ok = await link.create_room(_arg("server"), BuildInfo.STAMP, game_seed, _arg("room"), options)
 		if ok:
@@ -57,10 +71,8 @@ func _run() -> void:
 		print(">>> НЕ ПОДКЛЮЧИЛИСЬ: " + link.error)
 		quit(2)
 		return
-	var sess: Node = root.get_node("GameSession")
 	sess.mode = sess.MODE_ONLINE
-	sess.online = link.config()
-	link.queue_free()
+	sess.prepare_online(link, rejoin)
 
 	var logger := JournalLogger.new()
 	OS.add_logger(logger)
@@ -74,6 +86,14 @@ func _run() -> void:
 		return
 	var code: int = await _play(board)
 	OS.remove_logger(logger)
+	if code >= 20: # пропал или сдался нарочно: так и задумано
+		quit(0)
+		return
+	if code == 10: # сервер присудил победу по неявке или принял сдачу соперника
+		var shown: bool = board.victory_desc.text.length() > 10 # окно итога в headless не показывается, текст в нём уже готов
+		print(">>> КОНЕЦ ПО НЕЯВКЕ: итог на экране %s, %s" % ["показан" if shown else "НЕ ПОКАЗАН", board.victory_desc.text.replace("\n", " / ")])
+		quit(0 if shown and board.game_over else 2)
+		return
 
 	if code == 0:
 		while not board.net.is_idle(): # соперник ещё ждёт наши последние решения
@@ -100,10 +120,21 @@ func _play(board: Node) -> int:
 	var started: int = Time.get_ticks_msec()
 	var sabotage: int = _arg("sabotage").to_int()
 	var waiting_turn: int = -1
+	var vanish: int = _arg("vanish").to_int()
+	var surrender: int = _arg("surrender").to_int()
 	while not board.game_over:
 		await process_frame
+		if board.net_error == "forfeit":
+			return 10
 		if not board.net_error.is_empty():
 			return 2
+		if vanish > 0 and board.decision_log.entries.size() >= vanish:
+			print(">>> ПРОПАЛ после %d решений" % board.decision_log.entries.size())
+			return 20
+		if surrender > 0 and board.decision_log.entries.size() >= surrender:
+			print(">>> СДАЛСЯ после %d решений" % board.decision_log.entries.size())
+			await board.net.leave()
+			return 21
 		if Time.get_ticks_msec() - started > DEADLINE_MS:
 			print(">>> ЗАВИСЛА: ход %d, решений %d, окно %s" % [board.turn_count, board.decision_log.entries.size(), board.is_modal_open])
 			return 3
@@ -123,7 +154,7 @@ func _play(board: Node) -> int:
 			if rng.randf() < 0.15: # меню открыто, пока приходит действие соперника
 				pauses += 1
 				board._on_pause_pressed()
-	return 0
+	return 10 if board.net_error == "forfeit" else 0
 
 func _act(board: Node) -> void:
 	if rng.randf() < 0.35:

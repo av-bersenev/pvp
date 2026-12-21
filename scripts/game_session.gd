@@ -80,11 +80,37 @@ func take_invite_code() -> String:
 	JavaScriptBridge.eval("window.history.replaceState(null, '', window.location.pathname)")
 	return OnlineLobby.clean_code(raw)
 
-# Оба игрока в комнате: начать партию по сети
-func begin_online(link: NetSession) -> void:
-	online = link.config()
-	link.queue_free()
+# Оба игрока в комнате: начать партию по сети. again — вернуться в уже начатую (запись партии придёт с сервера).
+func begin_online(link: NetSession, again: bool = false) -> void:
+	prepare_online(link, again)
 	start_game(MODE_ONLINE)
+
+# Данные комнаты для партии (то же, что begin_online, но без смены сцены: так запускают тесты)
+func prepare_online(link: NetSession, again: bool = false) -> void:
+	online = link.config()
+	online["again"] = again
+	if again:
+		online["entries"] = link.inbox_copy() # партия на этом устройстве доиграет эту запись
+	OnlineSave.write(link.saved_config(BuildInfo.STAMP)) # чтобы можно было вернуться после закрытия вкладки
+	link.queue_free()
+
+# Партия, в которую можно вернуться, или {}
+func saved_online() -> Dictionary:
+	return OnlineSave.read(BuildInfo.STAMP)
+
+# Вернуться в сохранённую партию: false (и error в link) — не получилось, причина в link.error
+func rejoin_online(link: NetSession) -> bool:
+	var saved: Dictionary = saved_online()
+	if saved.is_empty():
+		link.error = "no_room"
+		return false
+	var ok: bool = await link.rejoin(saved, BuildInfo.STAMP)
+	if not ok:
+		if link.error != "no_connection": # без связи можно попробовать ещё раз, остальное — безвозвратно
+			OnlineSave.delete()
+		return false
+	begin_online(link, true)
+	return true
 
 # Запуск без экранов, для тестов и tools/online_local.sh:
 # `-- --online=host|join --room=КОД [--server=URL]`

@@ -27,6 +27,7 @@ const ZONE_FREE: String = "free" # камеру сдвинули мышкой/п
 signal _modal_selected(value: Variant)
 signal _intro_done
 signal _net_halt # не срабатывает никогда: на нём замирает партия, которую нельзя продолжать
+const NET_SILENT_NOTICE: float = 20.0 # с какой секунды тишины соперника показывать отсчёт до победы по неявке
 
 enum TurnPhase { PRE_ROLL, POST_MOVE } # до броска / после движения (до «ЗАВЕРШИТЬ ХОД»)
 const AUTO_SKIP_PAUSE: float = 0.6 # баннер «пропускает ход» (быстрее прежних 1.05 с)
@@ -232,6 +233,10 @@ var game_over: bool = false
 var is_auto_test: bool = false
 var net: NetSession = null # партия по сети; null — обычная
 var net_error: String = "" # непустая — сетевая партия остановлена
+var _net_banner: Label # полоса «нет связи» / «соперник не на связи»
+var _rejoin_cover: CanvasLayer # занавес «Возвращаем вас в партию…»
+var _replay_speed: float = 1.0 # скорость игры до повтора
+var _replay_live: bool = false # повтор записи закончился посреди действия и передал партию живой игре
 var _net_waiting: bool = false # уже ждём действие соперника
 var _pause_menu_open: bool = false
 var _auto_running: bool = false # идёт цикл _run_auto_test (сценарии ставят is_auto_test и без него)
@@ -294,7 +299,10 @@ func _ready() -> void:
 		ai_difficulty = sess.ai_difficulty
 	if sess != null and sess.mode == sess.MODE_ONLINE:
 		_setup_online(sess.online)
-		start_new_game()
+		if bool(sess.online.get("again", false)):
+			_rejoin_game() # вернулись в начатую партию: запись придёт с сервера
+		else:
+			start_new_game()
 	elif sess != null and sess.mode == sess.MODE_CONTINUE and not SaveManager.read().is_empty():
 		_continue_game(SaveManager.read())
 	else:
@@ -897,6 +905,11 @@ func _save_before_menu() -> void:
 
 # «В главное меню» в драфте и на экране итогов (в драфте партия ещё не начата и не пишется)
 func _on_draft_menu_pressed() -> void:
+	if net != null and not game_over and net_error.is_empty():
+		if not await _confirm_online_leave():
+			return
+		OnlineSave.delete()
+		await net.leave() # выход — это сдача: соперник получает победу сразу
 	_save_before_menu()
 	var sess: Node = _session()
 	if sess != null:
@@ -941,7 +954,7 @@ static func _random_seed() -> int:
 
 # Действие по своей воле: ход, конец хода, сила героя, артефакт (формат — в decision_log.gd)
 func do_command(command: Dictionary) -> void:
-	var share: bool = net != null and not _is_remote(current_turn)
+	var share: bool = net != null and replay == null and not _is_remote(current_turn) # при повторе сервер всё это уже знает
 	decision_log.add_command(command)
 	if share: # вместе с отпечатком состояния: соперник сверит его со своим
 		_share_decision({"h": state_hash()})
@@ -958,8 +971,10 @@ func do_command(command: Dictionary) -> void:
 # Вопрос игры окном выбора. about — {"kind": вид вопроса для BotAI и записи, …подробности};
 # "auto" / "ai" в нём — готовый ответ автотеста / ИИ там, где вопрос им не задаётся.
 func _decide(about: Dictionary, title: String, desc: String, options: Array, who: int, header_art: Texture2D = null, hero_line: String = "") -> Variant:
-	if _is_remote(who):
+	await _replay_end_check()
+	if replay == null and _is_remote(who):
 		return await _remote_answer(about, who, options)
+	var replayed: bool = replay != null # ответ взят из записи: серверу его слать не нужно
 	var known: Array = _known_answer(about, who, options)
 	var value: Variant = null
 	if known.is_empty():
@@ -969,14 +984,16 @@ func _decide(about: Dictionary, title: String, desc: String, options: Array, who
 	if not net_error.is_empty(): # окно закрылось уже после остановки сетевой партии
 		await _net_halt
 	decision_log.add_answer(str(about["kind"]), who, value)
-	if net != null:
+	if net != null and not replayed:
 		_share_decision()
 	return value
 
 # То же для выбора клетки на карте
 func _decide_board(about: Dictionary, title: String, desc: String, options: Array, highlights: Array, who: int) -> Variant:
-	if _is_remote(who):
+	await _replay_end_check()
+	if replay == null and _is_remote(who):
 		return await _remote_answer(about, who, options)
+	var replayed: bool = replay != null
 	var known: Array = _known_answer(about, who, options)
 	var value: Variant = null
 	if known.is_empty():
@@ -986,9 +1003,17 @@ func _decide_board(about: Dictionary, title: String, desc: String, options: Arra
 	if not net_error.is_empty(): # окно закрылось уже после остановки сетевой партии
 		await _net_halt
 	decision_log.add_answer(str(about["kind"]), who, value)
-	if net != null:
+	if net != null and not replayed:
 		_share_decision()
 	return value
+
+# Возврат в сетевую партию: запись кончилась посреди вопроса — дальше игра идёт вживую
+func _replay_end_check() -> void:
+	if replay == null or net == null or replay.has_next():
+		return
+	_replay_go_live()
+	if not net_error.is_empty():
+		await _net_halt
 
 # [значение], если спрашивать никого не нужно: идёт повтор или у бота ответ готов; иначе []
 func _known_answer(about: Dictionary, who: int, options: Array) -> Array:
@@ -1031,7 +1056,8 @@ func game_record() -> Dictionary:
 # Проиграть записанную партию заново (в тестах; в онлайне — вернуть соперника после обрыва связи).
 # Возвращает false, если повтор разошёлся с записью. Партия остаётся там, где запись кончилась.
 func replay_record(record: Dictionary) -> bool:
-	var speed: float = Engine.time_scale
+	_replay_speed = Engine.time_scale
+	_replay_live = false
 	Engine.time_scale = REPLAY_TIME_SCALE
 	replay = DecisionLog.from_entries(record["decisions"])
 	replay_error = ""
@@ -1039,18 +1065,73 @@ func replay_record(record: Dictionary) -> bool:
 	ai_difficulty = str(record["ai_difficulty"])
 	next_seed = int(record["seed"])
 	await start_new_game(bool(record["auto_draft"]))
-	while replay_error.is_empty() and replay.has_next() and not game_over:
+	while replay != null and replay_error.is_empty() and replay.has_next() and not game_over:
 		var command: Dictionary = replay.take()
 		if not command.has("c"):
 			_replay_fail("ждали действие, в записи %s" % command)
 			break
+		if net != null and command.has("h") and str(command["h"]) != state_hash():
+			_replay_fail("отпечаток состояния перед действием %s не совпал: правила этой версии другие" % command)
+			break
+		command = command.duplicate()
+		command.erase("h")
 		await _apply_command(command)
+	if _replay_live: # запись кончилась посреди действия, дальше партия пошла сама (_replay_go_live)
+		return replay_error.is_empty()
 	if replay_error.is_empty() and replay.has_next():
 		_replay_fail("партия закончилась, а в записи остались решения")
 	replay = null
-	Engine.time_scale = speed
+	Engine.time_scale = _replay_speed
 	_prepare_turn_ui()
 	return replay_error.is_empty()
+
+# Запись сетевой партии кончилась, а партия продолжается: дальше решения принимаются вживую
+func _replay_go_live() -> void:
+	replay = null
+	_replay_live = true
+	Engine.time_scale = _replay_speed
+	_show_rejoin_cover(false)
+	if not net.forfeit_entry().is_empty(): # партия, пока нас не было, закончилась неявкой или сдачей
+		_on_net_forfeit(net.forfeit_entry())
+
+# Вернуться в начатую партию: сервер хранит все решения, игра на этом устройстве проходит их заново
+# (тем же повтором, что и в тестах) и на последнем решении переходит в обычную партию.
+func _rejoin_game() -> void:
+	_show_rejoin_cover(true)
+	var record: Dictionary = {"seed": net.seed_value, "mode": "online", "ai_difficulty": ai_difficulty, "auto_draft": false,
+		"decisions": net.log_entries()}
+	var ok: bool = await replay_record(record)
+	_show_rejoin_cover(false)
+	if not ok and net_error.is_empty():
+		_net_fail("запись партии не повторилась: " + replay_error, "online.rejoin_failed")
+		return
+	if not net.forfeit_entry().is_empty() and not game_over:
+		_on_net_forfeit(net.forfeit_entry())
+
+# Занавес на время возврата: игра за ним быстро проходит запись партии
+func _show_rejoin_cover(on: bool) -> void:
+	if not on:
+		if _rejoin_cover != null:
+			_rejoin_cover.queue_free()
+			_rejoin_cover = null
+		return
+	if _rejoin_cover != null:
+		return
+	var layer := CanvasLayer.new()
+	layer.layer = 50
+	var back := ColorRect.new()
+	back.color = UITheme.SLATE_DARK
+	back.set_anchors_preset(Control.PRESET_FULL_RECT)
+	back.mouse_filter = Control.MOUSE_FILTER_STOP
+	layer.add_child(back)
+	var label: Label = UITheme.make_label(I18n.t("online.rejoining"), 44, UITheme.PARCHMENT)
+	label.set_anchors_preset(Control.PRESET_FULL_RECT)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	back.add_child(label)
+	add_child(layer)
+	_rejoin_cover = layer
 
 # Действие не с кнопки (повтор, сеть). Сила и артефакт — как из окна героя: партия на это время занята
 func _apply_command(command: Dictionary) -> void:
@@ -1071,6 +1152,9 @@ func _setup_online(data: Dictionary) -> void:
 	add_child(net)
 	net.setup(data)
 	net.failed.connect(func(reason: String): _net_fail("обмен прерван: " + reason, "online.lost"))
+	net.forfeit.connect(_on_net_forfeit)
+	net.start_sync() # с этой минуты сервер знает, что мы на связи
+	_build_net_banner()
 	game_mode = "online"
 	next_seed = net.seed_value
 
@@ -1096,6 +1180,8 @@ func state_hash() -> String:
 func _remote_answer(about: Dictionary, who: int, options: Array) -> Variant:
 	status_label.text = I18n.t("online.wait_opponent")
 	var entry: Dictionary = await net.wait_entry(decision_log.entries.size())
+	if str(entry.get("c", "")) == "forfeit":
+		await _net_halt # партию заканчивает _on_net_forfeit
 	var kind: String = str(about["kind"])
 	var value: Variant = entry.get("v")
 	var fits: bool = str(entry.get("a", "")) == kind and int(entry.get("p", -2)) == who and (_is_cancel(value) \
@@ -1118,7 +1204,7 @@ func _net_take_command() -> void:
 	while is_modal_open or _pause_menu_open or overlay_layer.get_child_count() > 0:
 		await get_tree().process_frame
 	_net_waiting = false
-	if entry.is_empty():
+	if entry.is_empty() or str(entry.get("c", "")) == "forfeit": # пусто — обмен окончен; неявку обрабатывает _on_net_forfeit
 		return
 	if not entry.has("c") or str(entry.get("h", "")) != state_hash():
 		_net_fail("партии разошлись: перед действием соперника %s состояние другое" % entry, "online.desync")
@@ -1127,10 +1213,82 @@ func _net_take_command() -> void:
 	command.erase("h")
 	await _apply_command(command)
 
+# Сервер дописал в партию победу по неявке или сдачу: партия окончена, все ждущие вопросы замирают
+func _on_net_forfeit(entry: Dictionary) -> void:
+	if game_over or not net_error.is_empty():
+		return
+	var loser: int = int(entry.get("p", -1))
+	var why: String = str(entry.get("why", "silence"))
+	if loser < 0 or loser >= players.size():
+		return
+	net_error = "forfeit" # так же, как остановка по ошибке: решения и окна больше ничего не пишут, но без сообщения об ошибке
+	game_over = true
+	_set_main_buttons_disabled(true)
+	highlight_layer.clear()
+	if is_modal_open:
+		_modal_selected.emit("__cancel__") # открытое окно или выбор клетки закрываем: итог важнее
+	var mine: bool = loser == net.player
+	var key: String = "online.forfeit_%s_%s" % ["lose" if mine else "win", "left" if why == "left" else "silence"]
+	var note: String = I18n.t(key) % (net.forfeit_after / 60) if key.ends_with("lose_silence") else I18n.t(key)
+	print("ПОБЕДА ПО НЕЯВКЕ: проиграл игрок %d (%s)" % [loser + 1, why])
+	_push_event(I18n.t("log.forfeit_%s" % ("left" if why == "left" else "silence")) % players[loser].display_name())
+	_close_player_info()
+	_close_cell_popover()
+	_show_victory(players[1 - loser], note)
+	_prepare_turn_ui()
+
+# Узкая полоса сверху: «нет связи» или «соперник не на связи, победа через…»; обновляется дважды в секунду
+func _build_net_banner() -> void:
+	if _net_banner != null:
+		return
+	_net_banner = UITheme.make_label("", 26, UITheme.PARCHMENT)
+	_net_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_net_banner.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_net_banner.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	_net_banner.offset_top = 238.0
+	_net_banner.offset_bottom = 294.0
+	_net_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_net_banner.add_theme_stylebox_override("normal", UITheme.box(Color(UITheme.SLATE_DARK, 0.92), UITheme.GOLD, 3, 10, Vector4(24, 10, 24, 10)))
+	_net_banner.add_theme_color_override("font_color", UITheme.GOLD_LIGHT)
+	_net_banner.visible = false
+	hud_layer.add_child(_net_banner)
+	var timer := Timer.new()
+	timer.wait_time = 0.5
+	timer.ignore_time_scale = true
+	timer.timeout.connect(_refresh_net_banner)
+	_net_banner.add_child(timer)
+	timer.start()
+
+func _refresh_net_banner() -> void:
+	if _net_banner == null or net == null:
+		return
+	var text: String = _net_status_text()
+	_net_banner.visible = not text.is_empty() and not game_over
+	_net_banner.text = text
+
+# Что сказать игроку о связи; пусто — всё хорошо
+func _net_status_text() -> String:
+	if net.offline_seconds() >= 4.0:
+		return I18n.t("online.offline")
+	var silent: float = net.silent_now()
+	if silent >= NET_SILENT_NOTICE:
+		var left: int = maxi(0, int(ceil(float(net.forfeit_after) - silent)))
+		return I18n.t("online.peer_silent") % ("%d:%02d" % [left / 60, left % 60])
+	return ""
+
+# Подтверждение выхода из сетевой партии: выход — это сдача
+func _confirm_online_leave() -> bool:
+	var was_modal: bool = is_modal_open
+	is_modal_open = true
+	var ok: bool = await UITheme.confirm(overlay_layer, I18n.t("online.leave_title"), I18n.t("online.leave_text") % (net.forfeit_after / 60), I18n.t("online.leave_yes"), I18n.t("online.leave_no"))
+	is_modal_open = was_modal
+	return ok
+
 # Продолжать нельзя: показываем причину и отпускаем только в меню
 func _net_fail(log_text: String, message_key: String) -> void:
 	if not net_error.is_empty():
 		return
+	OnlineSave.delete() # продолжать нечего: возвращаться в эту партию больше не из чего
 	net_error = log_text
 	print("СЕТЬ: " + log_text)
 	_set_main_buttons_disabled(true)
@@ -3525,7 +3683,10 @@ func _build_victory_overlay() -> void:
 	vb.add_child(view)
 
 # Заполняет экран итогов; показывается только вне быстрого режима
-func _show_victory(p: PlayerState) -> void:
+func _show_victory(p: PlayerState, note: String = "") -> void:
+	if net != null:
+		OnlineSave.delete() # партия окончена, возвращаться некуда
+		net.finish() # партия сыграна: сервер больше ничего не присуждает (после неявки уже закрыта)
 	var lost: bool = (game_mode == "ai" and p.is_ai) or _is_remote(players.find(p))
 	victory_header.text = I18n.t("victory.lose") if lost else I18n.t("victory.win")
 	victory_again_button.visible = net == null
@@ -3533,6 +3694,8 @@ func _show_victory(p: PlayerState) -> void:
 	victory_title.text = p.display_name()
 	victory_title.add_theme_color_override("font_color", _token_color(p))
 	victory_desc.text = I18n.t("victory.desc") % [p.step, turn_count, _turns_word(turn_count)]
+	if not note.is_empty():
+		victory_desc.text = note # победа по неявке: «достиг клетки…» к ней не подходит, клетки видны в таблице
 	_fill_victory_stats()
 	victory_overlay.visible = not _fast_mode()
 
@@ -3934,6 +4097,11 @@ func _on_pause_pressed() -> void:
 					return
 				continue
 			"menu":
+				if net != null and not game_over and net_error.is_empty():
+					if not await _confirm_online_leave():
+						continue
+					OnlineSave.delete()
+					await net.leave()
 				_save_before_menu()
 				var sess: Node = _session()
 				if sess != null:

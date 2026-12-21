@@ -65,7 +65,7 @@ side() { # роль, номер партии, имя журнала, прочи�
 	shift 3
 	exec perl -e 'alarm shift; exec @ARGV' 180 "$GODOT" --headless --path . --script res://tests/net_client.gd -- \
 		--role="$role" --seed="$seed" --server="$url" --room="$ROOM_PREFIX$name" --poll="$POLL" --out="$LOG_DIR/net_${name}_$role.txt" "$@" \
-		>"$LOG_DIR/net_${name}_$role.log" 2>&1
+		>"$LOG_DIR/net_${name}_$role$LOG_SUFFIX.log" 2>&1
 }
 
 games=""
@@ -118,6 +118,75 @@ else
 	echo "FAIL: расхождение партий не замечено"
 	tail -5 "$LOG_DIR"/net_999_*.log
 	failed=1
+fi
+
+# возврат в партию: одна сторона «закрывает вкладку» после N решений (--vanish), через секунду запускается заново
+# (--rejoin) и доигрывает партию по записи сервера; журналы и решения обеих сторон обязаны совпасть побайтово
+rejoin_case() {
+	label=$1 seed=$2 leaver=$3 after=$4 turn=$5
+	if [ "$leaver" = host ]; then stayer=join; else stayer=host; fi
+	side "$stayer" "$seed" "rj$seed" --turn="$turn" &
+	p_stay=$!
+	(LOG_SUFFIX=_before; side "$leaver" "$seed" "rj$seed" --turn="$turn" --vanish="$after") &
+	p_leave=$!
+	wait "$p_leave"
+	sleep 1
+	side "$leaver" "$seed" "rj$seed" --turn="$turn" --rejoin=1 &
+	p_back=$!
+	wait "$p_stay" "$p_back" || failed=1
+	if [ -s "$LOG_DIR/net_rj${seed}_host.txt" ] && cmp -s "$LOG_DIR/net_rj${seed}_host.txt" "$LOG_DIR/net_rj${seed}_join.txt"; then
+		echo "$label: партия по сети №$seed доиграна после возвращения, обе стороны совпали"
+	else
+		echo "FAIL: $label"
+		diff "$LOG_DIR/net_rj${seed}_host.txt" "$LOG_DIR/net_rj${seed}_join.txt" 2>&1 | head -10
+		tail -3 "$LOG_DIR/net_rj${seed}_${leaver}.log"
+		failed=1
+	fi
+}
+rejoin_case "гость вернулся посреди партии" 1101 join 30 45
+rejoin_case "хозяин вернулся посреди партии" 1102 host 40 0
+rejoin_case "гость вернулся в драфте" 1103 join 3 30
+
+# неявка и сдача: ещё один ретранслятор, где тишина соперника длится 6 секунд (в игре — 180).
+# Одна сторона посреди партии «закрывает вкладку» (--vanish) или сдаётся (--surrender), вторая обязана получить победу.
+if [ -z "$SERVER_URL" ]; then
+	python3 -u server/relay.py --port 0 --forfeit-after 6 >"$LOG_DIR/relay2.log" 2>&1 &
+	relay2=$!
+	trap 'kill $relay $relay2 2>/dev/null' EXIT INT TERM
+	url2=""
+	for _ in 1 2 3 4 5 6 7 8 9 10; do
+		url2=$(sed -n 's/^relay: //p' "$LOG_DIR/relay2.log")
+		[ -n "$url2" ] && break
+		sleep 0.3
+	done
+	url_main="$url"
+	url="$url2"
+	# название случая, номер партии, кто уходит (host|join), как (vanish|surrender), после скольких решений, что ждём в журнале
+	forfeit_case() {
+		label=$1 seed=$2 leaver=$3 how=$4 after=$5 expect=$6
+		if [ "$leaver" = host ]; then stayer=join; else stayer=host; fi
+		started=$(date +%s)
+		side "$leaver" "$seed" "ff$seed" "--$how=$after" &
+		p1=$!
+		side "$stayer" "$seed" "ff$seed" &
+		p2=$!
+		wait "$p1" "$p2"
+		took=$(( $(date +%s) - started ))
+		if grep -q "КОНЕЦ ПО НЕЯВКЕ: итог на экране показан" "$LOG_DIR/net_ff${seed}_${stayer}.log" \
+				&& grep -q "$expect" "$LOG_DIR/net_ff${seed}_${stayer}.log"; then
+			echo "$label: победа присуждена за ${took} с"
+		else
+			echo "FAIL: $label"
+			tail -4 "$LOG_DIR/net_ff${seed}_${stayer}.log"
+			failed=1
+		fi
+	}
+	forfeit_case "гость пропал посреди партии (неявка)" 1001 join vanish 25 "ПОБЕДА ПО НЕЯВКЕ: проиграл игрок 2 (silence)"
+	forfeit_case "хозяин пропал посреди партии (неявка)" 1002 host vanish 26 "ПОБЕДА ПО НЕЯВКЕ: проиграл игрок 1 (silence)"
+	forfeit_case "гость пропал в драфте (неявка)" 1003 join vanish 3 "ПОБЕДА ПО НЕЯВКЕ: проиграл игрок 2 (silence)"
+	forfeit_case "гость сдался посреди партии" 1004 join surrender 25 "ПОБЕДА ПО НЕЯВКЕ: проиграл игрок 2 (left)"
+	forfeit_case "хозяин сдался в драфте" 1005 host surrender 2 "ПОБЕДА ПО НЕЯВКЕ: проиграл игрок 1 (left)"
+	url="$url_main"
 fi
 
 if grep -lE 'SCRIPT ERROR|Parse Error' "$LOG_DIR"/net_*.log; then

@@ -166,5 +166,78 @@ func _run() -> void:
 	_press(impatient, I18n.t("ui.cancel"))
 	check(impatient.state == "join" and impatient.code_edit.text == "ABCDE", "«Отмена» при подключении возвращает ко входу с тем же кодом")
 
+	await _rejoin_checks(results3, host3)
+
 	print(">>> ЭКРАН КОМНАТЫ: проверок %d, провалено %d" % [checks, fails])
 	quit(1 if fails > 0 else 0)
+
+# --- возврат в начатую партию: запомненная комната, вход обратно, отказы, кнопка в меню ---
+func _rejoin_checks(results: Dictionary, host: OnlineLobby) -> void:
+	var sess: Node = root.get_node("GameSession")
+	OnlineSave.force_enabled = true
+	OnlineSave.path = "user://test_online_lobby.json"
+	OnlineSave.delete()
+	var build: String = BuildInfo.STAMP
+	check(sess.saved_online().is_empty(), "возврат: пока ничего не запомнено, возвращаться некуда")
+
+	var link: NetSession = results[host]
+	var saved: Dictionary = link.saved_config(build)
+	OnlineSave.write(saved)
+	var back: Dictionary = sess.saved_online()
+	check(back.get("code", "") == link.code and int(back.get("player", -1)) == link.player, "возврат: комната и место запомнены")
+	check(not OnlineSave.valid(saved, "другая-сборка"), "возврат: запись от другой версии игры не годится")
+	var old: Dictionary = saved.duplicate()
+	old["saved_at"] = int(Time.get_unix_time_from_system()) - OnlineSave.MAX_AGE - 5
+	check(not OnlineSave.valid(old, build), "возврат: запись старше суток не годится")
+
+	# кнопка в главном меню
+	var menu: Node = load("res://scenes/main_menu.tscn").instantiate()
+	root.add_child(menu)
+	await process_frame
+	check(menu._rejoin_button != null, "меню: при запомненной партии есть «Вернуться в партию»")
+	menu.queue_free()
+
+	# вход обратно в живую комнату: приходит вся запись; соперник при этом никуда не делся
+	var again := NetSession.new()
+	root.add_child(again)
+	again.poll_interval = 0.05
+	check(await again.rejoin(back, build), "возврат: вход в комнату получился (%s)" % again.error)
+	check(again.player == link.player and again.seed_value == link.seed_value, "возврат: то же место и номер партии")
+	check(again.log_entries().is_empty() and again.forfeit_entry().is_empty(), "возврат: записи партии пока пусты")
+	# решения, записанные до возврата, приходят все сразу
+	link.send(0, {"a": "hero", "p": 0, "v": "charlie"})
+	link.send(1, {"c": "turn", "p": 0, "h": "abc"})
+	await _until(func(): return link.is_idle())
+	var again2 := NetSession.new()
+	root.add_child(again2)
+	check(await again2.rejoin(back, build) and again2.log_entries().size() == 2, "возврат: решения до возвращения пришли с сервера (%d)" % again2.log_entries().size())
+	var carried: Dictionary = {}
+	sess.prepare_online(again2, true)
+	carried = sess.online
+	check(bool(carried.get("again")) and (carried.get("entries", []) as Array).size() == 2, "возврат: партии передаются запись и признак возвращения")
+	check(not OnlineSave.read(build).is_empty(), "возврат: после входа комната остаётся запомненной")
+
+	# отказы: чужая версия, нет комнаты, нет связи
+	var other := NetSession.new()
+	root.add_child(other)
+	check(not await other.rejoin(back, "другая-сборка") and other.error == "other_build", "возврат: другая версия игры — other_build (%s)" % other.error)
+	var ghost := NetSession.new()
+	root.add_child(ghost)
+	var lost: Dictionary = back.duplicate()
+	lost["code"] = "ZZZZZ"
+	check(not await ghost.rejoin(lost, build) and ghost.error == "no_room", "возврат: комнаты нет — no_room (%s)" % ghost.error)
+	var wrong_key := NetSession.new()
+	root.add_child(wrong_key)
+	var stolen: Dictionary = back.duplicate()
+	stolen["token"] = "x".repeat(32)
+	check(not await wrong_key.rejoin(stolen, build) and wrong_key.error == "no_room", "возврат: чужой ключ не пускает (%s)" % wrong_key.error)
+	var offline := NetSession.new()
+	root.add_child(offline)
+	var far: Dictionary = back.duplicate()
+	far["server"] = "http://127.0.0.1:1"
+	check(not await offline.rejoin(far, build) and offline.error == "no_connection", "возврат: сервер недоступен — no_connection (%s)" % offline.error)
+
+	OnlineSave.delete()
+	check(sess.saved_online().is_empty(), "возврат: запись можно стереть")
+	for n in [link, again, again2, other, ghost, wrong_key, offline]:
+		n.stop()

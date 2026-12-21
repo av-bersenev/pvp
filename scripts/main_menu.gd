@@ -7,10 +7,14 @@ var _save: Dictionary = {}
 var _overlay_layer: CanvasLayer
 var _content: UITheme.SafeMargin
 var _continue_button: Button
+var _saved_online: Dictionary = {} # сетевая партия, в которую можно вернуться
+var _rejoin_button: Button
+var _rejoining: bool = false
 
 func _ready() -> void:
 	_session = get_node_or_null("/root/GameSession")
 	_save = SaveManager.read()
+	_saved_online = _session.saved_online() if _session != null else {}
 	_build_background()
 	_build_content()
 	_overlay_layer = CanvasLayer.new()
@@ -20,7 +24,10 @@ func _ready() -> void:
 		_session.language_changed.connect(_on_language_changed)
 		var invite: String = _session.take_invite_code() # открыли ссылку-приглашение в комнату
 		if not invite.is_empty():
-			_open_online(invite)
+			if invite == str(_saved_online.get("code", "")):
+				_on_rejoin() # ссылка на ту комнату, где мы уже играем: возвращаемся, а не входим заново
+			else:
+				_open_online(invite)
 
 func _exit_tree() -> void:
 	if _session != null and _session.language_changed.is_connected(_on_language_changed):
@@ -52,6 +59,19 @@ func _build_content() -> void:
 	col.add_child(_spacer())
 
 	_continue_button = null
+	_rejoin_button = null
+	if not _saved_online.is_empty():
+		var room_info := PanelContainer.new()
+		var room_panel := StyleBoxFlat.new()
+		room_panel.bg_color = Color(MenuBackdrop.BOTTOM_COLOR, 0.78)
+		room_panel.set_corner_radius_all(14)
+		room_panel.set_content_margin_all(8)
+		room_info.add_theme_stylebox_override("panel", room_panel)
+		var room_lbl := UITheme.make_label(I18n.t("menu.rejoin_room") % str(_saved_online["code"]), 22, UITheme.CREAM, false)
+		room_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		room_info.add_child(room_lbl)
+		col.add_child(room_info)
+		_rejoin_button = _plate_button(col, I18n.t("menu.rejoin"), true, _on_rejoin)
 	if not _save.is_empty():
 		var info := PanelContainer.new()
 		var panel := StyleBoxFlat.new()
@@ -201,6 +221,27 @@ func _refresh_if_save_changed() -> void:
 	if (_continue_button != null) == (not _save.is_empty()):
 		return
 	_rebuild_content()
+
+# Вернуться в начатую сетевую партию: сервер хранит её запись, игра на этом устройстве доиграет её до текущего места
+func _on_rejoin() -> void:
+	if _rejoining or _session == null:
+		return
+	_rejoining = true
+	if _rejoin_button != null:
+		_rejoin_button.disabled = true
+		_rejoin_button.text = I18n.t("online.connecting")
+	var link := NetSession.new()
+	add_child(link)
+	var ok: bool = await _session.rejoin_online(link)
+	_rejoining = false
+	if ok:
+		return # сцена меняется на партию
+	var reason: String = link.error
+	link.queue_free()
+	var key: String = {"no_connection": "online.rejoin_no_connection", "other_build": "online.rejoin_other_build"}.get(reason, "online.rejoin_no_room")
+	await UITheme.confirm(_overlay_layer, I18n.t("online.rejoin_title"), I18n.t(key), I18n.t("ui.got_it"), I18n.t("ui.close"))
+	_saved_online = _session.saved_online()
+	_rebuild_content() # кнопка пропадает, если вернуться уже нельзя
 
 # Экран комнаты. С кодом из ссылки сразу входит в эту комнату. Сохранённая партия не трогается.
 func _open_online(invite: String = "") -> void:
