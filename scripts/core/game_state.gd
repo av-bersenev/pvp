@@ -25,6 +25,10 @@ var monster_pending: bool = false # ходящий встал в логово: �
 var match_stats: Dictionary = MatchStats.empty() # счётчики для экрана итогов
 var event_log: Array = [] # журнал для статистики баланса: {kind: got|used|hero, player, id}
 
+# Временное: в сохранение и в отпечаток не входит (партия сохраняется и сверяется между ходами)
+var game_over: bool = false
+var move_effect: String = "" # артефакт, чей эффект заменяет обычный шаг в ближайшем перемещении
+
 func log_event(kind: String, player_idx: int, id: String) -> void:
 	event_log.append({"kind": kind, "player": player_idx, "id": id})
 

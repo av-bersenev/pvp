@@ -93,3 +93,30 @@ static func block_reason(state: GameState, player_idx: int, aid: String, reactiv
 static func voodoo_blocks(state: GameState, player_idx: int) -> bool:
 	var p: PlayerState = state.players[player_idx]
 	return p.voodoo and player_idx == state.current_turn and not (p.skip_turns > 0 and state.turn_phase == GameState.TurnPhase.PRE_ROLL)
+
+static func grant_choice(ctx: RulesContext, player_idx: int, title: String, starter: bool = false, allow_dungeon: bool = false) -> void:
+	# Пул не пополняется: взятый или сыгранный артефакт изъят до конца партии
+	if ctx.state.available_artifacts.is_empty():
+		ctx.view.event(I18n.t("log.pool_empty"))
+		await ctx.view.pause(0.8)
+		return
+	
+	var pool: Array[String] = ArtifactRules.pool(ctx.state, allow_dungeon)
+	var opts: Array = []
+	for aid in pool:
+		opts.append(ctx.view.artifact_option(aid))
+	
+	var desc: String = ctx.view.artifact_pick_begin(player_idx, starter)
+	var chosen = await ctx.view.ask({"kind": "artifact"}, title, desc, opts, player_idx)
+	ctx.view.artifact_pick_end()
+	if chosen != null and chosen in pool:
+		ctx.state.available_artifacts.erase(chosen)
+		ArtifactRules.give(ctx.state, player_idx, chosen)
+		var aname: String = GameData.artifact_name(chosen)
+		ctx.view.event(I18n.t("log.got") % [ctx.state.players[player_idx].display_name(), aname])
+		print("Артефакт: %s выбрал «%s»" % [ctx.state.players[player_idx].display_name(), aname])
+		if not starter:
+			await ctx.view.pause(0.7)
+		else: # в драфте без паузы на чтение: следующее окно само показывает, чья очередь
+			ctx.view.forget_event()
+			await ctx.view.draft_pause(player_idx)

@@ -4,7 +4,7 @@ const AUTO_TEST_SPEED: float = 3.0
 const SESSION_SCRIPT := preload("res://scripts/game_session.gd")
 const AUTO_TEST_HERO_CHANCE: float = 0.2 # шанс применить силу героя перед ходом в автотесте
 const AUTO_TEST_DEFER_CHANCE: float = 0.5 # шанс придержать силу или артефакт на ход после движения
-const MAX_CHAIN_DEPTH: int = 12
+const MAX_CHAIN_DEPTH: int = MoveRules.MAX_CHAIN_DEPTH
 const REPLAY_TIME_SCALE: float = 40.0 # повтор партии идёт без зрителя
 const CHOICES_SEED_SALT: int = 0x2545F4914F6CDD1D # разводит два потока случайности одной партии
 
@@ -83,7 +83,9 @@ var ai_difficulty: String = "experienced" # сложность бота: "novice
 var player_chip_boxes: Array[HFlowContainer] = []
 var pause_button: Button
 var results_button: Button # «Итоги»: снова открыть статистику законченной партии
-var _move_effect: String = "" # артефакт, чей эффект заменяет обычный шаг в ближайшем перемещении
+var _move_effect: String: # артефакт, чей эффект заменяет обычный шаг в ближайшем перемещении
+	get: return state.move_effect
+	set(value): state.move_effect = value
 var hero_select: HeroSelect # экран выбора героя внутри modal_overlay
 var artifact_select: ArtifactSelect # экран выбора стартового артефакта внутри modal_overlay
 var _starter_line: String = "" # «Игрок 1 · Чарли» и портрет героя для экрана стартового артефакта
@@ -211,7 +213,9 @@ var current_turn: int:
 	set(value): state.current_turn = value
 var is_busy: bool = false
 var is_modal_open: bool = false
-var game_over: bool = false
+var game_over: bool: # партия окончена (не сохраняется)
+	get: return state.game_over
+	set(value): state.game_over = value
 var is_auto_test: bool = false
 var net: NetSession = null # партия по сети; null — обычная
 var net_error: String = "" # непустая — сетевая партия остановлена
@@ -1858,31 +1862,8 @@ func _artifact_pool(allow_dungeon: bool) -> Array[String]:
 	return ArtifactRules.pool(state, allow_dungeon)
 
 func _grant_artifact_choice(player_idx: int, title: String, starter: bool = false, allow_dungeon: bool = false) -> void:
-	# Пул не пополняется: взятый или сыгранный артефакт изъят до конца партии
-	if available_artifacts.is_empty():
-		view.event(I18n.t("log.pool_empty"))
-		await view.pause(0.8)
-		return
-	
-	var pool: Array[String] = _artifact_pool(allow_dungeon)
-	var opts: Array = []
-	for aid in pool:
-		opts.append(view.artifact_option(aid))
-	
-	var desc: String = view.artifact_pick_begin(player_idx, starter)
-	var chosen = await view.ask({"kind": "artifact"}, title, desc, opts, player_idx)
-	view.artifact_pick_end()
-	if chosen != null and chosen in pool:
-		available_artifacts.erase(chosen)
-		_give_artifact(player_idx, chosen)
-		var aname: String = GameData.artifact_name(chosen)
-		view.event(I18n.t("log.got") % [players[player_idx].display_name(), aname])
-		print("Артефакт: %s выбрал «%s»" % [players[player_idx].display_name(), aname])
-		if not starter:
-			await view.pause(0.7)
-		else: # в драфте без паузы на чтение: следующее окно само показывает, чья очередь
-			view.forget_event()
-			await view.draft_pause(player_idx)
+	await ArtifactRules.grant_choice(ctx, player_idx, title, starter, allow_dungeon)
+
 
 # Сыграть артефакт. Возвращает true, если артефакт разыгран (даже если его отменили реакцией).
 func _use_artifact(player_idx: int, aid: String, reactive: bool = false) -> bool:
@@ -2156,77 +2137,16 @@ func _has_trap_at(cell_idx: int) -> bool:
 	return MoveRules.has_trap_at(state, cell_idx)
 
 func _remove_trap(trap: Dictionary) -> void:
-	traps.erase(trap)
-	view.trap_removed(trap["node"])
+	TrapRules.remove(ctx, trap)
+
 
 func _clear_traps() -> void:
-	for trap in traps:
-		view.trap_discarded(trap["node"])
-	traps.clear()
+	TrapRules.clear(ctx)
+
 
 func _roll_dice_for(player_idx: int, is_turn_roll: bool = false) -> int:
-	var p: PlayerState = players[player_idx]
-	var opp_idx: int = 1 - player_idx
-	var opp: PlayerState = players[opp_idx]
+	return await DiceRules.roll_dice_for(ctx, player_idx, is_turn_roll)
 
-	while true:
-		var raw: int
-		var shown_rolls: Array = [] # кубики для анимации
-		var doubled: bool = false
-		if is_turn_roll and p.fixed_roll > 0:
-			raw = p.fixed_roll
-			shown_rolls = [raw]
-			p.fixed_roll = 0
-			print("Мантия фортуны: %s назначил бросок %d" % [p.display_name(), raw])
-		elif is_turn_roll and p.advantage_next_roll:
-			p.advantage_next_roll = false
-			var r1: int = _base_roll()
-			var r2: int = _base_roll()
-			raw = maxi(r1, r2)
-			shown_rolls = [r1, r2]
-			view.event(I18n.t("log.spellbook") % [p.display_name(), r1, r2, raw])
-			print("Книга заклинаний: %s (%d, %d -> %d)" % [p.display_name(), r1, r2, raw])
-		else:
-			raw = _base_roll()
-			shown_rolls = [raw]
-		var chosen_raw: int = raw
-		if is_turn_roll and p.double_next_roll:
-			p.double_next_roll = false
-			doubled = true
-			raw *= 2
-			view.event(I18n.t("log.double") % [p.display_name(), raw])
-			print("Двойной дракон: %s удвоил бросок до %d" % [p.display_name(), raw])
-		var result: int = maxi(0, raw + p.dice_modifier) # минимум после модификаторов — 0
-		if is_turn_roll:
-			await view.show_turn_roll(player_idx, shown_rolls, chosen_raw, doubled, result)
-
-		# Проверка реактивной способности Фатиха у противника
-		if opp.hero_id == "fatih" and opp.hero_uses > 0:
-			var mod_note := I18n.t("modal.mod_note") % p.dice_modifier if p.dice_modifier != 0 else ""
-			var opts := [
-				{"label": I18n.t("modal.force_reroll") % opp.hero_uses, "value": true},
-				{"label": I18n.t("modal.keep") % result, "value": false}
-			]
-			var ans = await view.ask({"kind": "reroll", "result": result, "auto": result >= 5},
-				I18n.t("modal.reroll_title") % opp.display_name(), I18n.t("modal.reroll_desc") % [p.display_name(), result, mod_note], opts, opp_idx)
-			var reroll: bool = (ans == true)
-
-			if reroll:
-				opp.hero_uses -= 1
-				if await _hero_negated(opp_idx):
-					print("Переброс Фатиха отменён Щитом героя, остаётся %d" % result)
-				else:
-					_stat("hero:fatih")
-					_count_stat("hero_powers", opp_idx)
-					_log_event("hero", opp_idx, "fatih")
-					view.event(I18n.t("log.reroll") % result)
-					view.hero_action(opp_idx)
-					print("Фатих заставил %s перебросить %d (ост. зарядов: %d)" % [p.display_name(), result, opp.hero_uses])
-					await view.pause(0.7)
-					continue
-
-		return result
-	return 1
 
 # Ход: бросок идёт на обычном виде карты, камера приближается к герою уже при движении (_move_player_to)
 func _execute_turn() -> void:
@@ -2320,131 +2240,16 @@ func _resolve_destination(player_idx: int, new_step: int, is_teleport: bool = fa
 	return MoveRules.resolve_destination(state, player_idx, new_step, is_teleport)
 
 func _move_player_to(player_idx: int, new_step: int, is_teleport: bool = false, chain_depth: int = 0) -> void:
-	if game_over or chain_depth > MAX_CHAIN_DEPTH:
-		return
-	await view.zoom_begin(player_idx)
-	await _move_player_body(player_idx, new_step, is_teleport, chain_depth)
-	await view.zoom_end()
+	await MoveRules.move_player_to(ctx, player_idx, new_step, is_teleport, chain_depth)
+
 
 func _move_player_body(player_idx: int, new_step: int, is_teleport: bool = false, chain_depth: int = 0) -> void:
-	if game_over or chain_depth > MAX_CHAIN_DEPTH:
-		return
+	await MoveRules.move_player_body(ctx, player_idx, new_step, is_teleport, chain_depth)
 
-	var p: PlayerState = players[player_idx]
-	var opp_idx: int = 1 - player_idx
-	var opp: PlayerState = players[opp_idx]
-	var old_step: int = p.step
-	var max_index: int = p.route.size() - 1
-	var effect_id: String = _move_effect
-	_move_effect = "" # цепочка клеток (телепорт, отбрасывание) идёт уже без эффекта артефакта
-	var dest: Dictionary = _resolve_destination(player_idx, new_step, is_teleport)
-	new_step = dest["step"]
-	var via_portal: bool = dest["via_portal"]
-	if dest["blocked"]:
-		view.event(I18n.t("log.stopped") % [p.display_name(), new_step])
-		print("Чарли заблокировал проход %s на клетке %d" % [p.display_name(), new_step])
-		if new_step != old_step:
-			await view.delay(0.4)
 
-	# Движения нет (0 шагов, полная блокировка, упор в границу) — эффект клетки повторно не срабатывает
-	if new_step == old_step:
-		return
-
-	view.event(I18n.t("log.moved") % [p.display_name(), old_step, new_step])
-
-	if via_portal:
-		# 1) дойти (или прыгнуть) до 33, 2) перенос на 34, 3) сразу выбор артефакта, 4) дошагать остаток
-		view.follow(player_idx, GameData.PORTAL_FROM)
-		if is_teleport:
-			await view.jump(player_idx, GameData.PORTAL_FROM)
-		else:
-			await view.walk(player_idx, old_step, GameData.PORTAL_FROM)
-		await view.portal_out(player_idx)
-		view.event(I18n.t("log.portal") % [p.display_name(), GameData.PORTAL_TO])
-		print("Портал: %s (%d -> %d)" % [p.display_name(), GameData.PORTAL_FROM, GameData.PORTAL_TO])
-		_stat("portal")
-		await view.delay(0.5)
-		view.camera_to_dungeon(player_idx)
-		await view.portal_in(player_idx)
-		p.step = GameData.PORTAL_TO
-		await _grant_artifact_choice(player_idx, I18n.t("draft.portal_title") % [GameData.PORTAL_FROM, GameData.PORTAL_TO, p.display_name()], false, true)
-		await view.walk(player_idx, GameData.PORTAL_TO, new_step)
-	elif is_teleport:
-		view.follow(player_idx, new_step)
-		await view.jump(player_idx, new_step)
-	else:
-		view.follow(player_idx, new_step)
-		await view.walk_or_effect(effect_id, player_idx, old_step, new_step)
-
-	p.step = new_step
-	await _arrive_at_cell(player_idx, chain_depth)
-
-# Всё, что происходит, когда герой встал на клетку p.step: победа, «Шаг в тени», ловушки, чудища, эффект клетки.
-# Общая часть обычного движения и обмена местами («Гарпун клана Ветвей»).
 func _arrive_at_cell(player_idx: int, chain_depth: int = 0) -> void:
-	var p: PlayerState = players[player_idx]
-	var opp_idx: int = 1 - player_idx
-	var opp: PlayerState = players[opp_idx]
-	var max_index: int = p.route.size() - 1
-	if p.king_attacked and GameData.monster_at(p.step) != "abyss_king":
-		p.king_attacked = false # вышел за клетки логова: Король снова может напасть
+	await MoveRules.arrive_at_cell(ctx, player_idx, chain_depth)
 
-	# Проверка победы
-	if p.step >= max_index:
-		game_over = true
-		await view.victory(player_idx) # салют, кубок, строка в ленту, экран победы, удаление сохранения
-		print("ПОБЕДА: %s достиг клетки %d" % [p.display_name(), p.step])
-		return
-
-	# Срабатывание «Шага в тени» Джейн после перемещения цели
-	if opp.shadow_active and p.step >= GameData.SHARED_START:
-		opp.shadow_active = false
-		var shadow_dest: int = maxi(0, p.step - 1)
-		view.event(I18n.t("log.shadow_move") % [opp.display_name(), shadow_dest])
-		print("Джейн переносится вслед за %s на клетку %d" % [p.display_name(), shadow_dest])
-		view.hero_flash(opp_idx, Color("#3A1F5C"), 40.0, 0.45)
-		await view.pause(0.6)
-		await _move_player_to(opp_idx, shadow_dest, true, chain_depth + 1)
-		if game_over:
-			return
-
-	# Проверка скелетов Скайрона
-	for trap in traps:
-		if trap["cell"] == p.step and trap["owner"] != player_idx:
-			_remove_trap(trap)
-			_count_stat("traps_triggered", player_idx)
-			view.fx_flash(player_idx, p.step, Color("#FF7A59") if trap["kind"] == "skeleton" else Color("#C58CFF"), 40.0, 0.4)
-			view.hero_hit(player_idx, trap["kind"] == "joker")
-			if trap["kind"] == "joker":
-				p.skip_turns += 2
-				view.event(I18n.t("log.joker") % [p.step, p.display_name()])
-				print("Ловушка Джокера на %d: %s +2 пропуска" % [p.step, p.display_name()])
-				await view.pause(0.8)
-				break # герой остаётся на клетке: эффекты клетки и чудища ниже тоже срабатывают
-			view.event(I18n.t("log.skeleton") % [p.step, p.display_name()])
-			print("Скелет-ловушка на %d отбросил %s на -2" % [p.step, p.display_name()])
-			await view.pause(0.75)
-			await _move_player_to(player_idx, p.step - 2, false, chain_depth + 1)
-			return
-
-	# Чудища: каждая остановка на клетке логова. Ходящий может уйти до конца хода (атака в _end_turn),
-	# по не ходящему чудище бьёт сразу.
-	var monster_id: String = GameData.monster_at(p.step)
-	if not monster_id.is_empty():
-		if GameData.MONSTERS[monster_id].get("once", false) and p.king_attacked:
-			view.event(I18n.t("log.lair_spent") % [p.step, GameData.monster_name(monster_id), p.display_name()])
-			print("Логово «%s» (клетка %d): уже напал на %s, повторно не бьёт" % [GameData.MONSTERS[monster_id]["name"], p.step, p.display_name()])
-			return
-		if player_idx == current_turn:
-			_monster_pending = true
-			var m: Dictionary = GameData.MONSTERS[monster_id]
-			view.event(I18n.t("log.lair") % [p.step, GameData.monster_name(monster_id), m["skip"]])
-			print("Логово «%s» (клетка %d): %s может уйти до конца хода" % [m["name"], p.step, p.display_name()])
-		else:
-			await _monster_attack(player_idx, monster_id)
-		return
-
-	await _resolve_cell_effect(player_idx, chain_depth)
 
 # Плавная ходьба по клеткам от from_step до to_step (вперёд или назад)
 func _animate_walk(p: PlayerState, from_step: int, to_step: int) -> void:
@@ -2673,26 +2478,9 @@ func _animate_jump(p: PlayerState, to_step: int) -> void:
 	await tween.finished
 	await p.actor.play_teleport_in()
 
-# «Гарпун клана Ветвей»: герои меняются клетками общего трека. Потом для каждого срабатывает всё, что бывает при остановке
-# на клетке (ловушки, чудища, эффект клетки), сначала для того, кто сыграл артефакт. Обмен телепортом: порталом это не проход.
 func _swap_places(player_idx: int) -> void:
-	var p: PlayerState = players[player_idx]
-	var opp_idx: int = 1 - player_idx
-	var opp: PlayerState = players[opp_idx]
-	var a: int = p.step # клетка того, кто играет
-	var b: int = opp.step # клетка соперника
-	await view.zoom_begin(player_idx)
-	await view.swap_jumps(player_idx, a, b) # снаряд и одновременный прыжок обоих
-	p.step = b
-	opp.step = a
-	view.event(I18n.t("log.moved") % [p.display_name(), a, b])
-	view.event(I18n.t("log.moved") % [opp.display_name(), b, a])
-	print("Гарпун: %s и %s меняются местами (%d <-> %d)" % [p.display_name(), opp.display_name(), a, b])
-	await _arrive_at_cell(player_idx)
-	# если эффекты клетки уже сдвинули соперника с места обмена (например, отбросили), второй раз ничего не срабатывает
-	if not game_over and opp.step == a:
-		await _arrive_at_cell(opp_idx)
-	await view.zoom_end()
+	await MoveRules.swap_places(ctx, player_idx)
+
 
 # Короткая тряска камеры при ударе чудища
 func _shake_camera(strength: float = 7.0) -> void:
@@ -2715,133 +2503,24 @@ func _fx_monster_lunge(monster_id: String, target_pos: Vector2) -> void:
 		return
 	await world_animator.play_monster_attack(monster_id, target_pos)
 
-# Атака чудища по остановившемуся герою. Реакции: Щит героя (отражает), Шлем сомнений (на противника).
 func _monster_attack(player_idx: int, monster_id: String) -> void:
-	var p: PlayerState = players[player_idx]
-	var opp: PlayerState = players[1 - player_idx]
-	var m: Dictionary = GameData.MONSTERS[monster_id]
-	var skip: int = int(m["skip"])
+	await MonsterRules.attack(ctx, player_idx, monster_id)
 
-	_stat("monster:" + monster_id)
-	if m.get("once", false):
-		p.king_attacked = true # атака «потрачена», даже если её отразили или перенаправили
-	var reaction: String = await _monster_window(player_idx, monster_id)
-	if reaction == "negated":
-		await view.monster_shield(player_idx, monster_id)
-	else:
-		await view.monster_lunge(player_idx, monster_id)
-	if reaction == "negated":
-		view.event(I18n.t("log.monster_blocked") % GameData.monster_name(monster_id))
-		view.hero_flash(player_idx, Color("#6FB7FF"), 44.0, 0.5)
-		await view.pause(0.9)
-		return
-	if reaction == "redirected":
-		view.fx_bolt(player_idx, 1 - player_idx, Color("#B58CFF"))
-		view.hero_hit(1 - player_idx, true)
-		_count_stat("monster_hits", 1 - player_idx)
-		opp.skip_turns += skip
-		view.event(I18n.t("log.lasso") % [GameData.monster_name(monster_id), opp.display_name(), skip])
-		print("Шлем сомнений: «%s» перенаправлен на %s (+%d пропуск(а))" % [m["name"], opp.display_name(), skip])
-		await view.pause(0.9)
-		return
-
-	_count_stat("monster_hits", player_idx)
-	p.skip_turns += skip
-	view.hero_hit(player_idx, true)
-	view.shake()
-	view.event(I18n.t("log.monster_hit") % [p.step, GameData.monster_name(monster_id), p.display_name(), skip])
-	print("Чудище «%s» (клетка %d): %s +%d пропуск(а)" % [m["name"], p.step, p.display_name(), skip])
-	await view.pause(0.9)
 
 func _get_cell_effect(p: PlayerState) -> Dictionary:
 	return MoveRules.cell_effect(p)
 
 func _resolve_cell_effect(player_idx: int, chain_depth: int) -> void:
-	var p: PlayerState = players[player_idx]
-	var effect: Dictionary = _get_cell_effect(p)
-	if effect.is_empty():
-		return
-	
-	if effect.get("artifact", false):
-		await _grant_artifact_choice(player_idx, I18n.t("draft.cell_title") % [p.step, p.display_name()], false, p.step >= GameData.PORTAL_TO)
-	
-	if effect.has("skip"):
-		var amount: int = effect["skip"]
-		p.skip_turns += amount
-		view.event(I18n.t("log.cell_skip") % [p.step, p.display_name(), amount])
-		print("Клетка %d: %s +%d пропуск(а)" % [p.step, p.display_name(), amount])
-		await view.pause(0.9)
-		return
-	
-	if effect.has("teleport"):
-		var dest: int = effect["teleport"]
-		view.event(I18n.t("log.cell_tp") % [p.step, p.display_name(), dest])
-		print("Переход: %s (%d -> %d)" % [p.display_name(), p.step, dest])
-		await view.pause(0.75)
-		await _move_player_to(player_idx, dest, true, chain_depth + 1)
-		return
-	
-	if effect.has("push_enemy"):
-		var steps_back: int = effect["push_enemy"]
-		var opp_idx: int = 1 - player_idx
-		var opp: PlayerState = players[opp_idx]
-		view.cell_shot(player_idx, opp_idx) # клетки 53 и 75: стреляет катапульта / баллиста
-		view.event(I18n.t("log.cell_push") % [p.step, opp.display_name(), steps_back])
-		print("Отбрасывание: %s (кл. %d) толкает %s на -%d" % [p.display_name(), p.step, opp.display_name(), steps_back])
-		await view.pause(0.8)
-		await _move_player_to(opp_idx, opp.step - steps_back, false, chain_depth + 1)
-		return
-	
-	if effect.get("duel", false):
-		await _run_duel(player_idx, false, chain_depth)
+	await CellRules.resolve_cell_effect(ctx, player_idx, chain_depth)
+
 
 func _show_duel_dice(p_a: PlayerState, roll_a: int, p_b: PlayerState, roll_b: int, title: String = "") -> void:
 	if dice_overlay != null:
 		await dice_overlay.show_duel_roll(p_a.display_name(), _token_color(p_a), roll_a, p_b.display_name(), _token_color(p_b), roll_b, roll_a == roll_b, title)
 
 func _run_duel(initiator_idx: int, is_richard_duel: bool = false, chain_depth: int = 0) -> void:
-	var opp_idx: int = 1 - initiator_idx
-	var p_a: PlayerState = players[initiator_idx]
-	var p_b: PlayerState = players[opp_idx]
-	var title := I18n.t("duel.faith_bang") if is_richard_duel else I18n.t("duel.clash_bang")
-	
-	view.event(I18n.t("log.duel_roll") % title)
-	print("=== %s (инициатор: %s) ===" % [title, p_a.display_name()])
-	await view.pause(0.7)
-	
-	var roll_a: int = await _roll_dice_for(initiator_idx)
-	var roll_b: int = await _roll_dice_for(opp_idx)
-	await view.show_duel(initiator_idx, roll_a, opp_idx, roll_b, I18n.t("duel.faith") if is_richard_duel else I18n.t("duel.clash"))
-	
-	while roll_a == roll_b:
-		view.event(I18n.t("log.duel_tie") % [title, roll_a, roll_b])
-		print("  Ничья %d : %d — переброс" % [roll_a, roll_b])
-		await view.pause(0.75)
-		roll_a = await _roll_dice_for(initiator_idx)
-		roll_b = await _roll_dice_for(opp_idx)
-		await view.show_duel(initiator_idx, roll_a, opp_idx, roll_b, I18n.t("duel.faith") if is_richard_duel else I18n.t("duel.clash"))
-	
-	var winner_idx: int = initiator_idx if roll_a > roll_b else opp_idx
-	var loser_idx: int = opp_idx if roll_a > roll_b else initiator_idx
-	var winner_roll: int = maxi(roll_a, roll_b)
-	var loser_roll: int = mini(roll_a, roll_b)
-	
-	var win_move: int = 3 if is_richard_duel else winner_roll
-	var lose_move: int = 3 if is_richard_duel else loser_roll
-	
-	_count_stat("duels_won", winner_idx)
-	var winner: PlayerState = players[winner_idx]
-	var loser: PlayerState = players[loser_idx]
-	
-	view.event("%s %s (%d) > %s (%d)" % [title, winner.display_name(), winner_roll, loser.display_name(), loser_roll])
-	print("  Итог: %s (+%d) победил %s (-%d)" % [winner.display_name(), win_move, loser.display_name(), lose_move])
-	await view.pause(0.95)
-	
-	await _move_player_to(winner_idx, winner.step + win_move, false, chain_depth + 1)
-	if game_over:
-		return
-	
-	await _move_player_to(loser_idx, loser.step - lose_move, false, chain_depth + 1)
+	await CellRules.run_duel(ctx, initiator_idx, is_richard_duel, chain_depth)
+
 
 # Расстояние между героями на общем треке (клетки 32–90). -1, если кто-то из них ещё на личной ветке:
 # левая и правая ветки — разные дорожки, герои на них не пересекаются.
@@ -2861,7 +2540,8 @@ func _voodoo_blocks(player_idx: int) -> bool:
 	return ArtifactRules.voodoo_blocks(state, player_idx)
 
 func _spawn_trap(cell_idx: int, owner_idx: int, kind: String) -> void:
-	traps.append({"cell": cell_idx, "owner": owner_idx, "kind": kind, "node": view.trap_marker(cell_idx, owner_idx, kind)})
+	TrapRules.spawn(ctx, cell_idx, owner_idx, kind)
+
 
 # Значок ловушки на карте (показ); правила знают о ловушке только запись в traps
 func _make_trap_marker(cell_idx: int, owner_idx: int, kind: String) -> Node2D:
@@ -3035,67 +2715,13 @@ func _artifact_negated(actor_idx: int, aid: String) -> bool:
 		return true
 	return false
 
-# Реакция на способность героя hero_owner_idx, направленную на соперника: «Щит героя» отменяет её.
 func _hero_negated(hero_owner_idx: int) -> bool:
-	var victim_idx: int = 1 - hero_owner_idx
-	var victim: PlayerState = players[victim_idx]
-	var ability: String = GameData.hero_ability(players[hero_owner_idx].hero_id)
+	return await ReactionRules.hero_negated(ctx, hero_owner_idx)
 
-	if victim.shield_active:
-		victim.shield_active = false
-		view.event(I18n.t("log.shield_art") % ability)
-		print("Щит героя (%s) отразил способность «%s»" % [victim.display_name(), ability])
-		await view.shield(victim_idx, hero_owner_idx, false)
-		await view.pause(0.8)
-		return true
-	if not ("hero_shield" in victim.artifacts):
-		return false
 
-	var opts: Array = [
-		{"label": I18n.t("react.shield") % ability, "value": "hero_shield"},
-		{"label": I18n.t("react.pass"), "value": "__pass__"},
-	]
-	var ans = await view.ask({"kind": "reaction"}, I18n.t("react.title") % victim.display_name(),
-		I18n.t("react.hero_desc") % [players[hero_owner_idx].display_name(), ability], opts, victim_idx)
-	if ans == "hero_shield":
-		_consume_artifact(victim_idx, "hero_shield")
-		view.event(I18n.t("log.shield_art") % ability)
-		await view.shield(victim_idx, hero_owner_idx, false)
-		await view.pause(0.8)
-		return true
-	return false
-
-# Реакция на атаку чудища по игроку victim_idx. Возвращает "negated" (Щит героя),
-# "redirected" (Шлем сомнений) или "" (реакции нет).
 func _monster_window(victim_idx: int, monster_id: String) -> String:
-	var victim: PlayerState = players[victim_idx]
-	var m: Dictionary = GameData.MONSTERS[monster_id]
+	return await MonsterRules.window(ctx, victim_idx, monster_id)
 
-	if victim.shield_active:
-		victim.shield_active = false
-		print("Щит героя (%s) отразил атаку чудища «%s»" % [victim.display_name(), m["name"]])
-		return "negated"
-
-	var opts: Array = []
-	if _voodoo_blocks(victim_idx): # Кукла Вуду: в свой ход артефакты не играются, в том числе в ответ на удар чудища
-		return ""
-	if "hero_shield" in victim.artifacts:
-		opts.append({"label": I18n.t("react.shield_monster"), "value": "hero_shield"})
-	if "void_lasso" in victim.artifacts:
-		opts.append({"label": I18n.t("react.lasso"), "value": "void_lasso"})
-	if opts.is_empty():
-		return ""
-	opts.append({"label": I18n.t("react.pass"), "value": "__pass__"})
-
-	var ans = await view.ask({"kind": "reaction"}, I18n.t("react.title") % victim.display_name(),
-		I18n.t("react.monster_desc") % [GameData.monster_name(monster_id), m["skip"]], opts, victim_idx, view.monster_art(monster_id))
-	if ans == "hero_shield":
-		_consume_artifact(victim_idx, "hero_shield")
-		return "negated"
-	if ans == "void_lasso":
-		_consume_artifact(victim_idx, "void_lasso")
-		return "redirected"
-	return ""
 
 # Окно реакции перед броском игрока roller_idx: соперник может сыграть «Сферу безмолвия»
 # (отменить ход) или «Корону власти» (пропуск 2 ходов). Реакций можно сыграть несколько подряд.
