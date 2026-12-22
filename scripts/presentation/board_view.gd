@@ -25,11 +25,11 @@ static func _values(options: Array) -> Array:
 # --- лента событий и паузы ---
 func event(text: String) -> void:
 	_log("event", [text])
-	board._push_event(text)
+	board.feed.push(text)
 
 func pause(seconds: float) -> void:
 	_log("pause", [seconds])
-	await board._wait_readable(seconds * board.PAUSE_K, board._take_event_text())
+	await board._wait_readable(seconds * board.PAUSE_K, board.feed.take_text())
 
 func wait(seconds: float) -> void:
 	_log("wait", [seconds])
@@ -41,7 +41,7 @@ func delay(seconds: float) -> void:
 
 func forget_event() -> void:
 	_log("forget_event", [])
-	board._take_event_text()
+	board.feed.take_text()
 
 func draft_pause(player_idx: int) -> void:
 	_log("draft_pause", [player_idx])
@@ -216,10 +216,10 @@ func victory(idx: int) -> void:
 		if board.world_animator != null:
 			board.world_animator.play_victory() # кубок вспыхивает; экран победы — после короткой паузы (тап пропускает)
 			await board._wait_readable(1.8)
-	board._push_event(I18n.t("log.won") % p.display_name())
+	board.feed.push(I18n.t("log.won") % p.display_name())
 	board.highlight_layer.clear()
-	board._close_player_info()
-	board._show_victory(p)
+	board.player_info.close()
+	board.victory.show(p)
 	# и под автотестом: сохранение могло остаться от ручной части той же партии
 	if board.net == null:
 		SaveManager.delete() # партия окончена — «Продолжить» больше не нужно
@@ -268,7 +268,7 @@ func artifact_pick_begin(idx: int, starter: bool) -> String:
 		var hero: String = board.players[idx].hero_id
 		board._starter_line = I18n.t("draft.player_line") % [idx + 1, GameData.hero_short(hero).get_slice(" (", 0)]
 		board._starter_portrait = ArtAssets.hero_portrait(hero)
-	if board._starter_choice and board._onboarding_enabled():
+	if board._starter_choice and board.onboarding.enabled():
 		desc = I18n.t("draft.pick_start")
 	return desc
 

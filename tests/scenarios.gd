@@ -276,7 +276,7 @@ func _t_monsters() -> void:
 	await board._move_player_to(0, 45)
 	await board._move_player_to(0, 66)
 	await board._end_turn()
-	_check(p0.skip_turns == 2 and board.recent_events.any(func(e): return e["text"].begins_with("Клетка 66: Рождённый")),
+	_check(p0.skip_turns == 2 and board.feed.recent_events.any(func(e): return e["text"].begins_with("Клетка 66: Рождённый")),
 		"из логова в другое логово: нападает чудище конечной клетки")
 
 	_setup(43, 10)
@@ -740,7 +740,7 @@ func _t_cell_waits() -> void:
 	await board._end_turn()
 	_check(board.game_over and p1.step == GameData.FINISH_STEP, "поединок в конце хода довёл соперника до финиша")
 	board.game_over = false
-	board.victory_overlay.visible = false
+	board.victory.overlay.visible = false
 	_setup(36, 80)
 	await board._move_player_to(0, 39)
 	_give(1, "silence_sphere")
@@ -1057,7 +1057,7 @@ func _t_voodoo_and_harpoon() -> void:
 	p1.voodoo = false
 	_check(board.state_hash() != hash_cursed, "запрет входит в отпечаток партии")
 	p1.voodoo = true
-	var info: Dictionary = board._player_info(1)
+	var info: Dictionary = board.player_info.info_of(1)
 	_check(str(info).contains(I18n.t("status.voodoo")), "в карточке игрока виден запрет")
 	_give(0, "voodoo_doll")
 	_check(board._artifact_hint(0, "voodoo_doll") != "", "подсказка куклы есть")
@@ -1241,8 +1241,8 @@ func _t_cinematic_view() -> void:
 
 	_setup(88, 10) # победа: салют, кубок, экран победы
 	await board._move_player_to(0, 90)
-	_check(board.game_over and board.victory_overlay.visible, "победа с эффектами: экран победы открыт")
-	board.victory_overlay.visible = false
+	_check(board.game_over and board.victory.overlay.visible, "победа с эффектами: экран победы открыт")
+	board.victory.overlay.visible = false
 	board.game_over = false
 	board.force_cinematic = false
 	_setup(40, 50) # быстрый режим возвращается и у живой карты
@@ -1471,22 +1471,22 @@ func _t_stage1_navigation() -> void:
 	_check(board.draft_menu_button != null and not board.draft_menu_button.visible and not board._in_draft, "кнопка «В главное меню» видна только на драфте")
 	print("== Подсказки по клеткам")
 	_setup(0, 0)
-	var info: Dictionary = board._cell_info(16, "left")
+	var info: Dictionary = board.cell_hints.cell_info(16, "left")
 	_check("Поединок" in " ".join(info["effects"]), "клетка 16 левой ветки — поединок")
-	info = board._cell_info(16, "right")
+	info = board.cell_hints.cell_info(16, "right")
 	_check("отходит" in " ".join(info["effects"]), "клетка 16 правой ветки — отбрасывание")
-	info = board._cell_info(33, "shared")
+	info = board.cell_hints.cell_info(33, "shared")
 	_check("Портал" in " ".join(info["effects"]) and info["zone"] == "Гора", "клетка 33 — портал, зона Гора")
-	info = board._cell_info(45, "shared")
+	info = board.cell_hints.cell_info(45, "shared")
 	_check("Паук" in " ".join(info["effects"]) and info["zone"] == "Подземелье", "клетка 45 — логово паука, Подземелье")
-	info = board._cell_info(7, "shared")
+	info = board.cell_hints.cell_info(7, "shared")
 	_check(info["effects"].size() == 1 and "Обычная" in info["effects"][0], "пустая клетка — «Обычная клетка»")
 	board._spawn_trap(50, 0, "joker")
-	info = board._cell_info(50, "shared")
+	info = board.cell_hints.cell_info(50, "shared")
 	_check(info["traps"].size() == 1 and "Джокера" in info["traps"][0], "подсказка показывает Ловушку Джокера на клетке 50")
-	var hit: Dictionary = board._cell_at(p0.route[40])
+	var hit: Dictionary = board.cell_hints.cell_at(p0.route[40])
 	_check(hit.get("idx", -1) == 40 and hit.get("lane", "") == "shared", "тап по кружку находит клетку общего трека")
-	_check(board._cell_at(Vector2(-5000, -5000)).is_empty(), "тап мимо кружков ничего не находит")
+	_check(board.cell_hints.cell_at(Vector2(-5000, -5000)).is_empty(), "тап мимо кружков ничего не находит")
 	board._clear_traps()
 
 	print("== Энциклопедия и памятка")
@@ -1800,18 +1800,18 @@ func _t_player_info() -> void:
 	p1.shield_active = true
 	p1.fixed_roll = 4
 	board._spawn_trap(50, 1, "joker")
-	var info: Dictionary = board._player_info(1)
+	var info: Dictionary = board.player_info.info_of(1)
 	_check(info["artifacts"].size() == 2 and "заряды: 2" in info["artifacts"][0]["title"], "артефакты противника открыты, с зарядами")
 	var text: String = " ".join(info["statuses"] + info["traps"])
 	_check("-1" in text and "Щит" in text and "будет 4" in text and "50" in text, "статусы и ловушки перечислены")
 	_check(info["step"] == 45 and info["distance"] == 5 and info["side"] == "Правая" and info["zone"] == "Подземелье", "клетка, дистанция, ветка и зона")
-	_check(board._token_at(p1.sprite.global_position) == 1, "тап по фишке находит игрока")
+	_check(board.player_info.token_at(p1.sprite.global_position) == 1, "тап по фишке находит игрока")
 	p0.sprite.global_position = p1.sprite.global_position
-	_check(board._token_at(p1.sprite.global_position) == 1, "две фишки рядом: приоритет у противника")
+	_check(board.player_info.token_at(p1.sprite.global_position) == 1, "две фишки рядом: приоритет у противника")
 	board.is_modal_open = false
-	board._show_player_info(1)
-	_check(board._info_popup != null, "окно сведений открывается")
-	board._close_player_info()
+	board.player_info.show(1)
+	_check(board.player_info.popup != null, "окно сведений открывается")
+	board.player_info.close()
 	board._clear_traps()
 
 # Подсветка героя: цвет игрока, плавная передача хода, контур по кадру каждой анимации, дым и портал
@@ -2322,7 +2322,7 @@ func _t_poison_arrow() -> void:
 # Клетка 30: выбор артефакта → «Между собойчик» → применение артефакта в POST_MOVE
 func _t_cell_30() -> void:
 	print("== Клетка 30: артефакт → Между собойчик → POST_MOVE")
-	var fx: Array = board._cell_info(30, "left")["effects"]
+	var fx: Array = board.cell_hints.cell_info(30, "left")["effects"]
 	var ia: int = -1
 	var id: int = -1
 	for i in fx.size():
@@ -2333,7 +2333,7 @@ func _t_cell_30() -> void:
 	_check(ia >= 0 and id > ia, "подсказка клетки: артефакт идёт раньше Между собойчика (%s)" % str(fx))
 	_human(true)
 	_setup(27, 60)
-	board.recent_events.clear()
+	board.feed.recent_events.clear()
 	_rolls([3, 2, 1]) # ход; Между собойчик: игрок 0 — 2, игрок 1 — 1
 	board._execute_turn() # окно выбора артефакта человеку: отвечаем сигналом, как нажатием
 	for i in 600:
@@ -2354,8 +2354,8 @@ func _t_cell_30() -> void:
 	await board._end_turn()
 	var got: int = -1
 	var duel: int = -1
-	for i in board.recent_events.size():
-		var t: String = board.recent_events[i]["text"]
+	for i in board.feed.recent_events.size():
+		var t: String = board.feed.recent_events[i]["text"]
 		if got < 0 and "получил" in t:
 			got = i
 		if duel < 0 and "Между собойчик" in t:
@@ -2374,15 +2374,15 @@ func _t_build_stamp() -> void:
 func _t_event_feed() -> void:
 	print("== Лента событий")
 	_setup(10, 12)
-	board.recent_events.clear()
+	board.feed.recent_events.clear()
 	var log_before: int = board.event_log.size()
 	for i in 25:
-		board._push_event("событие %d" % i)
-	_check(board.recent_events.size() == 20 and board.status_label.text == "событие 24", "в памяти 20 записей, в плашке последняя")
-	board._toggle_event_feed()
-	_check(board._event_panel.visible and board._event_rows.get_child_count() == 5, "раскрытая панель показывает 5 строк")
-	board._toggle_event_feed()
-	_check(not board._event_panel.visible, "панель сворачивается")
+		board.feed.push("событие %d" % i)
+	_check(board.feed.recent_events.size() == 20 and board.status_label.text == "событие 24", "в памяти 20 записей, в плашке последняя")
+	board.feed.toggle()
+	_check(board.feed.panel.visible and board.feed.rows.get_child_count() == 5, "раскрытая панель показывает 5 строк")
+	board.feed.toggle()
+	_check(not board.feed.panel.visible, "панель сворачивается")
 	_check(board.event_log.size() == log_before, "event_log лента не трогает")
 	_give(0, "pathfinder_boots")
 	var e: Dictionary = board.event_log.back()
@@ -2391,11 +2391,11 @@ func _t_event_feed() -> void:
 	_check(data["recent_events"].size() == 10, "в сохранение идут 10 записей")
 	var parsed: Dictionary = JSON.parse_string(JSON.stringify(data))
 	board._restore_state(parsed)
-	_check(board.recent_events.size() == 10 and board.recent_events.back()["text"] == "событие 24" and board.recent_events.back()["turn"] is int, "лента восстановлена")
+	_check(board.feed.recent_events.size() == 10 and board.feed.recent_events.back()["text"] == "событие 24" and board.feed.recent_events.back()["turn"] is int, "лента восстановлена")
 	parsed.erase("recent_events")
 	parsed.erase("turn_phase")
 	board._restore_state(parsed)
-	_check(board.recent_events.is_empty() and board.turn_phase == board.TurnPhase.PRE_ROLL, "старое сохранение читается: пустая лента, фаза до броска")
+	_check(board.feed.recent_events.is_empty() and board.turn_phase == board.TurnPhase.PRE_ROLL, "старое сохранение читается: пустая лента, фаза до броска")
 	p0 = board.players[0]
 	p1 = board.players[1]
 
@@ -2528,7 +2528,7 @@ func _tick(seconds: float) -> void:
 	board._process(seconds * Engine.time_scale)
 
 func _timed_out_events() -> int:
-	return board.recent_events.filter(func(e): return e["text"].begins_with("Время реакции вышло:")).size()
+	return board.feed.recent_events.filter(func(e): return e["text"].begins_with("Время реакции вышло:")).size()
 
 func _t_timer_own_windows() -> void:
 	# окно героя и выбор клетки скелета до броска
@@ -2654,7 +2654,7 @@ func _t_online_timers(session: Node) -> void:
 	_check(board._reaction_time_left == 60.0, "на выбор в драфте 60 с, а не 15 с реакции")
 	_tick(1.0)
 	_check(board._modal_timer_box.visible and board._modal_timer_label.text.begins_with(I18n.t("timer.pick")), "в окне видна подпись «время на выбор»")
-	var fired: int = board.recent_events.filter(func(e): return e["text"].begins_with(I18n.t("timer.pick_over").get_slice("%", 0))).size()
+	var fired: int = board.feed.recent_events.filter(func(e): return e["text"].begins_with(I18n.t("timer.pick_over").get_slice("%", 0))).size()
 	_tick(30.0)
 	_check(board.is_modal_open and absf(board._reaction_time_left - 29.0) < 0.5, "отсчёт идёт, окно ещё открыто")
 	_tick(31.0)
@@ -2663,7 +2663,7 @@ func _t_online_timers(session: Node) -> void:
 			break
 		await process_frame
 	_check(not board.is_modal_open, "по истечении времени окно закрыто")
-	var after: int = board.recent_events.filter(func(e): return e["text"].begins_with(I18n.t("timer.pick_over").get_slice("%", 0))).size()
+	var after: int = board.feed.recent_events.filter(func(e): return e["text"].begins_with(I18n.t("timer.pick_over").get_slice("%", 0))).size()
 	_check(after == fired + 1, "истечение времени на выбор записано в ленту")
 
 	# чужое окно и обычная локальная партия таймера выбора не имеют
@@ -2712,7 +2712,7 @@ func _t_timer_indicator(session: Node) -> void:
 			break
 		await process_frame
 
-	board._on_pause_pressed()
+	board.pause_menu.open()
 	_check(board.is_modal_open and not board._modal_timer_box.visible, "в паузе индикатора нет")
 	board._modal_selected.emit("resume")
 
@@ -2768,7 +2768,7 @@ func _t_turn_timer() -> void:
 	await _wait_idle(1)
 	_check(p0.step == 13 and board.current_turn == 1 and board.turn_phase == board.TurnPhase.PRE_ROLL, "таймаут до броска: автоход и конец хода")
 	_check(p0.artifacts.size() == 2 and p0.hero_uses == 1 and not board.modal_overlay.visible, "артефакты и сила не использованы")
-	_check(board.recent_events.any(func(e): return e["text"].begins_with("Время вышло! Автоход:")), "таймаут записан в ленту")
+	_check(board.feed.recent_events.any(func(e): return e["text"].begins_with("Время вышло! Автоход:")), "таймаут записан в ленту")
 
 	_setup(10, 80)
 	_rolls([1])
@@ -2872,13 +2872,13 @@ func _t_hero_panel() -> void:
 
 	# соперник: только просмотр
 	board.hud.opponent_pressed.emit()
-	_check(not board.is_modal_open and board._info_popup != null and "spellbook" in p1.artifacts and p1.hero_uses == 1,
+	_check(not board.is_modal_open and board.player_info.popup != null and "spellbook" in p1.artifacts and p1.hero_uses == 1,
 		"кнопка соперника открывает просмотр без действий")
-	board._close_player_info()
+	board.player_info.close()
 	p0.is_ai = true
 	board.hud.inventory_pressed.emit()
-	_check(not board.is_modal_open and board._info_popup != null, "в ход ИИ — только просмотр")
-	board._close_player_info()
+	_check(not board.is_modal_open and board.player_info.popup != null, "в ход ИИ — только просмотр")
+	board.player_info.close()
 	p0.is_ai = false
 
 	# кто где: справа свой герой, слева соперник
@@ -3000,10 +3000,10 @@ func _t_responsive_ui() -> void:
 		for ov in [settings, enc, guide]:
 			root.add_child(ov)
 		board.modal_overlay.visible = true
-		board.victory_overlay.visible = true
+		board.victory.overlay.visible = true
 		await _frames()
 
-		var overlays := {"модалка": board.modal_overlay, "победа": board.victory_overlay,
+		var overlays := {"модалка": board.modal_overlay, "победа": board.victory.overlay,
 			"настройки": settings, "энциклопедия": enc, "памятка": guide}
 		for title in overlays:
 			var ov: Control = overlays[title]
@@ -3026,7 +3026,7 @@ func _t_responsive_ui() -> void:
 		for n in [menu, settings, enc, guide]:
 			n.queue_free()
 		board.modal_overlay.visible = false
-		board.victory_overlay.visible = false
+		board.victory.overlay.visible = false
 
 		_check(not board.view_menu.visible, "%d: в обычной игре кнопок обзора нет" % h)
 		var left: Rect2 = board.hud.get_node("%LeftHeroButton").get_global_rect()
@@ -3060,11 +3060,11 @@ func _t_responsive_ui() -> void:
 		board.modal_picks_cells = false
 		board._refresh_view_ui()
 
-		board._show_player_info(1)
+		board.player_info.show(1)
 		await _frames()
-		_check(board._info_popup != null and _inside_safe(_window_of(board._info_popup).get_global_rect(), screen), "%d: сведения об игроке в безопасной зоне" % h)
-		_check(board._info_popup.find_child("Art", true, false) != null, "%d: в сведениях есть портрет" % h)
-		board._close_player_info()
+		_check(board.player_info.popup != null and _inside_safe(_window_of(board.player_info.popup).get_global_rect(), screen), "%d: сведения об игроке в безопасной зоне" % h)
+		_check(board.player_info.popup.find_child("Art", true, false) != null, "%d: в сведениях есть портрет" % h)
+		board.player_info.close()
 
 	UITheme.safe_area_override = Vector4(-1, -1, -1, -1)
 	SaveManager.force_enabled = false
@@ -3138,18 +3138,18 @@ func _t_victory_screen() -> void:
 	_setup(90, 40)
 	board.match_stats["duels_won"] = [3, 7]
 	board.turn_count = 25
-	board._show_victory(p0)
-	_check(board.victory_header.text == "ПОБЕДА" and board.victory_desc.text == "Достиг клетки 90 за 25 ходов", "шапка итогов")
+	board.victory.show(p0)
+	_check(board.victory.header.text == "ПОБЕДА" and board.victory.desc.text == "Достиг клетки 90 за 25 ходов", "шапка итогов")
 	_check([1, 3, 11, 34].map(board._turns_word) == ["ход", "хода", "ходов", "хода"], "склонение слова «ход»")
-	var cells: Array = board.victory_stats_grid.get_children().map(func(c): return c.text)
+	var cells: Array = board.victory.stats_grid.get_children().map(func(c): return c.text)
 	var at: int = cells.find("Выиграно поединков")
 	_check(cells.size() == 30 and at > 0 and cells[at + 1] == "3" and cells[at + 2] == "7", "таблица: 9 строк по двум игрокам")
 	board.game_mode = "ai"
 	p1.is_ai = true
-	board._show_victory(p1)
-	_check(board.victory_header.text == "ПОРАЖЕНИЕ", "против ИИ победа бота — «ПОРАЖЕНИЕ»")
-	board._show_victory(p0)
-	_check(board.victory_header.text == "ПОБЕДА", "против ИИ победа человека — «ПОБЕДА»")
+	board.victory.show(p1)
+	_check(board.victory.header.text == "ПОРАЖЕНИЕ", "против ИИ победа бота — «ПОРАЖЕНИЕ»")
+	board.victory.show(p0)
+	_check(board.victory.header.text == "ПОБЕДА", "против ИИ победа человека — «ПОБЕДА»")
 	p1.is_ai = false
 	board.game_mode = "hotseat"
 
@@ -3160,14 +3160,14 @@ func _t_victory_screen() -> void:
 		root.size = Vector2i(1080, h)
 		root.content_scale_size = Vector2i(1080, h)
 		call_group("safe_area", "refresh")
-		board.victory_overlay.visible = true
+		board.victory.overlay.visible = true
 		await _frames()
 		var screen: Vector2 = root.get_visible_rect().size
-		var win: Rect2 = _window_of(board.victory_overlay).get_global_rect()
-		var buttons: Array = board.victory_overlay.find_children("*", "Button", true, false)
+		var win: Rect2 = _window_of(board.victory.overlay).get_global_rect()
+		var buttons: Array = board.victory.overlay.find_children("*", "Button", true, false)
 		_check(_inside_safe(win, screen) and buttons.size() == 3 and buttons.all(func(b): return _inside_safe(b.get_global_rect(), screen)),
 			"%d: окно победы и три кнопки в безопасной зоне (%s)" % [h, str(win)])
-	board.victory_overlay.visible = false
+	board.victory.overlay.visible = false
 	UITheme.safe_area_override = Vector4(-1, 0, 0, 0)
 	root.size = old_window
 	root.content_scale_size = old_size
@@ -3266,17 +3266,17 @@ func _t_onboarding() -> void:
 	var old_done: bool = session.onboarding_done
 	session.onboarding_done = false
 	_setup(0, 0)
-	board._reset_onboarding()
+	board.onboarding.reset()
 	var p0 = board.players[0]
 	var p1 = board.players[1]
 
 	# обычный headless: подсказок нет
 	_human(true)
 	board._prepare_turn_ui()
-	_check(board._onboarding_popup == null, "без принудительного флага в headless подсказок нет")
+	_check(board.onboarding.popup == null, "без принудительного флага в headless подсказок нет")
 
 	# «Рекомендуемый для новичка»
-	board.force_onboarding_in_tests = true
+	board.onboarding.force_in_tests = true
 	board._in_draft = true
 	board.available_artifacts.erase("pathfinder_boots")
 	board._grant_artifact_choice(0, "Стартовый артефакт", true)
@@ -3298,40 +3298,40 @@ func _t_onboarding() -> void:
 
 	# шаги
 	_setup(10, 10)
-	board._reset_onboarding()
+	board.onboarding.reset()
 	_human(true)
 	board._prepare_turn_ui()
 	await _frames()
-	_check(board._onboarding_step == "first_turn" and board._onboarding_popup.visible, "первый бросок: подсказка 1 / 3")
+	_check(board.onboarding.current_step == "first_turn" and board.onboarding.popup.visible, "первый бросок: подсказка 1 / 3")
 	var old_started: bool = board._game_started
 	var old_limit: int = session.turn_time_limit
 	session.turn_time_limit = 45
 	board._game_started = true
 	board.force_timer_in_tests = true
 	_check(not board._should_tick_turn_timer(), "пока подсказка открыта, таймер стоит")
-	var shown: Control = board._onboarding_popup
-	board._onboarding_popup = null
+	var shown: Control = board.onboarding.popup
+	board.onboarding.popup = null
 	_check(board._should_tick_turn_timer(), "без подсказки тот же таймер идёт")
-	board._onboarding_popup = shown
+	board.onboarding.popup = shown
 	board.force_timer_in_tests = false
 	board._game_started = old_started
 	session.turn_time_limit = old_limit
 	var map: Rect2 = board.hud.get_map_container().get_global_rect()
-	var win: Rect2 = _window_of(board._onboarding_popup).get_global_rect()
+	var win: Rect2 = _window_of(board.onboarding.popup).get_global_rect()
 	_check(map.encloses(win) and win.size.x <= 960.5, "плашка внутри области карты (%s)" % str(win))
-	board.dismiss_onboarding()
+	board.onboarding.dismiss()
 	board._prepare_turn_ui()
-	_check(board._onboarding_popup == null, "тот же шаг повторно не открывается")
+	_check(board.onboarding.popup == null, "тот же шаг повторно не открывается")
 	board.turn_phase = board.TurnPhase.POST_MOVE
 	board._prepare_turn_ui()
-	_check(board._onboarding_step == "first_post_move", "после хода: подсказка 2 / 3")
-	board.dismiss_onboarding()
+	_check(board.onboarding.current_step == "first_post_move", "после хода: подсказка 2 / 3")
+	board.onboarding.dismiss()
 	board.turn_phase = board.TurnPhase.PRE_ROLL
 	board.turn_count += 1
 	board.current_turn = 1
 	board._prepare_turn_ui()
-	_check(board._onboarding_step == "second_turn" and not session.onboarding_done, "второй ход: подсказка 3 / 3")
-	board.dismiss_onboarding()
+	_check(board.onboarding.current_step == "second_turn" and not session.onboarding_done, "второй ход: подсказка 3 / 3")
+	board.onboarding.dismiss()
 	_check(session.onboarding_done, "после «Понятно» на третьей подсказке обучение пройдено")
 
 	var lair: int = int(GameData.MONSTERS["spider"]["min"])
@@ -3341,25 +3341,25 @@ func _t_onboarding() -> void:
 	board.turn_phase = board.TurnPhase.POST_MOVE
 	board._monster_pending = true
 	board._prepare_turn_ui()
-	_check(board._onboarding_step == "first_lair", "первое логово: подсказка есть и после трёх шагов")
+	_check(board.onboarding.current_step == "first_lair", "первое логово: подсказка есть и после трёх шагов")
 	p0.step = 10
 	board._prepare_turn_ui()
-	_check(board._onboarding_popup == null, "ушёл из логова — подсказка убрана")
+	_check(board.onboarding.popup == null, "ушёл из логова — подсказка убрана")
 
 	# пропуск обучения
 	session.onboarding_done = false
-	board._reset_onboarding()
+	board.onboarding.reset()
 	_setup(10, 10)
 	_human(true)
 	board._prepare_turn_ui()
-	_check(board._onboarding_popup != null, "новая партия: подсказки снова")
-	board.skip_onboarding()
-	_check(board._onboarding_popup == null and session.onboarding_done, "«Пропустить обучение» закрывает и запоминает")
+	_check(board.onboarding.popup != null, "новая партия: подсказки снова")
+	board.onboarding.skip_all()
+	_check(board.onboarding.popup == null and session.onboarding_done, "«Пропустить обучение» закрывает и запоминает")
 	p0.step = lair
 	board.turn_phase = board.TurnPhase.POST_MOVE
 	board._monster_pending = true
 	board._prepare_turn_ui()
-	_check(board._onboarding_popup == null, "после пропуска не открывается и подсказка логова")
+	_check(board.onboarding.popup == null, "после пропуска не открывается и подсказка логова")
 
 	# настройки
 	var panel := SettingsPanel.new()
@@ -3372,9 +3372,9 @@ func _t_onboarding() -> void:
 	_check(session.onboarding_done, "настройки: выключены обратно")
 	panel.queue_free()
 
-	board.force_onboarding_in_tests = false
+	board.onboarding.force_in_tests = false
 	session.onboarding_done = old_done
-	board._reset_onboarding()
+	board.onboarding.reset()
 	_human(false)
 	board.current_turn = 0
 	_setup(0, 0)
@@ -3495,8 +3495,8 @@ func _t_localization() -> void:
 	var p0 = board.players[0]
 	var p1 = board.players[1]
 	var was := [p0.hero_id, p1.hero_id]
-	board.recent_events.clear()
-	board._refresh_event_feed()
+	board.feed.recent_events.clear()
+	board.feed.refresh()
 	var old_started: bool = board._game_started
 	board._game_started = true
 
@@ -3548,7 +3548,7 @@ func _t_localization() -> void:
 	var cells_ok: bool = true
 	for idx in range(0, 91):
 		for lane in (["left", "right"] if idx < 32 else ["shared"]):
-			var info: Dictionary = board._cell_info(idx, lane)
+			var info: Dictionary = board.cell_hints.cell_info(idx, lane)
 			cells_ok = cells_ok and _no_russian(str(info["title"]) + str(info["zone"]) + str(info["lane"]) + str(info["effects"]))
 	_check(cells_ok, "подсказки всех клеток по-английски")
 
@@ -3560,12 +3560,12 @@ func _t_localization() -> void:
 	SaveManager.force_enabled = false
 
 	_give(1, "spellbook")
-	_check(_no_russian(str(board._player_info(1))), "сведения об игроке по-английски")
-	board._show_player_info(1)
-	_check(_russian_texts(board._info_popup).is_empty(), "окно соперника без кириллицы: %s" % str(_russian_texts(board._info_popup)))
-	board._close_player_info()
-	board._show_victory(p1)
-	_check(_russian_texts(board.victory_overlay).is_empty() and board.victory_header.text == "DEFEAT", "экран победы по-английски: %s" % str(_russian_texts(board.victory_overlay)))
+	_check(_no_russian(str(board.player_info.info_of(1))), "сведения об игроке по-английски")
+	board.player_info.show(1)
+	_check(_russian_texts(board.player_info.popup).is_empty(), "окно соперника без кириллицы: %s" % str(_russian_texts(board.player_info.popup)))
+	board.player_info.close()
+	board.victory.show(p1)
+	_check(_russian_texts(board.victory.overlay).is_empty() and board.victory.header.text == "DEFEAT", "экран победы по-английски: %s" % str(_russian_texts(board.victory.overlay)))
 	# бот читает вид вопроса, а не текст окна, поэтому язык ему не важен
 	_check(BotAI.pick(board, 1, {"kind": "reroll", "result": 6}, [{"label": "y", "value": true}, {"label": "n", "value": false}]) == true, "бот отвечает на переброс и на EN")
 	p1.is_ai = false
@@ -3585,10 +3585,10 @@ func _t_localization() -> void:
 		root.size = Vector2i(1080, h)
 		root.content_scale_size = Vector2i(1080, h)
 		call_group("safe_area", "refresh")
-		board.victory_overlay.visible = true
+		board.victory.overlay.visible = true
 		await _frames()
 		var screen: Vector2 = root.get_visible_rect().size
-		for pair in [["окно героя", board.modal_overlay], ["победа", board.victory_overlay], ["настройки", settings], ["памятка", guide], ["энциклопедия", enc]]:
+		for pair in [["окно героя", board.modal_overlay], ["победа", board.victory.overlay], ["настройки", settings], ["памятка", guide], ["энциклопедия", enc]]:
 			var win: Rect2 = _window_of(pair[1]).get_global_rect()
 			var buttons: Array = pair[1].find_children("*", "Button", true, false).filter(func(b): return b.is_visible_in_tree() and not _inside_scroll(b))
 			_check(_inside_safe(win, screen) and buttons.all(func(b): return win.encloses(b.get_global_rect())), "EN %d: %s в границах (%s)" % [h, pair[0], str(win)])
@@ -3609,7 +3609,7 @@ func _t_localization() -> void:
 
 	for n in [menu, settings, guide, enc]:
 		n.queue_free()
-	board.victory_overlay.visible = false
+	board.victory.overlay.visible = false
 	session.language = old_language
 	TranslationServer.set_locale("ru")
 	board._game_started = old_started
@@ -3714,7 +3714,7 @@ func _t_ios_readiness() -> void:
 	rel.pressed = false
 	rel.position = tap
 	board._on_map_input(rel)
-	_check(board._touches.is_empty() and board._pinch_dist == 0.0 and board._cell_popover == null, "после жеста подсказка клетки не открывается")
+	_check(board._touches.is_empty() and board._pinch_dist == 0.0 and board.cell_hints.popover == null, "после жеста подсказка клетки не открывается")
 	board._camera_to(board._zone_rect(board.ZONE_ALL).get_center(), board._fit_zoom(), 0.0)
 	_check(board._dev_tools_enabled() and board.auto_test_button.visible, "в Debug-сборке кнопка автотеста видна")
 
@@ -3922,28 +3922,28 @@ func _t_post_game_controls() -> void:
 		board._game_started = true
 		board.game_over = true
 		_human(true)
-		board._show_victory(board.players[winner])
-		board.victory_overlay.visible = true
+		board.victory.show(board.players[winner])
+		board.victory.overlay.visible = true
 		await _frames()
 		var who: String = "победил ИИ" if ai_won else "два игрока"
 		_check(board.pause_button.disabled and not board.results_button.visible, "%s: под экраном итогов ≡ и «Итоги» выключены" % who)
-		board.victory_overlay.visible = false # «Посмотреть поле»
+		board.victory.overlay.visible = false # «Посмотреть поле»
 		await _frames()
 		_check(not board.pause_button.disabled and board.results_button.visible, "%s: после «Посмотреть поле» ≡ активна, «Итоги» видны" % who)
 		board.results_button.pressed.emit()
 		await _frames()
-		_check(board.victory_overlay.visible and not board.results_button.visible, "%s: «Итоги» снова открывают статистику" % who)
-		board.victory_overlay.visible = false
+		_check(board.victory.overlay.visible and not board.results_button.visible, "%s: «Итоги» снова открывают статистику" % who)
+		board.victory.overlay.visible = false
 		await _frames()
-		board._on_pause_pressed()
+		board.pause_menu.open()
 		await _frames()
 		var values: Array = board.last_modal_options.map(func(o): return o["value"])
 		_check(board.is_modal_open and values == ["summary", "rules", "encyclopedia", "settings", "restart", "menu", "resume"] and not board.results_button.visible, "%s: меню законченной партии %s" % [who, str(values)])
 		board._modal_selected.emit("summary")
 		await _frames()
 		board._autosave()
-		_check(board.victory_overlay.visible and not board.is_modal_open and not SaveManager.exists(), "%s: «Итоги матча» открывают статистику, сохранения нет" % who)
-		board.victory_overlay.visible = false
+		_check(board.victory.overlay.visible and not board.is_modal_open and not SaveManager.exists(), "%s: «Итоги матча» открывают статистику, сохранения нет" % who)
+		board.victory.overlay.visible = false
 
 	# сохранение ручной части партии не переживает победу под оконным автотестом
 	_setup(89, 40)
@@ -3976,7 +3976,7 @@ func _t_post_game_controls() -> void:
 	var frame: Rect2 = board.hud.get_board_overlay().get_global_rect()
 	var rect: Rect2 = board.results_button.get_global_rect()
 	_check(frame.encloses(rect) and _inside_safe(rect, root.get_visible_rect().size) and not rect.intersects(board.auto_test_button.get_global_rect()), "«Results» внутри рамки и безопасной зоны (%s)" % str(rect))
-	board._on_pause_pressed()
+	board.pause_menu.open()
 	await _frames()
 	_check(board.last_modal_options[0]["label"] == "Match Summary" and _russian_texts(board.modal_overlay).is_empty(), "EN: меню без кириллицы %s" % str(_russian_texts(board.modal_overlay)))
 	board._modal_selected.emit("summary")
@@ -3987,7 +3987,7 @@ func _t_post_game_controls() -> void:
 	session.language = old_language
 	TranslationServer.set_locale("ru")
 	board._on_language_changed("ru")
-	board.victory_overlay.visible = false
+	board.victory.overlay.visible = false
 	board.game_over = false
 	board.game_mode = "hotseat"
 	board.players[1].is_ai = false
@@ -4628,12 +4628,12 @@ func _t_pace_22_12() -> void:
 	board.is_busy = false
 	board.is_modal_open = true
 	board._modal_who = -1
-	board._pause_menu_open = true
+	board.pause_menu.is_open = true
 	_check(not board._should_tick_turn_timer(), "за одним столом меню паузы останавливает таймер")
 	board.net = link
 	_check(board._should_tick_turn_timer(), "по сети меню паузы таймер не останавливает")
 	board.is_modal_open = false
-	board._pause_menu_open = false
+	board.pause_menu.is_open = false
 	board._sync_turn_timer()
 	var before: float = board._turn_time_left
 	board._tick_ms = Time.get_ticks_msec() - 5000

@@ -90,8 +90,8 @@ func _run() -> void:
 		quit(0)
 		return
 	if code == 10: # сервер присудил победу по неявке или принял сдачу соперника
-		var shown: bool = board.victory_desc.text.length() > 10 # окно итога в headless не показывается, текст в нём уже готов
-		print(">>> КОНЕЦ ПО НЕЯВКЕ: итог на экране %s, %s" % ["показан" if shown else "НЕ ПОКАЗАН", board.victory_desc.text.replace("\n", " / ")])
+		var shown: bool = board.victory.desc.text.length() > 10 # окно итога в headless не показывается, текст в нём уже готов
+		print(">>> КОНЕЦ ПО НЕЯВКЕ: итог на экране %s, %s" % ["показан" if shown else "НЕ ПОКАЗАН", board.victory.desc.text.replace("\n", " / ")])
 		quit(0 if shown and board.game_over else 2)
 		return
 
@@ -141,7 +141,7 @@ func _play(board: Node) -> int:
 		if board.is_modal_open:
 			await _answer(board)
 			continue
-		if not board._game_started or board.is_busy or board._pause_menu_open or board._auto_skip_running \
+		if not board._game_started or board.is_busy or board.pause_menu.is_open or board._auto_skip_running \
 				or board._timeout_pending or board._turn_timed_out:
 			continue
 		if sabotage > 0 and board.decision_log.entries.size() >= sabotage:
@@ -153,7 +153,7 @@ func _play(board: Node) -> int:
 			waiting_turn = board.turn_count
 			if rng.randf() < 0.15: # меню открыто, пока приходит действие соперника
 				pauses += 1
-				board._on_pause_pressed()
+				board.pause_menu.open()
 	return 10 if board.net_error == "forfeit" else 0
 
 func _act(board: Node) -> void:
