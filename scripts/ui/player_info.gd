@@ -14,7 +14,7 @@ func _init(p_board: Node2D) -> void:
 # Фишка под точкой мира (-1 — нет). Если обе рядом, приоритет у противника ходящего.
 func token_at(world: Vector2) -> int:
 	for idx in [1 - board.current_turn, board.current_turn]:
-		if board.players[idx].sprite.global_position.distance_to(world) <= TOKEN_TAP_RADIUS:
+		if board.players[idx].token.sprite.global_position.distance_to(world) <= TOKEN_TAP_RADIUS:
 			return idx
 	return -1
 

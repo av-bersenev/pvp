@@ -46,7 +46,7 @@ func _setup(s0: int, s1: int) -> void:
 	for i in 2:
 		var p = board.players[i]
 		p.step = steps[i]
-		p.sprite.global_position = p.route[steps[i]] + p.offset
+		p.token.sprite.global_position = p.token.route[steps[i]] + p.token.offset
 		p.skip_turns = 0
 		p.king_attacked = false
 		p.dice_modifier = 0
@@ -960,7 +960,7 @@ func _t_voodoo_and_harpoon() -> void:
 	_check(not board._artifact_block_reason(1, "hero_shield").is_empty(), "защитный Щит в свой ход тоже недоступен")
 	used = await board._use_artifact(1, "pathfinder_boots")
 	_check(not used and p1.dice_modifier == 0 and "pathfinder_boots" in p1.artifacts, "в запрещённый ход артефакт не играется и остаётся в руке")
-	_check(not board._has_post_move_actions(1) or board._hero_power_block_reason(1).is_empty(), "кроме силы героя после хода ничего не предлагается")
+	_check(not board.turn_screen.has_post_move_actions(1) or board._hero_power_block_reason(1).is_empty(), "кроме силы героя после хода ничего не предлагается")
 	# способность героя запрет не трогает
 	p1.hero_uses = 1
 	_check(board._hero_power_block_reason(1).is_empty() or p1.hero_id != "charlie" or p1.hero_uses > 0, "сила героя не запрещена")
@@ -1081,7 +1081,7 @@ func _t_voodoo_and_harpoon() -> void:
 	_give(0, "clan_harpoon")
 	used = await board._use_artifact(0, "clan_harpoon")
 	_check(used and p0.step == 43 and p1.step == 40 and p0.artifacts.is_empty(), "обмен: 40 и 43 меняются местами")
-	_check(p0.sprite.global_position.is_equal_approx(p0.route[43] + p0.offset) and p1.sprite.global_position.is_equal_approx(p1.route[40] + p1.offset), "фишки стоят на новых клетках")
+	_check(p0.token.sprite.global_position.is_equal_approx(p0.token.route[43] + p0.token.offset) and p1.token.sprite.global_position.is_equal_approx(p1.token.route[40] + p1.token.offset), "фишки стоят на новых клетках")
 	_setup(40, 43)
 	_give(0, "clan_harpoon")
 	board.is_auto_test = false # у человека подтверждение настоящее: в тесте отвечает test_choices
@@ -1250,9 +1250,8 @@ func _t_cinematic_view() -> void:
 # Ядро состояния без сцены и без экрана: scripts/core/ (GameState, PlayerState, MatchStats)
 func _t_game_state_core() -> void:
 	print("--- состояние партии без сцены ---")
-	var no_route: Array[Vector2] = []
-	var a := PlayerState.new("Синий Л", "left", null, no_route, Vector2.ZERO)
-	var b := PlayerState.new("Красный П", "right", null, no_route, Vector2.ZERO)
+	var a := PlayerState.new("Синий Л", "left")
+	var b := PlayerState.new("Красный П", "right")
 	a.hero_id = "charlie"
 	b.hero_id = "jane"
 	a.step = 12
@@ -1279,7 +1278,7 @@ func _t_game_state_core() -> void:
 	# прочитать в пустой объект: игроков и ловушки создаёт экран, здесь — вручную
 	var back := GameState.new()
 	for pd in d["players"]:
-		var q := PlayerState.new(str(pd["base_name"]), str(pd["side"]), null, no_route, Vector2.ZERO)
+		var q := PlayerState.new(str(pd["base_name"]), str(pd["side"]))
 		q.apply_dict(pd)
 		back.players.append(q)
 	for t in d["traps"]:
@@ -1304,14 +1303,13 @@ func _t_game_state_core() -> void:
 # Правила из scripts/core/rules/ на одном состоянии партии, без сцены, экрана и доски
 func _t_rules_without_scene() -> void:
 	print("--- правила без сцены ---")
-	var no_route: Array[Vector2] = []
 	var gs := GameState.new()
 	for i in 2:
-		gs.players.append(PlayerState.new("Синий Л" if i == 0 else "Красный П", "left" if i == 0 else "right", null, no_route, Vector2.ZERO))
+		gs.players.append(PlayerState.new("Синий Л" if i == 0 else "Красный П", "left" if i == 0 else "right"))
 	gs.players[0].hero_id = "chuck"
 	gs.players[1].hero_id = "charlie"
 	gs.players[0].hero_uses = 1
-	_check(GameData.FINISH_STEP == board.players[0].route.size() - 1, "конечная клетка маршрута: FINISH_STEP равна длине маршрута минус 1")
+	_check(GameData.FINISH_STEP == board.players[0].token.route.size() - 1, "конечная клетка маршрута: FINISH_STEP равна длине маршрута минус 1")
 
 	# расстояния и портал
 	gs.players[0].step = 31
@@ -1328,7 +1326,7 @@ func _t_rules_without_scene() -> void:
 	gs.players[1].guard_active = true
 	dest = MoveRules.resolve_destination(gs, 0, 45)
 	_check(dest["step"] == 39 and dest["blocked"], "назначение: «Сторожевой пёс» держит за клетку до Чарли")
-	_check(MoveRules.cell_effect(gs.players[0]).is_empty() and MoveRules.cell_effect(PlayerState.new("Синий Л", "left", null, no_route, Vector2.ZERO)).is_empty(), "на обычной клетке эффекта нет")
+	_check(MoveRules.cell_effect(gs.players[0]).is_empty() and MoveRules.cell_effect(PlayerState.new("Синий Л", "left")).is_empty(), "на обычной клетке эффекта нет")
 	gs.players[0].step = 42
 	_check(MoveRules.cell_effect(gs.players[0]).get("duel", false), "клетка 42: поединок")
 	gs.traps.append({"cell": 55, "owner": 0, "kind": "skeleton", "node": null})
@@ -1383,7 +1381,7 @@ func _t_rules_without_scene() -> void:
 	# ход целиком: пропуск, бросок со шагом, конец хода
 	var ts := GameState.new()
 	for i in 2:
-		ts.players.append(PlayerState.new("Синий Л" if i == 0 else "Красный П", "left" if i == 0 else "right", null, no_route, Vector2.ZERO))
+		ts.players.append(PlayerState.new("Синий Л" if i == 0 else "Красный П", "left" if i == 0 else "right"))
 		ts.players[i].hero_id = "charlie" if i == 0 else "chuck"
 	ts.players[0].step = 40
 	ts.players[1].step = 50
@@ -1466,8 +1464,8 @@ func _t_stage1_navigation() -> void:
 	print("== Ветки и цвета фишек")
 	for p in board.players:
 		var blue: bool = p.base_name.begins_with("Синий")
-		_check(p.sprite == (board.player2_sprite if blue else board.player1_sprite), "%s: фишка того же цвета, что и название" % p.base_name)
-	_check(p0.side == "left" and p1.side == "right" and p0.route[10].x < p1.route[10].x, "«Л» идёт по визуально левой ветке, «П» — по правой")
+		_check(p.token.sprite == (board.player2_sprite if blue else board.player1_sprite), "%s: фишка того же цвета, что и название" % p.base_name)
+	_check(p0.side == "left" and p1.side == "right" and p0.token.route[10].x < p1.token.route[10].x, "«Л» идёт по визуально левой ветке, «П» — по правой")
 	_check(board.modal.draft_menu_button != null and not board.modal.draft_menu_button.visible and not board._in_draft, "кнопка «В главное меню» видна только на драфте")
 	print("== Подсказки по клеткам")
 	_setup(0, 0)
@@ -1484,7 +1482,7 @@ func _t_stage1_navigation() -> void:
 	board._spawn_trap(50, 0, "joker")
 	info = board.cell_hints.cell_info(50, "shared")
 	_check(info["traps"].size() == 1 and "Джокера" in info["traps"][0], "подсказка показывает Ловушку Джокера на клетке 50")
-	var hit: Dictionary = board.cell_hints.cell_at(p0.route[40])
+	var hit: Dictionary = board.cell_hints.cell_at(p0.token.route[40])
 	_check(hit.get("idx", -1) == 40 and hit.get("lane", "") == "shared", "тап по кружку находит клетку общего трека")
 	_check(board.cell_hints.cell_at(Vector2(-5000, -5000)).is_empty(), "тап мимо кружков ничего не находит")
 	board._clear_traps()
@@ -1550,7 +1548,7 @@ func _t_stage1_navigation() -> void:
 	_check(q0.artifact_charges.get("spellbook", 0) == 2 and q0.artifacts == ["spellbook"], "заряды Книги заклинаний восстановлены")
 	_check(q0.double_next_roll and not q0.advantage_next_roll and q1.advantage_next_roll and not q1.double_next_roll, "флаги «×2 бросок» и «2 кубика» восстановлены")
 	_check(board.available_artifacts.size() == pool_before and board.traps.size() == 1 and board.traps[0]["cell"] == 55 and board.traps[0]["kind"] == "skeleton" and board.traps[0]["owner"] == 1, "пул и ловушка восстановлены")
-	_check(q0.sprite.global_position == q0.route[40] + q0.offset, "фишка стоит на клетке сохранения")
+	_check(q0.token.sprite.global_position == q0.token.route[40] + q0.token.offset, "фишка стоит на клетке сохранения")
 	_check(board.game_mode == "ai" and q1.is_ai and not q0.is_ai, "режим «Против ИИ» и флаг ИИ игрока восстановлены")
 	_check("Против ИИ" in SaveManager.summary(back) and "ИИ" in SaveManager.summary(back).get_slice("\n", 2), "сводка продолжения помечает бота")
 	board.game_mode = "hotseat"
@@ -1740,7 +1738,7 @@ func _t_board_choice() -> void:
 	_choices([2])
 	await board._use_artifact(0, "sword_of_honor")
 	var m: Dictionary = _marks("self")
-	_check(p0.step == 56 and m.size() == 5 and m[59]["label"] == "+5" and m[59]["pos"] == p0.route[59], "Меч чести: 5 клеток впереди на своём маршруте")
+	_check(p0.step == 56 and m.size() == 5 and m[59]["label"] == "+5" and m[59]["pos"] == p0.token.route[59], "Меч чести: 5 клеток впереди на своём маршруте")
 	_check(board.picker.last_modal_options.size() == 6, "контракт options сохранён (5 чисел и отмена)")
 	_setup(40, 2)
 	_give(0, "diamond_arrow")
@@ -1748,12 +1746,12 @@ func _t_board_choice() -> void:
 	var used: bool = await board._use_artifact(0, "diamond_arrow")
 	m = _marks("enemy")
 	_check(not used and "diamond_arrow" in p0.artifacts, "Алмазная стрела: отмена на карте ничего не тратит")
-	_check(m.size() == 2 and m[0]["value"] == 2 and m[1]["value"] == 1 and m[0]["pos"] == p1.route[0], "упор в 0: клетке достаётся наименьшая дельта, координаты — маршрут противника")
+	_check(m.size() == 2 and m[0]["value"] == 2 and m[1]["value"] == 1 and m[0]["pos"] == p1.token.route[0], "упор в 0: клетке достаётся наименьшая дельта, координаты — маршрут противника")
 	_setup(40, 33)
 	_give(0, "diamond_arrow")
 	_choices(["__cancel__"])
 	await board._use_artifact(0, "diamond_arrow")
-	_check(_marks()[30]["pos"] == p1.route[30] and p1.route[30] != p0.route[30], "откат с общего трека подсвечен на ветке противника")
+	_check(_marks()[30]["pos"] == p1.token.route[30] and p1.token.route[30] != p0.token.route[30], "откат с общего трека подсвечен на ветке противника")
 	_setup(40, 80)
 	_give(0, "joker_trap")
 	_choices([50, 51])
@@ -1766,8 +1764,8 @@ func _t_board_choice() -> void:
 	_choices([5, 20])
 	await board._activate_hero_power(0)
 	m = _marks()
-	_check(m[20]["pos"] == p1.route[20] and m[20]["pos"] != p0.route[20], "Скайрон: клетки 1–31 подсвечены на ветке противника")
-	_check(board.traps.size() == 2 and board.traps[0]["node"].position == p1.route[5] and p0.hero_uses == 0, "скелеты стоят там, где подсвечивались")
+	_check(m[20]["pos"] == p1.token.route[20] and m[20]["pos"] != p0.token.route[20], "Скайрон: клетки 1–31 подсвечены на ветке противника")
+	_check(board.traps.size() == 2 and board.traps[0]["node"].position == p1.token.route[5] and p0.hero_uses == 0, "скелеты стоят там, где подсвечивались")
 	_setup(10, 12)
 	_choices([5, "__cancel__"])
 	await board._activate_hero_power(0)
@@ -1780,8 +1778,8 @@ func _t_board_choice() -> void:
 	board._use_artifact(0, "sword_of_honor")
 	_check(board.is_modal_open and not board.modal.overlay.visible and board.picker.hint != null and board.highlight_layer.items.size() == 5,
 		"режим выбора: окно скрыто, есть подсказка и подсветка")
-	_check(board.picker.board_value_at(p0.route[43]) == 3 and board.picker.board_value_at(Vector2(-900, -900)) == null, "тап по клетке даёт её значение, мимо — ничего")
-	board._modal_selected.emit(board.picker.board_value_at(p0.route[43]))
+	_check(board.picker.board_value_at(p0.token.route[43]) == 3 and board.picker.board_value_at(Vector2(-900, -900)) == null, "тап по клетке даёт её значение, мимо — ничего")
+	board._modal_selected.emit(board.picker.board_value_at(p0.token.route[43]))
 	for i in 600:
 		if p0.step == 43 and p0.artifacts.is_empty():
 			break
@@ -1805,9 +1803,9 @@ func _t_player_info() -> void:
 	var text: String = " ".join(info["statuses"] + info["traps"])
 	_check("-1" in text and "Щит" in text and "будет 4" in text and "50" in text, "статусы и ловушки перечислены")
 	_check(info["step"] == 45 and info["distance"] == 5 and info["side"] == "Правая" and info["zone"] == "Подземелье", "клетка, дистанция, ветка и зона")
-	_check(board.player_info.token_at(p1.sprite.global_position) == 1, "тап по фишке находит игрока")
-	p0.sprite.global_position = p1.sprite.global_position
-	_check(board.player_info.token_at(p1.sprite.global_position) == 1, "две фишки рядом: приоритет у противника")
+	_check(board.player_info.token_at(p1.token.sprite.global_position) == 1, "тап по фишке находит игрока")
+	p0.token.sprite.global_position = p1.token.sprite.global_position
+	_check(board.player_info.token_at(p1.token.sprite.global_position) == 1, "две фишки рядом: приоритет у противника")
 	board.is_modal_open = false
 	board.player_info.show(1)
 	_check(board.player_info.popup != null, "окно сведений открывается")
@@ -1993,24 +1991,24 @@ func _t_hero_actor_and_fx() -> void:
 	# перемещение Джейн по полю
 	_setup(10, 12)
 	var hero_was: String = p0.hero_id
-	p0.actor.configure("jane", Color.RED, tex_token)
+	p0.token.actor.configure("jane", Color.RED, tex_token)
 	board.map_layers.sync_actors()
 	await board.moves.walk(p0, 10, 15)
-	var jane: AnimatedSprite2D = p0.actor.get_node("Body/Sprite")
-	_check(p0.sprite.global_position == p0.route[15] + p0.offset and jane.visible and jane.animation == "idle", "ход Джейн: сразу на финальной клетке, видна в idle")
+	var jane: AnimatedSprite2D = p0.token.actor.get_node("Body/Sprite")
+	_check(p0.token.sprite.global_position == p0.token.route[15] + p0.token.offset and jane.visible and jane.animation == "idle", "ход Джейн: сразу на финальной клетке, видна в idle")
 	var world_time: float = board.world_animator._time
 	board.force_cinematic = true
 	await board.moves.walk(p0, 15, 20)
 	await board.moves.jump(p0, 5)
-	_check(p0.sprite.global_position.is_equal_approx(p0.route[5] + p0.offset) and jane.visible and jane.animation == "idle", "то же с настоящей анимацией: ходьба и телепорт")
-	p0.actor.configure("fatih", Color.RED, tex_token)
+	_check(p0.token.sprite.global_position.is_equal_approx(p0.token.route[5] + p0.token.offset) and jane.visible and jane.animation == "idle", "то же с настоящей анимацией: ходьба и телепорт")
+	p0.token.actor.configure("fatih", Color.RED, tex_token)
 	board.map_layers.sync_actors()
 	await board.moves.walk(p0, 5, 9)
-	_check(p0.sprite.global_position.is_equal_approx(p0.route[9] + p0.offset) and jane.animation == "idle" and p0.actor.state == HeroActor.State.IDLE,
+	_check(p0.token.sprite.global_position.is_equal_approx(p0.token.route[9] + p0.token.offset) and jane.animation == "idle" and p0.token.actor.state == HeroActor.State.IDLE,
 		"Фатих пролетает по маршруту и приземляется в idle")
 	board.force_cinematic = false
 	board.world_animator._time = world_time # атмосфера успела потикать, пока кино было включено
-	p0.actor.configure(hero_was, Color.RED, tex_token)
+	p0.token.actor.configure(hero_was, Color.RED, tex_token)
 	_setup(10, 12)
 	board.map_layers.sync_actors()
 	await process_frame
@@ -2026,12 +2024,12 @@ func _t_hero_actor_and_fx() -> void:
 	# партия: актёры вместо фишек, статусы и парная раскладка
 	_setup(10, 12)
 	board.map_layers.sync_actors()
-	_check(p0.actor != null and p1.actor != null and not p0.sprite.visible and (p0.actor.uses_sprites() or p0.actor.shows_portrait()), "у игроков живые герои (спрайт или портрет), старые фишки скрыты")
+	_check(p0.token.actor != null and p1.token.actor != null and not p0.token.sprite.visible and (p0.token.actor.uses_sprites() or p0.token.actor.shows_portrait()), "у игроков живые герои (спрайт или портрет), старые фишки скрыты")
 	p0.shield_active = true
 	p1.skip_turns = 1
 	p0.guard_active = true
 	board.map_layers.sync_actors()
-	_check(p0.actor.has_shield and p0.actor.has_guard and p1.actor.is_stunned and p0.actor.is_active and not p1.actor.is_active,
+	_check(p0.token.actor.has_shield and p0.token.actor.has_guard and p1.token.actor.is_stunned and p0.token.actor.is_active and not p1.token.actor.is_active,
 		"статусы игрока попадают на героя, активен ходящий")
 	p0.shield_active = false
 	p1.skip_turns = 0
@@ -2040,13 +2038,13 @@ func _t_hero_actor_and_fx() -> void:
 	for i in 30:
 		board.map_layers.layout_tokens(0.1)
 	board.map_layers.sync_actors()
-	var d: float = p0.actor.global_position.distance_to(p1.actor.global_position)
-	_check(d >= 28.0 and p0.actor.pair_scale() < 1.0, "двое на одной клетке разведены (%.0f px) и уменьшены" % d)
+	var d: float = p0.token.actor.global_position.distance_to(p1.token.actor.global_position)
+	_check(d >= 28.0 and p0.token.actor.pair_scale() < 1.0, "двое на одной клетке разведены (%.0f px) и уменьшены" % d)
 	_setup(40, 60)
 	for i in 30:
 		board.map_layers.layout_tokens(0.1)
 	board.map_layers.sync_actors()
-	_check(p0.actor.global_position.distance_to(p0.route[40]) < 0.6 and is_equal_approx(p0.actor.pair_scale(), 1.0), "один герой стоит по центру клетки")
+	_check(p0.token.actor.global_position.distance_to(p0.token.route[40]) < 0.6 and is_equal_approx(p0.token.actor.pair_scale(), 1.0), "один герой стоит по центру клетки")
 
 	# хореография не ломает быстрый режим и не оставляет узлов
 	_check(board._fast_mode() and board.fx.fast_mode and board.dice_overlay.fast_mode, "в headless включён быстрый режим эффектов")
@@ -2054,11 +2052,11 @@ func _t_hero_actor_and_fx() -> void:
 	board.fx.fireworks(Vector2(100, 100))
 	await board.dice_overlay.show_turn_roll("Тест", Color.RED, [3, 5], 5, true, 1, 11)
 	await board.dice_overlay.show_duel_roll("А", Color.RED, 3, "Б", Color.BLUE, 3, true)
-	await p0.actor.play_portal_out(Vector2.ZERO)
-	await p0.actor.play_portal_in(Vector2.ZERO)
-	await p0.actor.play_teleport_out()
-	await p0.actor.play_teleport_in()
-	_check(board.fx.active_count() == 0 and board.dice_overlay.is_idle() and is_equal_approx(p0.actor.get_node("Body").scale.x, 1.0), "в быстром режиме эффекты и кубик не создают узлов")
+	await p0.token.actor.play_portal_out(Vector2.ZERO)
+	await p0.token.actor.play_portal_in(Vector2.ZERO)
+	await p0.token.actor.play_teleport_out()
+	await p0.token.actor.play_teleport_in()
+	_check(board.fx.active_count() == 0 and board.dice_overlay.is_idle() and is_equal_approx(p0.token.actor.get_node("Body").scale.x, 1.0), "в быстром режиме эффекты и кубик не создают узлов")
 	_setup(30, 40)
 	await board._move_player_to(0, 36) # портал 33 → 34 с актёром
 	_check(p0.step == 37 and board.fx.active_count() == 0 and board.dice_overlay.is_idle(), "портал с актёром проходит без висящих эффектов")
@@ -2231,9 +2229,9 @@ func _t_world_map() -> void:
 	_check(is_equal_approx(board.TOTAL_H, 2979.0 * 1080.0 / 2048.0) and is_equal_approx(board.cam.MOUNTAIN_H + board.cam.DUNGEON_H, board.TOTAL_H), "высоты мира согласованы")
 	var inside: bool = true
 	for pl in board.players:
-		if pl.route.size() != 91:
+		if pl.token.route.size() != 91:
 			inside = false
-		for pos in pl.route:
+		for pos in pl.token.route:
 			if pos.x < 0.0 or pos.x > board.WORLD_W or pos.y < 0.0 or pos.y > board.TOTAL_H:
 				inside = false
 	_check(inside, "все 91 клетка маршрута внутри мира (0..%d, 0..%d)" % [int(board.WORLD_W), int(board.TOTAL_H)])
@@ -2241,7 +2239,7 @@ func _t_world_map() -> void:
 	_check(start_r.has_point(players_start_bottom()), "«СТАРТ» целиком в зоне «Гора»")
 
 func players_start_bottom() -> Vector2:
-	return board.players[0].route[0] + Vector2(0, 30)
+	return board.players[0].token.route[0] + Vector2(0, 30)
 
 func _t_auto_skip() -> void:
 	print("== Автопропуск хода")
@@ -2249,7 +2247,7 @@ func _t_auto_skip() -> void:
 	_setup(10, 12)
 	p0.skip_turns = 2
 	var turns: int = board.turn_count
-	board._prepare_turn_ui()
+	board.turn_screen.prepare()
 	_check(board.roll_button.disabled, "кнопки заблокированы на время пропуска")
 	await _wait_idle(1)
 	_check(board.current_turn == 1 and p0.skip_turns == 1 and p0.step == 10 and board.turn_count == turns + 1, "ход пропущен сам, без нажатия")
@@ -2406,24 +2404,24 @@ func _t_post_move() -> void:
 	_rolls([1])
 	await board._execute_turn()
 	_check(board.turn_phase == board.TurnPhase.POST_MOVE and board.current_turn == 0 and p0.step == 11, "после движения ход не уходит сам")
-	_check(board._has_post_move_actions(0) and not board.end_turn_highlighted, "сила героя доступна — кнопка не выделена")
+	_check(board.turn_screen.has_post_move_actions(0) and not board.turn_screen.end_turn_highlighted, "сила героя доступна — кнопка не выделена")
 	_check(board.saves.to_dict()["turn_phase"] == board.TurnPhase.POST_MOVE, "фаза попадает в сохранение")
 	_give(0, "pathfinder_boots")
 	await board._use_artifact(0, "pathfinder_boots")
 	_check(p0.dice_modifier == 1, "артефакт применяется после движения")
 	p0.hero_uses = 0
-	board._prepare_turn_ui()
-	_check(board.end_turn_highlighted and not board._has_post_move_actions(0), "действий нет — кнопка «ЗАВЕРШИТЬ ХОД» выделена")
+	board.turn_screen.prepare()
+	_check(board.turn_screen.end_turn_highlighted and not board.turn_screen.has_post_move_actions(0), "действий нет — кнопка «ЗАВЕРШИТЬ ХОД» выделена")
 	p1.guard_active = true
-	board._on_roll_button_pressed()
-	_check(board.current_turn == 1 and board.turn_phase == board.TurnPhase.PRE_ROLL and not p1.guard_active and not board.end_turn_highlighted,
+	board.turn_screen.on_roll_pressed()
+	_check(board.current_turn == 1 and board.turn_phase == board.TurnPhase.PRE_ROLL and not p1.guard_active and not board.turn_screen.end_turn_highlighted,
 		"кнопка завершает ход, пёс соперника снят")
 
 	_setup(43, 40)
 	_rolls([2])
 	await board._execute_turn()
 	_give(0, "sword_of_honor")
-	_check(p0.skip_turns == 0 and board._artifact_block_reason(0, "sword_of_honor").is_empty() and board._hero_power_block_reason(0).is_empty() and not board.end_turn_highlighted,
+	_check(p0.skip_turns == 0 and board._artifact_block_reason(0, "sword_of_honor").is_empty() and board._hero_power_block_reason(0).is_empty() and not board.turn_screen.end_turn_highlighted,
 		"в логове артефакты и сила доступны, кнопка конца хода не выделена")
 	_choices([5])
 	await board._use_artifact(0, "sword_of_honor")
@@ -2439,7 +2437,7 @@ func _t_post_move() -> void:
 	_check(not board._artifact_block_reason(0, "fortune_mantle").is_empty(), "Мантия после движения не играется")
 	_setup(10, 80)
 	_give(0, "fortune_mantle")
-	board._prepare_turn_ui()
+	board.turn_screen.prepare()
 	board.hero_panel.on_portrait_pressed(0)
 	_choices([6])
 	board._modal_selected.emit("fortune_mantle")
@@ -2473,9 +2471,9 @@ func _t_monster_escape() -> void:
 
 	await _enter_lair(43, 2)
 	board.force_cinematic = true # без паузы чтения атака проходит мгновенно
-	board._on_roll_button_pressed()
+	board.turn_screen.on_roll_pressed()
 	_check(board.is_busy and board.roll_button.disabled, "на время атаки партия занята")
-	board._on_roll_button_pressed() # повторное нажатие игнорируется
+	board.turn_screen.on_roll_pressed() # повторное нажатие игнорируется
 	await _wait_idle(1)
 	board.force_cinematic = false
 	_check(board.current_turn == 1 and p0.skip_turns == 2, "ничего не сделал — чудище напало, ход перешёл один раз")
@@ -2535,7 +2533,7 @@ func _t_timer_own_windows() -> void:
 	board.draft.assign_hero(p0, "skairon")
 	for on_map in [false, true]:
 		_setup(10, 80)
-		board._prepare_turn_ui()
+		board.turn_screen.prepare()
 		board.hero_panel.on_portrait_pressed(0)
 		if on_map:
 			board._modal_selected.emit("__hero__")
@@ -2567,7 +2565,7 @@ func _t_timer_reactions(session: Node) -> void:
 	# «Невидимые страницы» Фатиха
 	board.draft.assign_hero(p1, "fatih")
 	_setup(10, 80)
-	board._prepare_turn_ui()
+	board.turn_screen.prepare()
 	_rolls([1])
 	board._execute_turn()
 	var main_before: float = board.timer.turn_left
@@ -2599,7 +2597,7 @@ func _t_timer_reactions(session: Node) -> void:
 	session.turn_time_limit = 10
 	_setup(10, 80)
 	_give(1, "crown_of_power")
-	board._prepare_turn_ui()
+	board.turn_screen.prepare()
 	_rolls([1])
 	board._execute_turn()
 	_check(board.timer.reaction_left == 10.0, "реакция не длиннее лимита хода")
@@ -2697,7 +2695,7 @@ func _t_online_timers(session: Node) -> void:
 
 func _t_timer_indicator(session: Node) -> void:
 	_setup(10, 80)
-	board._prepare_turn_ui()
+	board.turn_screen.prepare()
 	board.hero_panel.on_portrait_pressed(0)
 	_check(board.timer.box.visible and board.timer.label.text.begins_with("Осталось на ход:"), "в своём окне виден остаток хода")
 	board._modal_selected.emit("__cancel__")
@@ -2723,11 +2721,11 @@ func _t_timer_indicator(session: Node) -> void:
 	session.turn_time_limit = 30
 
 	_setup(10, 80)
-	board._prepare_turn_ui()
+	board.turn_screen.prepare()
 	_tick(0.0)
 	_check(board.hud._timer_label.visible, "в обычном ходу таймер в плашке виден")
 	p0.skip_turns = 1
-	board._prepare_turn_ui()
+	board.turn_screen.prepare()
 	_tick(0.0)
 	_check(not board.hud._timer_label.visible and not board.hud._timer_bar.visible, "во время автопропуска таймер в плашке скрыт")
 	await _wait_idle(1)
@@ -2740,7 +2738,7 @@ func _t_turn_timer() -> void:
 	_setup(10, 80)
 	board._game_started = true
 	board.timer.force_in_tests = true
-	board._prepare_turn_ui()
+	board.turn_screen.prepare()
 	Engine.time_scale = 2.0
 	var before: float = board.timer.turn_left
 	board._process(2.0)
@@ -2810,12 +2808,12 @@ func _t_art_assets() -> void:
 	_check(board.map_layers.sprite_for_color("Красный Л") == board.player1_sprite and board.map_layers.sprite_for_color("Синий П") == board.player2_sprite, "цвет игрока совпадает с фишкой")
 	_setup(10, 80)
 	board.map_layers.layout_tokens(1.0)
-	var centred: bool = (p0.sprite.global_position + p0.sprite.offset * p0.sprite.scale).distance_to(p0.route[10]) < 0.5
+	var centred: bool = (p0.token.sprite.global_position + p0.token.sprite.offset * p0.token.sprite.scale).distance_to(p0.token.route[10]) < 0.5
 	_setup(40, 40)
 	board.map_layers.layout_tokens(1.0)
-	var a: Vector2 = p0.sprite.global_position + p0.sprite.offset * p0.sprite.scale
-	var b: Vector2 = p1.sprite.global_position + p1.sprite.offset * p1.sprite.scale
-	_check(centred and absf(a.x - b.x) >= 224.0 * p0.sprite.scale.x, "фишка одна — по центру клетки, вдвоём — рядом без нахлёста")
+	var a: Vector2 = p0.token.sprite.global_position + p0.token.sprite.offset * p0.token.sprite.scale
+	var b: Vector2 = p1.token.sprite.global_position + p1.token.sprite.offset * p1.token.sprite.scale
+	_check(centred and absf(a.x - b.x) >= 224.0 * p0.token.sprite.scale.x, "фишка одна — по центру клетки, вдвоём — рядом без нахлёста")
 	_setup(0, 0)
 	_check(GameData.MONSTERS.keys().all(func(mid): return ArtAssets.monster_icon(mid) != null), "загружены картинки всех чудищ")
 	var lairs: Node = board.board_viewport.get_node_or_null("DungeonMonsters")
@@ -2853,7 +2851,7 @@ func _t_hero_panel() -> void:
 	_setup(40, 50)
 	_give(0, "pathfinder_boots")
 	_give(1, "spellbook")
-	board._prepare_turn_ui()
+	board.turn_screen.prepare()
 	board.hud.inventory_pressed.emit()
 	_check(board.is_modal_open and _panel_values() == ["__hero__", "pathfinder_boots", "__cancel__"] and not board.cam.view_menu.visible,
 		"своя кнопка: способность, артефакты и «Закрыть» в одном окне")
@@ -2913,7 +2911,7 @@ func _t_hero_panel() -> void:
 	await _frames()
 	_check(not board.hud.get_node("%BottomPanel").visible and not board.cards.row_box.visible and not board.status_label.visible
 		and board.hud.get_map_container().size.y > small.y + 200.0, "весь экран: панелей нет, карта выше")
-	board._prepare_turn_ui()
+	board.turn_screen.prepare()
 	await _frames()
 	_check(not board.hud.fullscreen and board.hud.get_node("%BottomPanel").visible and board.status_label.visible and board.hud.get_map_container().size.is_equal_approx(small),
 		"начался ход игрока: панели вернулись сами")
@@ -3272,7 +3270,7 @@ func _t_onboarding() -> void:
 
 	# обычный headless: подсказок нет
 	_human(true)
-	board._prepare_turn_ui()
+	board.turn_screen.prepare()
 	_check(board.onboarding.popup == null, "без принудительного флага в headless подсказок нет")
 
 	# «Рекомендуемый для новичка»
@@ -3300,7 +3298,7 @@ func _t_onboarding() -> void:
 	_setup(10, 10)
 	board.onboarding.reset()
 	_human(true)
-	board._prepare_turn_ui()
+	board.turn_screen.prepare()
 	await _frames()
 	_check(board.onboarding.current_step == "first_turn" and board.onboarding.popup.visible, "первый бросок: подсказка 1 / 3")
 	var old_started: bool = board._game_started
@@ -3320,30 +3318,30 @@ func _t_onboarding() -> void:
 	var win: Rect2 = _window_of(board.onboarding.popup).get_global_rect()
 	_check(map.encloses(win) and win.size.x <= 960.5, "плашка внутри области карты (%s)" % str(win))
 	board.onboarding.dismiss()
-	board._prepare_turn_ui()
+	board.turn_screen.prepare()
 	_check(board.onboarding.popup == null, "тот же шаг повторно не открывается")
 	board.turn_phase = board.TurnPhase.POST_MOVE
-	board._prepare_turn_ui()
+	board.turn_screen.prepare()
 	_check(board.onboarding.current_step == "first_post_move", "после хода: подсказка 2 / 3")
 	board.onboarding.dismiss()
 	board.turn_phase = board.TurnPhase.PRE_ROLL
 	board.turn_count += 1
 	board.current_turn = 1
-	board._prepare_turn_ui()
+	board.turn_screen.prepare()
 	_check(board.onboarding.current_step == "second_turn" and not session.onboarding_done, "второй ход: подсказка 3 / 3")
 	board.onboarding.dismiss()
 	_check(session.onboarding_done, "после «Понятно» на третьей подсказке обучение пройдено")
 
 	var lair: int = int(GameData.MONSTERS["spider"]["min"])
 	p0.step = lair
-	p0.sprite.global_position = p0.route[lair] + p0.offset
+	p0.token.sprite.global_position = p0.token.route[lair] + p0.token.offset
 	board.current_turn = 0
 	board.turn_phase = board.TurnPhase.POST_MOVE
 	board._monster_pending = true
-	board._prepare_turn_ui()
+	board.turn_screen.prepare()
 	_check(board.onboarding.current_step == "first_lair", "первое логово: подсказка есть и после трёх шагов")
 	p0.step = 10
-	board._prepare_turn_ui()
+	board.turn_screen.prepare()
 	_check(board.onboarding.popup == null, "ушёл из логова — подсказка убрана")
 
 	# пропуск обучения
@@ -3351,14 +3349,14 @@ func _t_onboarding() -> void:
 	board.onboarding.reset()
 	_setup(10, 10)
 	_human(true)
-	board._prepare_turn_ui()
+	board.turn_screen.prepare()
 	_check(board.onboarding.popup != null, "новая партия: подсказки снова")
 	board.onboarding.skip_all()
 	_check(board.onboarding.popup == null and session.onboarding_done, "«Пропустить обучение» закрывает и запоминает")
 	p0.step = lair
 	board.turn_phase = board.TurnPhase.POST_MOVE
 	board._monster_pending = true
-	board._prepare_turn_ui()
+	board.turn_screen.prepare()
 	_check(board.onboarding.popup == null, "после пропуска не открывается и подсказка логова")
 
 	# настройки
@@ -3504,10 +3502,10 @@ func _t_localization() -> void:
 	root.add_child(menu)
 	var settings := SettingsPanel.new()
 	root.add_child(settings)
-	board._on_language_changed("ru")
+	board.turn_screen.on_language_changed("ru")
 	await _frames()
 	_check(board.marks.start_mark.text == "СТАРТ" and board.hud.get_node("%Title").text == "ПвП", "по-русски: СТАРТ и ПвП")
-	_check(board.marks.start_mark.global_position.is_equal_approx(p0.route[0]), "подпись стоит на клетке 0")
+	_check(board.marks.start_mark.global_position.is_equal_approx(p0.token.route[0]), "подпись стоит на клетке 0")
 
 	session.set_language("en")
 	await _frames()
@@ -3664,7 +3662,7 @@ func _t_ios_readiness() -> void:
 	board.cam.move_to(board.camera.position, board.cam.fit_zoom() * 2.0, 0.0)
 	board.cam.view_mode = board.cam.ZONE_ALL
 	var z0: float = board.camera.zoom.x
-	var tap: Vector2 = board.board_viewport.get_canvas_transform() * (p0.route[10] + p0.offset)
+	var tap: Vector2 = board.board_viewport.get_canvas_transform() * (p0.token.route[10] + p0.token.offset)
 	var press := InputEventMouseButton.new()
 	press.button_index = MOUSE_BUTTON_LEFT
 	press.pressed = true
@@ -3802,7 +3800,7 @@ func _t_turn_zoom() -> void:
 	_check(board.cam.turn_zoom_active and board.cam.turn_follow_on and board.cam.turn_zoom_depth == 1, "_begin_turn_zoom включает приближение")
 	_check(is_equal_approx(cam.zoom.x, board.cam.fit_zoom() * board.cam.TURN_ZOOM) and cam.zoom.x > base_zoom * 2.0, "камера приблизилась (×%.1f от «весь стол»)" % board.cam.TURN_ZOOM)
 	_check(not zoom_btn.visible, "кнопки зума спрятаны на время хода")
-	var hero_pos: Vector2 = board.players[0].sprite.global_position
+	var hero_pos: Vector2 = board.players[0].token.sprite.global_position
 	_check(cam.position.distance_to(board.cam.clamped_center(hero_pos, board.cam.zone_rect(board.cam.ZONE_ALL), cam.zoom.x)) < 2.0, "камера стоит на герое")
 	var z_before: float = cam.zoom.x
 	board.cam.zoom_by(1.5)
@@ -3817,12 +3815,12 @@ func _t_turn_zoom() -> void:
 
 	# камера едет за героем плавно
 	await board.cam.begin_turn_zoom(0)
-	board.players[0].sprite.global_position = board.players[0].route[46] + board.players[0].offset
+	board.players[0].token.sprite.global_position = board.players[0].token.route[46] + board.players[0].token.offset
 	for i in 90:
 		board.cam.update_turn_follow(0.05)
-	var goal: Vector2 = board.cam.clamped_center(board.players[0].sprite.global_position, board.cam.zone_rect(board.cam.ZONE_ALL), cam.zoom.x)
+	var goal: Vector2 = board.cam.clamped_center(board.players[0].token.sprite.global_position, board.cam.zone_rect(board.cam.ZONE_ALL), cam.zoom.x)
 	_check(cam.position.distance_to(goal) < 2.0, "камера доезжает за героем")
-	board.players[0].sprite.global_position = board.players[0].route[50] + board.players[0].offset
+	board.players[0].token.sprite.global_position = board.players[0].token.route[50] + board.players[0].token.offset
 	await board.cam.end_turn_zoom()
 	board.force_cinematic = false
 
@@ -3852,7 +3850,7 @@ func _t_turn_zoom() -> void:
 	_check(not dice_while_zoomed and not zoom_while_dice, "кубик бросается на обычном виде карты, до приближения")
 	await _wait_ready_post_move()
 	_check(not board.cam.turn_zoom_active and board.cam.turn_zoom_depth == 0 and zoom_btn.visible, "после хода камера снова на карте")
-	_check(board.players[0].actor.show_ground_ring, "кольцо героя рисуется на карте")
+	_check(board.players[0].token.actor.show_ground_ring, "кольцо героя рисуется на карте")
 	board._end_turn()
 	await _wait_idle(1)
 
@@ -3894,13 +3892,13 @@ func _t_turn_zoom() -> void:
 	var pl: Object = board.players[0]
 	var a0: Vector2 = Vector2(500, 500)
 	board.moves.walk_step_fx(pl, a0, a0 + Vector2(-60, 0))
-	_check(pl.actor.facing_left, "шаг влево — герой смотрит влево")
+	_check(pl.token.actor.facing_left, "шаг влево — герой смотрит влево")
 	board.moves.walk_step_fx(pl, a0, a0 + Vector2(0, -60))
-	_check(pl.actor.facing_left, "шаг вверх — сторона сохраняется")
+	_check(pl.token.actor.facing_left, "шаг вверх — сторона сохраняется")
 	board.moves.walk_step_fx(pl, a0, a0 + Vector2(60, 0))
-	_check(not pl.actor.facing_left, "шаг вправо — герой смотрит вправо")
+	_check(not pl.token.actor.facing_left, "шаг вправо — герой смотрит вправо")
 	board.moves.walk_step_fx(pl, a0, a0 + Vector2(0, 60))
-	_check(not pl.actor.facing_left, "шаг вниз — сторона сохраняется")
+	_check(not pl.token.actor.facing_left, "шаг вниз — сторона сохраняется")
 	_human(false)
 	_setup(0, 0)
 
@@ -3986,7 +3984,7 @@ func _t_post_game_controls() -> void:
 	call_group("safe_area", "refresh")
 	session.language = old_language
 	TranslationServer.set_locale("ru")
-	board._on_language_changed("ru")
+	board.turn_screen.on_language_changed("ru")
 	board.victory.overlay.visible = false
 	board.game_over = false
 	board.game_mode = "hotseat"
@@ -4014,7 +4012,7 @@ func _t_polish_1217() -> void:
 	_give(0, "black_king_rod")
 	_check(board._artifact_block_reason(0, "black_king_rod", true).is_empty(), "Жезл чёрного короля как ответ доступен при пропуске")
 	p0.skip_turns = 0
-	_check(board.AUTO_SKIP_PAUSE <= 0.6, "баннер пропуска хода короче (≤0.6 с)")
+	_check(board.turn_screen.AUTO_SKIP_PAUSE <= 0.6, "баннер пропуска хода короче (≤0.6 с)")
 	_check(I18n.t("hud.skipping") != "hud.skipping", "у кнопки есть подпись «ПРОПУСК…», «ПРОПУСТИТЬ» не показывается")
 	# бег Чарли
 	var cf: SpriteFrames = ArtAssets.hero_frames("charlie")
@@ -4124,10 +4122,10 @@ func _t_wave_all() -> void:
 	# прыжок по полю: якорь едет по маршруту, на карте и на диораме
 	_setup(36, 40)
 	var hero_was: String = p0.hero_id
-	p0.actor.configure("false_richard", Color.RED, tex_token)
+	p0.token.actor.configure("false_richard", Color.RED, tex_token)
 	board.map_layers.sync_actors()
 	await board.moves.walk(p0, 36, 41)
-	_check(p0.sprite.global_position == p0.route[41] + p0.offset, "быстрый режим: Ричард сразу на целевой клетке")
+	_check(p0.token.sprite.global_position == p0.token.route[41] + p0.token.offset, "быстрый режим: Ричард сразу на целевой клетке")
 	board.force_cinematic = true
 	Engine.time_scale = 1.0 # прыжок длится ~0.9 с: успеваем посмотреть его по кадрам
 	board.map_layers.sync_actors() # актёры узнают, что быстрый режим выключен
@@ -4140,22 +4138,22 @@ func _t_wave_all() -> void:
 	for k in 400:
 		if leap_done[0]:
 			break
-		if p0.actor.is_leaping():
-			mid_pos.append(p0.sprite.global_position)
+		if p0.token.actor.is_leaping():
+			mid_pos.append(p0.token.sprite.global_position)
 		await process_frame
-	var lane: Rect2 = Rect2(p0.route[41], Vector2.ZERO)
+	var lane: Rect2 = Rect2(p0.token.route[41], Vector2.ZERO)
 	for k in range(41, 47):
-		lane = lane.expand(p0.route[k])
+		lane = lane.expand(p0.token.route[k])
 	lane = lane.grow(40.0)
 	var monotonic: bool = mid_pos.size() > 2 and mid_pos.all(func(v): return lane.has_point(v))
-	_check(leap_done[0] and p0.sprite.global_position.is_equal_approx(p0.route[46] + p0.offset) and p0.actor.state == HeroActor.State.IDLE,
+	_check(leap_done[0] and p0.token.sprite.global_position.is_equal_approx(p0.token.route[46] + p0.token.offset) and p0.token.actor.state == HeroActor.State.IDLE,
 		"_animate_leap: Ричард приземляется на клетке 46 в idle")
 	_check(monotonic, "прыжок идёт вдоль маршрута клеток 41–46 без скачков (%d кадров)" % mid_pos.size())
 	Engine.time_scale = TEST_TIME_SCALE
 	await board.moves.jump(p0, 50)
-	_check(p0.sprite.global_position.is_equal_approx(p0.route[50] + p0.offset) and p0.actor.state == HeroActor.State.IDLE, "телепорт Ричарда — тоже прыжок")
+	_check(p0.token.sprite.global_position.is_equal_approx(p0.token.route[50] + p0.token.offset) and p0.token.actor.state == HeroActor.State.IDLE, "телепорт Ричарда — тоже прыжок")
 	board.force_cinematic = false
-	p0.actor.configure(hero_was, Color.RED, tex_token)
+	p0.token.actor.configure(hero_was, Color.RED, tex_token)
 
 	# чудища: листы idle + attack на карте и на диораме
 	var counts: Dictionary = {"spider": [10, 4], "ash_born": [10, 10], "abyss_king": [4, 4]}
@@ -4399,7 +4397,7 @@ func _t_dice_ink_and_mage() -> void:
 	var fig := Rect2(mage.position + (Vector2(65, 69) - Vector2(128, 128)) * k_scale, Vector2(112, 168) * k_scale)
 	var nearest: float = INF
 	for p in [board.players[0], board.players[1]]:
-		for pt in p.route:
+		for pt in p.token.route:
 			nearest = minf(nearest, _rect_dist(fig, pt))
 	_check(nearest >= 24.0, "Белый маг не закрывает клетки: от фигуры до центра ближайшей клетки %.0f (радиус кружка ≈24)" % nearest)
 	_setup(0, 0)
@@ -4458,8 +4456,8 @@ func _t_map_21_12() -> void:
 
 # Список 22.12.2026: верхние клетки справа видны целиком, корона не под клеткой 22, змея и мышь у клеток 4, стрелка над ходящим
 func _t_map_22_12() -> void:
-	var route: Array = board.players[1].route if board.players[1].side == "right" else board.players[0].route
-	var left: Array = board.players[0].route if board.players[0].side == "left" else board.players[1].route
+	var route: Array = board.players[1].token.route if board.players[1].side == "right" else board.players[0].token.route
+	var left: Array = board.players[0].token.route if board.players[0].side == "left" else board.players[1].token.route
 	for zoom in [board.cam.fit_zoom(), board.cam.fit_zoom() * board.cam.START_ZOOM, board.cam.fit_zoom() * board.cam.TURN_ZOOM]:
 		var c: Vector2 = board.cam.clamped_center(route[19], board.cam.zone_rect(board.cam.ZONE_ALL), zoom)
 		var top: float = c.y - float(board.board_viewport.size.y) / zoom / 2.0
@@ -4486,12 +4484,12 @@ func _t_dungeon_21_12() -> void:
 			in_dungeon = in_dungeon and u.position.x > 0.0 and u.position.x < 1080.0 and u.position.y > board.cam.MOUNTAIN_H and u.position.y < board.TOTAL_H
 	_check(in_dungeon, "все десять объектов внутри карты и в подземелье (ниже стыка Горы)")
 	var cat_node: Node2D = d.units["Catapult53"]
-	var cell53: Vector2 = board.players[0].route[53]
+	var cell53: Vector2 = board.players[0].token.route[53]
 	_check((cat_node.position + cat_node.get_child(0).position * cat_node.scale).x < cell53.x - 40.0 and cat_node.scale.x > 0.45 * 1080.0 / 1407.0 * 1.5,
 		"катапульта крупная и стоит левее клетки 53")
 	_check(d.units["Ballista75"].scale.x >= 0.57 * 1080.0 / 1407.0 * 2.0, "баллиста у клетки 76 крупнее прежней минимум в 2 раза")
 	var cup_node: Node2D = d.units["FinishCup"]
-	_check(cup_node.position.x > board.players[0].route[90].x + 40.0 and cup_node.position.y < 1958.0 * 1570.96 / 2048.0 - 30.0,
+	_check(cup_node.position.x > board.players[0].token.route[90].x + 40.0 and cup_node.position.y < 1958.0 * 1570.96 / 2048.0 - 30.0,
 		"кубок стоит правее клетки 90 и выше прежнего")
 	_check(board.marks.finish_marker.get_child_count() == 1 and board.marks.finish_marker.find_children("*", "Label", true, false).size() == 1,
 		"на клетке 90 только подпись, белого круга нет; большой кубок стоит рядом")
@@ -4608,7 +4606,7 @@ func _t_pace_22_12() -> void:
 	_check(is_equal_approx(cells.modulate.a, 1.0), "после атаки кружки клеток вернулись")
 	await board.cam.end_turn_zoom()
 	_check(board.cam.lead_point == null, "после хода камеру ничто не ведёт")
-	board.picker.aim_at_choice([{"cell": 40, "pos": board.players[1].route[40], "kind": "trap"}], 0)
+	board.picker.aim_at_choice([{"cell": 40, "pos": board.players[1].token.route[40], "kind": "trap"}], 0)
 	await create_timer(0.6).timeout
 	var half: Vector2 = Vector2(board.board_viewport.size) / board.camera.zoom.x / 2.0
 	var seen := Rect2(board.camera.position - half, half * 2.0).grow(1.0)
@@ -4773,7 +4771,7 @@ func _t_sword_fx() -> void:
 		await process_frame
 	board.force_cinematic = false
 	_check(seen[0] and seen[1] > 0.3, "эффект проигрался с затемнением (%.2f)" % seen[1])
-	_check(p0.step == 43 and p0.sprite.global_position.is_equal_approx(p0.route[43] + p0.offset) and "sword_of_honor" not in p0.artifacts, "герой на клетке 43, меч потрачен")
+	_check(p0.step == 43 and p0.token.sprite.global_position.is_equal_approx(p0.token.route[43] + p0.token.offset) and "sword_of_honor" not in p0.artifacts, "герой на клетке 43, меч потрачен")
 	_check(board.board_viewport.find_children("*", "SwordFX", true, false).is_empty() and board.board_viewport.find_child("SwordDim", true, false) == null and board._move_effect == "", "временные узлы убраны")
 
 # Играет действие с эффектами и запоминает, какие эффекты успели появиться
@@ -4796,12 +4794,12 @@ func _fx_clean() -> bool:
 	var left: Array = board.board_viewport.find_children("*", "ArtifactFX", true, false)
 	left.append_array(board.board_viewport.find_children("FxDim*", "Polygon2D", true, false))
 	left.append_array(board.board_viewport.find_children("FxBack*", "Node2D", true, false))
-	var restored: bool = [p0, p1].all(func(p): return p.actor.visible and p.actor.fx_ground and p.actor._anim.material == null \
-		and p.actor._anim.position == HeroActor.sprite_home() and p.actor._anim.rotation == 0.0 and p.actor._anim.scale == Vector2.ONE * HeroActor.SPRITE_SCALE)
+	var restored: bool = [p0, p1].all(func(p): return p.token.actor.visible and p.token.actor.fx_ground and p.token.actor._anim.material == null \
+		and p.token.actor._anim.position == HeroActor.sprite_home() and p.token.actor._anim.rotation == 0.0 and p.token.actor._anim.scale == Vector2.ONE * HeroActor.SPRITE_SCALE)
 	return left.is_empty() and restored and board._move_effect == ""
 
 func _on_cell(p, step: int) -> bool:
-	return p.step == step and p.sprite.global_position.is_equal_approx(p.route[step] + p.offset)
+	return p.step == step and p.token.sprite.global_position.is_equal_approx(p.token.route[step] + p.token.offset)
 
 func _t_artifact_fx() -> void:
 	for id in ["diamond_arrow", "hero_shield", "portal_scroll", "lords_mark", "fortune_mantle"]:
@@ -4937,10 +4935,10 @@ func _t_relic_fx() -> void:
 	p1.voodoo = true
 	board.force_cinematic = true
 	board.map_layers.sync_actors()
-	_check(p0.actor._marks_front.die_mod == 1 and p1.actor._marks_front.stunned and p1.actor._marks_front.banned, "следы: кольцо, звёзды, запрет")
+	_check(p0.token.actor._marks_front.die_mod == 1 and p1.token.actor._marks_front.stunned and p1.token.actor._marks_front.banned, "следы: кольцо, звёзды, запрет")
 	board.force_cinematic = false
 	board.map_layers.sync_actors()
-	_check(p0.actor._marks_front.die_mod == 0 and not p1.actor._marks_front.stunned and not p1.actor._marks_front.banned, "в быстром режиме следов нет")
+	_check(p0.token.actor._marks_front.die_mod == 0 and not p1.token.actor._marks_front.stunned and not p1.token.actor._marks_front.banned, "в быстром режиме следов нет")
 	p0.dice_modifier = 0
 	p1.skip_turns = 0
 	p1.voodoo = false
@@ -5130,7 +5128,7 @@ func _drive_humans(max_steps: int) -> Dictionary:
 			seen["timeout"] += 1
 			board.timer.on_turn_timeout()
 		else:
-			board._on_roll_button_pressed()
+			board.turn_screen.on_roll_pressed()
 			if steps % 11 == 0 and board.is_busy and not board.is_modal_open:
 				seen["timeout"] += 1
 				board.timer.on_turn_timeout() # время вышло во время движения

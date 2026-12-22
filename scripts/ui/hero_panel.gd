@@ -64,7 +64,7 @@ func open(player_idx: int, only_artifacts: bool = false) -> void:
 		about_text = I18n.t("hero.window_desc")
 	var chosen = await board.modal.ask(I18n.t("hud.artifacts") if only_artifacts else p.display_name(), about_text, opts, false, player_idx)
 	if board._is_cancel(chosen):
-		board._prepare_turn_ui()
+		board.turn_screen.prepare()
 		return
 
 	board.is_busy = true
@@ -77,7 +77,7 @@ func open(player_idx: int, only_artifacts: bool = false) -> void:
 			await board.do_command({"c": "turn"})
 			return
 	board.is_busy = false
-	board._prepare_turn_ui()
+	board.turn_screen.prepare()
 
 # Нижние портреты: слева соперник, справа свой герой
 func refresh_slots() -> void:

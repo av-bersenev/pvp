@@ -89,7 +89,7 @@ func replay_record(record: Dictionary) -> bool:
 		fail("партия закончилась, а в записи остались решения")
 	board.replay = null
 	Engine.time_scale = _speed
-	board._prepare_turn_ui()
+	board.turn_screen.prepare()
 	return replay_error.is_empty()
 
 # Запись сетевой партии кончилась, а партия продолжается: дальше решения принимаются вживую

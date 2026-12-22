@@ -134,7 +134,7 @@ func _report(games: int, finished: int) -> void:
 # Инварианты правил на конец партии
 func _check_invariants(board: Node) -> void:
 	var problems: Array[String] = []
-	var max_index: int = board.players[0].route.size() - 1
+	var max_index: int = board.players[0].token.route.size() - 1
 
 	# Глобальная уникальность артефактов: ни в пуле, ни в руках нет дублей
 	var seen: Dictionary = {}
@@ -222,7 +222,7 @@ func _check_replay(board: Node, logger: JournalLogger) -> void:
 
 # Запись партии для отчёта по балансу
 func _record_game(board: Node) -> void:
-	var max_index: int = board.players[0].route.size() - 1
+	var max_index: int = board.players[0].token.route.size() - 1
 	var winner: int = -1
 	for i in 2:
 		if board.players[i].step >= max_index:

@@ -26,7 +26,7 @@ func toggle() -> void:
 	board.is_auto_test = true
 	Engine.time_scale = AUTO_TEST_SPEED
 	board.auto_test_button.text = I18n.t("dev.stop")
-	board._set_main_buttons_disabled(true)
+	board.turn_screen.set_buttons_disabled(true)
 	
 	if board.game_over:
 		await board.start_new_game(true)
@@ -112,4 +112,4 @@ func stop() -> void:
 	if board.game_over and DisplayServer.get_name() != "headless":
 		board.victory.overlay.visible = true
 	if not board.is_busy and not board.is_modal_open:
-		board._prepare_turn_ui()
+		board.turn_screen.prepare()

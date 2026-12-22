@@ -67,9 +67,9 @@ func restore(d: Dictionary) -> void:
 		var base: String = str(pd.get("base_name", "Синий Л"))
 		var sprite: Sprite2D = board.map_layers.sprite_for_color(base)
 		var left: bool = str(pd["side"]) == "left"
-		var p := PlayerState.new(base, str(pd["side"]), sprite, left_route if left else right_route, Vector2(-board.TOKEN_SPREAD, 0) if left else Vector2(board.TOKEN_SPREAD, 0))
+		var p := PlayerState.new(base, str(pd["side"]), PlayerToken.new(sprite, left_route if left else right_route, Vector2(-board.TOKEN_SPREAD, 0) if left else Vector2(board.TOKEN_SPREAD, 0)))
 		p.apply_dict(pd)
-		p.sprite.global_position = p.route[p.step] + p.offset
+		p.token.sprite.global_position = p.token.route[p.step] + p.token.offset
 		board.map_layers.make_actor(p)
 		board.players.append(p)
 	for t in d["traps"]:
@@ -92,4 +92,4 @@ func resume(d: Dictionary) -> void:
 	board.cam.view_zone(board.cam.zone_of(board.players[board.current_turn].step), Vector2.INF, 0.0)
 	board._game_started = true
 	board.is_busy = false
-	board._prepare_turn_ui()
+	board.turn_screen.prepare()

@@ -122,7 +122,7 @@ func on_forfeit(entry: Dictionary) -> void:
 		return
 	board.net_error = "forfeit" # так же, как остановка по ошибке: решения и окна больше ничего не пишут, но без сообщения об ошибке
 	board.game_over = true
-	board._set_main_buttons_disabled(true)
+	board.turn_screen.set_buttons_disabled(true)
 	board.highlight_layer.clear()
 	if board.is_modal_open:
 		board._modal_selected.emit("__cancel__") # открытое окно или выбор клетки закрываем: итог важнее
@@ -134,7 +134,7 @@ func on_forfeit(entry: Dictionary) -> void:
 	board.player_info.close()
 	board.cell_hints.close()
 	board.victory.show(board.players[1 - loser], note)
-	board._prepare_turn_ui()
+	board.turn_screen.prepare()
 
 # Узкая полоса сверху: «нет связи» или «соперник не на связи, победа через…»; обновляется дважды в секунду
 func build_banner() -> void:
@@ -190,6 +190,6 @@ func fail(log_text: String, message_key: String) -> void:
 	OnlineSave.delete() # продолжать нечего: возвращаться в эту партию больше не из чего
 	board.net_error = log_text
 	print("СЕТЬ: " + log_text)
-	board._set_main_buttons_disabled(true)
+	board.turn_screen.set_buttons_disabled(true)
 	await board.modal.ask(I18n.t("online.stopped"), I18n.t(message_key), [{"label": I18n.t("victory.menu"), "value": "menu"}])
 	board.draft.leave_to_menu()

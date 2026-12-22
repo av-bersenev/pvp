@@ -88,7 +88,7 @@ func open() -> void:
 				return
 		break # «Продолжить» или закрытие окна
 	is_open = false
-	board._prepare_turn_ui()
+	board.turn_screen.prepare()
 
 # Показать оверлей (памятка, энциклопедия, настройки) и дождаться его закрытия
 func show_overlay(ov: Control) -> void:

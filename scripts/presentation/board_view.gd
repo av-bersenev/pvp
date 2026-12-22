@@ -50,11 +50,11 @@ func draft_pause(player_idx: int) -> void:
 # --- герой на поле ---
 func hero_cast(idx: int) -> void:
 	_log("hero_cast", [idx])
-	board.players[idx].actor.play_cast()
+	board.players[idx].token.actor.play_cast()
 
 func hero_action(idx: int) -> void:
 	_log("hero_action", [idx])
-	board.players[idx].actor.play_action()
+	board.players[idx].token.actor.play_action()
 
 func duel_call(idx: int) -> void:
 	_log("duel_call", [idx])
@@ -62,33 +62,33 @@ func duel_call(idx: int) -> void:
 
 func hero_hit(idx: int, strong: bool = false) -> void:
 	_log("hero_hit", [idx, strong])
-	board.players[idx].actor.play_hit(strong)
+	board.players[idx].token.actor.play_hit(strong)
 
 func hero_flash(idx: int, color: Color, size: float, duration: float) -> void:
 	_log("hero_flash", [idx, color.to_html(), size, duration])
-	board.players[idx].actor.flash(color, size, duration)
+	board.players[idx].token.actor.flash(color, size, duration)
 
 func arrow_hit(idx: int) -> void:
 	_log("arrow_hit", [idx])
 	if board._fast_mode():
-		board.players[idx].actor.play_hit()
+		board.players[idx].token.actor.play_hit()
 
 # --- эффекты на карте ---
 func fx_flash(idx: int, step: int, color: Color, size: float, duration: float) -> void:
 	_log("fx_flash", [idx, step, color.to_html(), size, duration])
 	if not board._fast_mode():
-		board.fx.flash(board.players[idx].route[step], color, size, duration)
+		board.fx.flash(board.players[idx].token.route[step], color, size, duration)
 
 func fx_ring(idx: int, step: int, color: Color, size: float, duration: float) -> void:
 	_log("fx_ring", [idx, step, color.to_html(), size, duration])
 	if not board._fast_mode():
-		board.fx.ring(board.players[idx].route[step], color, size, duration)
+		board.fx.ring(board.players[idx].token.route[step], color, size, duration)
 
 func cell_shot(idx: int, opp_idx: int) -> void:
 	_log("cell_shot", [idx, opp_idx])
 	if board.world_animator != null:
 		var opp = board.players[opp_idx]
-		board.world_animator.trigger_nearby(opp.route[opp.step])
+		board.world_animator.trigger_nearby(opp.token.route[opp.step])
 		await board.shows.cell_shot(idx, opp_idx) # клетки 53 и 75: стреляет катапульта / баллиста (на остальных клетках ничего)
 
 func mantle(value: int) -> void:
@@ -110,14 +110,14 @@ func shield(victim_idx: int, source_idx: int, with_arrow: bool) -> void:
 func monster_lunge(idx: int, monster_id: String) -> void:
 	_log("monster_lunge", [idx, monster_id])
 	var p = board.players[idx]
-	await board.shows.monster_lunge(monster_id, p.route[p.step])
+	await board.shows.monster_lunge(monster_id, p.token.route[p.step])
 
 func monster_shield(idx: int, monster_id: String) -> void:
 	_log("monster_shield", [idx, monster_id])
 	var p = board.players[idx]
 	var lair: Variant = board.world_animator.monster_position(monster_id) if board.world_animator != null else null
-	await board.shows.play_shield(idx, lair if lair != null else p.route[p.step] + Vector2(1, 0), false,
-		board.shows.monster_lunge.bind(monster_id, p.route[p.step]))
+	await board.shows.play_shield(idx, lair if lair != null else p.token.route[p.step] + Vector2(1, 0), false,
+		board.shows.monster_lunge.bind(monster_id, p.token.route[p.step]))
 
 func shake() -> void:
 	_log("shake", [])
@@ -140,7 +140,7 @@ func follow(idx: int, step: int) -> void:
 func camera_to_dungeon(idx: int) -> void:
 	_log("camera_to_dungeon", [idx])
 	if not board.cam.turn_zoom_active: # при приближении камеру ведёт слежение за героем
-		board.cam.view_zone(board.cam.ZONE_DUNGEON, board.players[idx].route[GameData.PORTAL_TO], 1.0) # камера переезжает в Подземелье
+		board.cam.view_zone(board.cam.ZONE_DUNGEON, board.players[idx].token.route[GameData.PORTAL_TO], 1.0) # камера переезжает в Подземелье
 
 # --- движение героя ---
 func walk(idx: int, from_step: int, to_step: int) -> void:
@@ -162,8 +162,8 @@ func portal_out(idx: int) -> void:
 	_log("portal_out", [idx])
 	var p = board.players[idx]
 	if not board._fast_mode():
-		board.fx.spiral(p.route[GameData.PORTAL_FROM], Color("#5FE8D6"))
-	await p.actor.play_portal_out(p.route[GameData.PORTAL_FROM])
+		board.fx.spiral(p.token.route[GameData.PORTAL_FROM], Color("#5FE8D6"))
+	await p.token.actor.play_portal_out(p.token.route[GameData.PORTAL_FROM])
 
 func portal_in(idx: int) -> void:
 	_log("portal_in", [idx])
@@ -171,8 +171,8 @@ func portal_in(idx: int) -> void:
 	if board._fast_mode():
 		await board.moves.jump(p, GameData.PORTAL_TO)
 	else:
-		p.sprite.global_position = p.route[GameData.PORTAL_TO] + p.offset
-		await p.actor.play_portal_in(p.route[GameData.PORTAL_TO])
+		p.token.sprite.global_position = p.token.route[GameData.PORTAL_TO] + p.token.offset
+		await p.token.actor.play_portal_in(p.token.route[GameData.PORTAL_TO])
 
 func swap_jumps(idx: int, step_a: int, step_b: int) -> void:
 	_log("swap_jumps", [idx, step_a, step_b])
@@ -209,10 +209,10 @@ func show_duel(a_idx: int, roll_a: int, b_idx: int, roll_b: int, title: String) 
 func victory(idx: int) -> void:
 	_log("victory", [idx])
 	var p = board.players[idx]
-	var max_index: int = p.route.size() - 1
-	p.actor.play_cast()
+	var max_index: int = p.token.route.size() - 1
+	p.token.actor.play_cast()
 	if not board._fast_mode():
-		board.fx.fireworks(p.route[max_index])
+		board.fx.fireworks(p.token.route[max_index])
 		if board.world_animator != null:
 			board.world_animator.play_victory() # кубок вспыхивает; экран победы — после короткой паузы (тап пропускает)
 			await board._wait_readable(1.8)

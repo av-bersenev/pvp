@@ -71,7 +71,7 @@ func build() -> void:
 
 # Вступление: крупный план старта + VS-оверлей, затем общий план и наезд на Гору
 func play() -> void:
-	var start_pos: Vector2 = board.players[0].route[0]
+	var start_pos: Vector2 = board.players[0].token.route[0]
 	board.cam.view_mode = board.cam.ZONE_ALL
 	board.cam.update_view_buttons()
 	if board._fast_mode():

@@ -72,7 +72,7 @@ func begin_turn_zoom(focus_idx: int = -1, lead: Variant = null) -> void:
 
 # Куда смотрит камера во время хода: на событие, если его ведут, иначе на героя
 func _turn_anchor() -> Vector2:
-	return lead_point if lead_point != null else board.players[turn_zoom_focus.back()].sprite.global_position
+	return lead_point if lead_point != null else board.players[turn_zoom_focus.back()].token.sprite.global_position
 
 # Повести камеру за событием: выстрел, чудище. null — вернуть её герою
 func lead_to(pos: Variant, speed: float = CAM_LEAD_SPEED) -> void:
@@ -236,7 +236,7 @@ func view_zone(zone: String, focus: Vector2 = Vector2.INF, duration: float = 0.5
 		for idx in [board.current_turn, 1 - board.current_turn]:
 			var q: PlayerState = board.players[idx]
 			if zone_of(q.step) == zone:
-				focus = q.route[q.step]
+				focus = q.token.route[q.step]
 				break
 	var zoom: float = fit_zoom() * board.picker.ZONE_ZOOM
 	move_to(clamped_center(focus, zone_rect(zone), zoom), zoom, duration)
@@ -247,7 +247,7 @@ func follow_move(p: PlayerState, to_step: int) -> void:
 		return # камера уже следит за героем (_update_turn_follow)
 	if view_mode == ZONE_ALL or view_mode == ZONE_FREE or not board._follow_enabled():
 		return
-	view_zone(zone_of(to_step), p.route[to_step], 0.35)
+	view_zone(zone_of(to_step), p.token.route[to_step], 0.35)
 
 func update_view_buttons() -> void:
 	for zone in view_buttons.keys():
@@ -265,8 +265,8 @@ func place_view_ui() -> void:
 	var screen: Vector2 = board.get_viewport_rect().size
 	var safe: Vector4 = UITheme.safe_insets(board)
 	view_menu.position = Vector2(safe.x + 20.0, safe.y + VIEW_GAP)
-	view_menu.size = Vector2(screen.x - safe.x - safe.z - 40.0, board.VIEW_HEIGHT)
-	board.modal.peek_back_button.position = Vector2((screen.x - 600.0) / 2.0, safe.y + board.VIEW_HEIGHT + VIEW_GAP * 4.0)
+	view_menu.size = Vector2(screen.x - safe.x - safe.z - 40.0, board.hud_setup.VIEW_HEIGHT)
+	board.modal.peek_back_button.position = Vector2((screen.x - 600.0) / 2.0, safe.y + board.hud_setup.VIEW_HEIGHT + VIEW_GAP * 4.0)
 
 func on_view_button_pressed(zone: String) -> void:
 	if board.is_modal_open and not board.picker.modal_picks_cells:

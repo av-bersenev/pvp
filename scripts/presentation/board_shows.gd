@@ -27,7 +27,7 @@ func play_shield(victim_idx: int, source: Vector2, with_arrow: bool, during: Cal
 	var p: PlayerState = board.players[victim_idx]
 	await board.cam.begin_turn_zoom(victim_idx)
 	var shield := ShieldFX.new()
-	shield.start(board, p.sprite.get_parent(), p.route[p.step], source, with_arrow)
+	shield.start(board, p.token.sprite.get_parent(), p.token.route[p.step], source, with_arrow)
 	if during.is_valid():
 		await shield.until(0.75)
 		await during.call()
@@ -38,7 +38,7 @@ func play_shield(victim_idx: int, source: Vector2, with_arrow: bool, during: Cal
 func relic(id: String, idx: int, data: Dictionary = {}) -> void:
 	var p: PlayerState = board.players[idx]
 	var opp: PlayerState = board.players[1 - idx]
-	var struck: HeroActor = p.actor if id == "joker_hit" else opp.actor
+	var struck: HeroActor = p.token.actor if id == "joker_hit" else opp.token.actor
 	var lair: Variant = board.world_animator.monster_position(data["monster"]) if data.has("monster") and board.world_animator != null else null
 	if board._fast_mode() or (data.has("monster") and lair == null):
 		if RELIC_HIT.has(id):
@@ -47,8 +47,8 @@ func relic(id: String, idx: int, data: Dictionary = {}) -> void:
 	var effect: RelicFX = RelicFX.make(id)
 	effect.data = data.duplicate()
 	effect.data["shake"] = board.cam.shake.bind(5.0)
-	effect.me = p.actor
-	effect.foe = opp.actor
+	effect.me = p.token.actor
+	effect.foe = opp.token.actor
 	effect.me_cell = hero_cell(idx)
 	effect.foe_cell = hero_cell(1 - idx)
 	effect.hit = func():
@@ -75,13 +75,13 @@ func relic(id: String, idx: int, data: Dictionary = {}) -> void:
 			frame = [effect.me_cell, effect.foe_cell]
 			effect.data["pose"] = func(mine: bool, pos: Vector2):
 				var who: PlayerState = p if mine else opp
-				who.sprite.global_position = pos + who.offset
+				who.token.sprite.global_position = pos + who.token.offset
 			for who in [p, opp]:
 				var dx: float = (effect.foe_cell.x - effect.me_cell.x) * (1.0 if who == p else -1.0)
 				if absf(dx) > 0.5:
-					who.actor.set_facing(dx < 0.0)
+					who.token.actor.set_facing(dx < 0.0)
 		"joker_trap":
-			effect.data["cells"] = data["cells"].map(func(c): return opp.route[c])
+			effect.data["cells"] = data["cells"].map(func(c): return opp.token.route[c])
 			frame = effect.data["cells"]
 		"voodoo_doll":
 			effect.data["side"] = -1.0 if effect.foe_cell.x > board.WORLD_W * 0.5 else 1.0
@@ -99,13 +99,13 @@ func relic(id: String, idx: int, data: Dictionary = {}) -> void:
 	if not board.is_inside_tree():
 		return
 	current_relic = effect
-	effect.begin(board, p.sprite.get_parent(), id)
+	effect.begin(board, p.token.sprite.get_parent(), id)
 	await effect.wait_end()
 	current_relic = null
 	marks_hold = false
 	if id == "clan_harpoon":
-		p.sprite.global_position = p.route[data["b"]] + p.offset
-		opp.sprite.global_position = opp.route[data["a"]] + opp.offset
+		p.token.sprite.global_position = p.token.route[data["b"]] + p.token.offset
+		opp.token.sprite.global_position = opp.token.route[data["a"]] + opp.token.offset
 	if not board.is_inside_tree():
 		return
 	if not frame.is_empty() and board.cam.turn_zoom_depth > 1: # снаружи приближение ещё идёт: вернуть обычную крупность
@@ -115,14 +115,14 @@ func relic(id: String, idx: int, data: Dictionary = {}) -> void:
 		await board.cam.end_turn_zoom()
 
 func hero_cell(player_idx: int) -> Vector2:
-	return board.players[player_idx].route[board.players[player_idx].step]
+	return board.players[player_idx].token.route[board.players[player_idx].step]
 
 # «Мантия фортуны»: подтверждение выбранной грани посреди видимого поля
 func play_mantle(value: int) -> void:
 	if board._fast_mode():
 		return
 	var mantle := MantleFX.new()
-	mantle.start(board, board.players[0].sprite.get_parent(), board.camera.get_screen_center_position(),
+	mantle.start(board, board.players[0].token.sprite.get_parent(), board.camera.get_screen_center_position(),
 		board.board_viewport.size.x / board.camera.zoom.x, value)
 	await mantle.wait_end()
 
@@ -188,7 +188,7 @@ func cell_shot(idx: int, opp_idx: int) -> void:
 
 # Лжеричард VII вызывает на поединок: камера подъезжает к нему, он играет свой вызов
 func duel_call(idx: int) -> void:
-	var actor: HeroActor = board.players[idx].actor
+	var actor: HeroActor = board.players[idx].token.actor
 	if board._fast_mode():
 		actor.play_action()
 		return

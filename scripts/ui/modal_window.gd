@@ -169,7 +169,7 @@ func ask(title: String, desc: String, options: Array, use_grid: bool = false, wh
 	board.timer.answer_on_timeout = draft_timeout_choice.bind(options, use_grid) if board._in_draft else timeout_choice.bind(options, use_grid)
 	board.timer.start_reaction_timer()
 	board.is_modal_open = true
-	board._set_main_buttons_disabled(true)
+	board.turn_screen.set_buttons_disabled(true)
 	
 	title_label.text = title
 	desc_label.text = desc

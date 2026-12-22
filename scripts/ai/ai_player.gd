@@ -76,7 +76,7 @@ func take_turn() -> void:
 		return
 	_ai_turn_running = true
 	board.is_busy = true
-	board._set_main_buttons_disabled(true)
+	board.turn_screen.set_buttons_disabled(true)
 	if board.turn_phase == board.TurnPhase.POST_MOVE: # партия восстановлена после движения бота
 		_ai_turn_running = false
 		await finish_turn()
@@ -86,11 +86,11 @@ func take_turn() -> void:
 	if board.game_over:
 		_ai_turn_running = false
 		board.is_busy = false
-		board._prepare_turn_ui()
+		board.turn_screen.prepare()
 		return
 	if p.skip_turns > 0:
 		board.status_label.text = I18n.t("ai.skips")
-		await board._show_skip_toast(p)
+		await board.turn_screen.show_skip_toast(p)
 	else:
 		board.status_label.text = I18n.t("ai.rolls")
 		await pause()
@@ -121,6 +121,6 @@ func finish_turn() -> void:
 	await _ai_actions(board.current_turn)
 	if board.game_over:
 		board.is_busy = false
-		board._prepare_turn_ui()
+		board.turn_screen.prepare()
 		return
 	await board.do_command({"c": "end"})

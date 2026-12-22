@@ -71,5 +71,5 @@ func assign_hero(p: PlayerState, hid: String) -> void:
 	p.hero_id = hid
 	p.hero_uses = GameData.HEROES[hid]["uses"]
 	print("Герой: %s -> %s" % [p.base_name, GameData.HEROES[hid]["name"]])
-	if p.actor != null:
-		p.actor.configure(hid, board._token_color(p), p.sprite.texture)
+	if p.token.actor != null:
+		p.token.actor.configure(hid, board._token_color(p), p.token.sprite.texture)

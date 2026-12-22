@@ -199,13 +199,13 @@ static func _leads_into_lair(board: Node, who: int, aid: String, v: int) -> bool
 	if me.shield_active or "hero_shield" in me.artifacts or "void_lasso" in me.artifacts:
 		return false
 	var delta: int = maxi(v + me.dice_modifier, 0) if aid == "fortune_mantle" else v
-	return not GameData.monster_at(clampi(me.step + delta, 0, me.route.size() - 1)).is_empty()
+	return not GameData.monster_at(clampi(me.step + delta, 0, GameData.FINISH_STEP)).is_empty()
 
 # Насколько клетка dest выгодна игроку idx (отрицательно — опасна): логова, чужие ловушки, пропуски, телепорты
 static func landing_score(board: Node, idx: int, dest: int) -> float:
 	var p = board.players[idx]
-	dest = clampi(dest, 0, p.route.size() - 1)
-	if dest >= p.route.size() - 1:
+	dest = clampi(dest, 0, GameData.FINISH_STEP)
+	if dest >= GameData.FINISH_STEP:
 		return 100.0
 	var s: float = 0.0
 	if not GameData.monster_at(dest).is_empty():
@@ -287,7 +287,7 @@ static func _late_score(board: Node, idx: int) -> float:
 static func _escapes(board: Node, idx: int, delta: int) -> bool:
 	var p = board.players[idx]
 	var dest: int = board._resolve_destination(idx, p.step + delta)["step"]
-	if dest >= p.route.size() - 1:
+	if dest >= GameData.FINISH_STEP:
 		return true
 	if dest == p.step or not GameData.monster_at(dest).is_empty():
 		return false

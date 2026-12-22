@@ -30,7 +30,7 @@ func passive_highlights(player_idx: int) -> Array:
 		if dice == 0 or cell == p.step or seen.has(cell):
 			continue
 		seen[cell] = true
-		out.append({"cell": cell, "pos": p.route[cell], "kind": _cell_kind(player_idx, cell, dest["via_portal"]), "label": "", "value": null})
+		out.append({"cell": cell, "pos": p.token.route[cell], "kind": _cell_kind(player_idx, cell, dest["via_portal"]), "label": "", "value": null})
 	return out
 
 func _cell_kind(player_idx: int, cell: int, via_portal: bool) -> String:
@@ -61,7 +61,7 @@ func move_highlights(target_idx: int, moves: Array, kind: String) -> Array:
 	for m in moves:
 		var cell: int = board._resolve_destination(target_idx, p.step + int(m["delta"]))["step"]
 		if not by_cell.has(cell) or absi(m["value"]) < absi(by_cell[cell]["value"]):
-			by_cell[cell] = {"cell": cell, "pos": p.route[cell], "kind": kind, "label": m["label"], "value": m["value"]}
+			by_cell[cell] = {"cell": cell, "pos": p.token.route[cell], "kind": kind, "label": m["label"], "value": m["value"]}
 	return by_cell.values()
 
 # Выбор клетки для ловушки. Координаты — по маршруту противника: клетки 1–31 лежат на его ветке.
@@ -69,14 +69,14 @@ func pick_trap_cell(player_idx: int, title: String, desc: String, from_cell: int
 	var opp: PlayerState = board.players[1 - player_idx]
 	var opts: Array = []
 	var marks: Array = []
-	for c in range(from_cell, opp.route.size() - 1):
+	for c in range(from_cell, opp.token.route.size() - 1):
 		# не более одной ловушки на клетку (общий лимит скелетов и Джокера)
 		var taken: bool = c in picked or board._has_trap_at(c)
 		opts.append({"label": str(c), "value": c, "disabled": taken})
 		if not taken:
-			marks.append({"cell": c, "pos": opp.route[c], "kind": "trap", "label": "", "value": c})
+			marks.append({"cell": c, "pos": opp.token.route[c], "kind": "trap", "label": "", "value": c})
 		elif c in picked:
-			marks.append({"cell": c, "pos": opp.route[c], "kind": "picked", "label": "1", "value": null})
+			marks.append({"cell": c, "pos": opp.token.route[c], "kind": "picked", "label": "1", "value": null})
 	return await board._decide_board({"kind": "cell"}, title, desc, opts, marks, player_idx)
 
 # Выбор прямо на карте. Контракт тот же, что у _ask_modal: options/value, «__cancel__» — отмена.
@@ -103,7 +103,7 @@ func ask(title: String, desc: String, options: Array, highlights: Array, who: in
 	board.timer.answer_on_timeout = func() -> Variant: return "__cancel__"
 	board.timer.start_reaction_timer()
 	board.is_modal_open = true
-	board._set_main_buttons_disabled(true)
+	board.turn_screen.set_buttons_disabled(true)
 	choice = highlights
 	board.highlight_layer.set_items(highlights)
 	modal_picks_cells = true
@@ -144,7 +144,7 @@ func aim_at_choice(highlights: Array, who: int) -> void:
 		var whole: float = minf(port.x / zone.size.x, port.y / zone.size.y)
 		board.cam.move_to(board.cam.clamped_center(zone.get_center(), board.cam.zone_rect(board.cam.ZONE_ALL), whole), whole, 0.4) # не дальше края карты
 		return
-	var box := Rect2(target.route[target.step], Vector2.ZERO)
+	var box := Rect2(target.token.route[target.step], Vector2.ZERO)
 	for h in highlights:
 		box = box.expand(h["pos"])
 	box = box.grow(70.0)

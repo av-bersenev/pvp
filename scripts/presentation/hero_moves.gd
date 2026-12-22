@@ -14,25 +14,25 @@ func _init(p_board: Node2D) -> void:
 func walk(p: PlayerState, from_step: int, to_step: int) -> void:
 	if from_step == to_step:
 		return
-	if p.actor.has_blink_move():
+	if p.token.actor.has_blink_move():
 		await blink(p, to_step)
 		return
-	if p.actor.has_leap_move():
+	if p.token.actor.has_leap_move():
 		await leap(p, from_step, to_step)
 		return
 	var direction: int = 1 if to_step > from_step else -1
-	if p.actor.has_flight_move():
+	if p.token.actor.has_flight_move():
 		await fly(p, from_step, to_step, direction)
 		return
 	var tween := board.create_tween()
 	var prev: int = from_step
-	p.actor.play_run()
+	p.token.actor.play_run()
 	for idx in range(from_step + direction, to_step + direction, direction):
-		tween.tween_callback(walk_step_fx.bind(p, p.route[prev], p.route[idx]))
-		tween.tween_property(p.sprite, "global_position", p.route[idx] + p.offset, WALK_STEP)
+		tween.tween_callback(walk_step_fx.bind(p, p.token.route[prev], p.token.route[idx]))
+		tween.tween_property(p.token.sprite, "global_position", p.token.route[idx] + p.token.offset, WALK_STEP)
 		prev = idx
 	await tween.finished
-	p.actor.play_idle()
+	p.token.actor.play_idle()
 
 # Перемещение артефактом с его эффектом: картинка своя, фишку по-прежнему двигает поле
 func by_artifact(effect_id: String, player_idx: int, from_step: int, to_step: int) -> void:
@@ -40,8 +40,8 @@ func by_artifact(effect_id: String, player_idx: int, from_step: int, to_step: in
 	var direction: int = 1 if to_step > from_step else -1
 	var cells: Array[Vector2] = []
 	for i in range(from_step, to_step + direction, direction):
-		cells.append(p.route[i])
-	var heroes: Node = p.sprite.get_parent()
+		cells.append(p.token.route[i])
+	var heroes: Node = p.token.sprite.get_parent()
 	match effect_id:
 		"sword_of_honor":
 			await by_sword(p, from_step, to_step)
@@ -49,44 +49,44 @@ func by_artifact(effect_id: String, player_idx: int, from_step: int, to_step: in
 			var arrow := ArrowFX.new()
 			var shooter: PlayerState = board.players[1 - player_idx]
 			arrow.lead = board.cam.lead_to
-			arrow.start(board, heroes, p.actor, cells, shooter.route[shooter.step])
+			arrow.start(board, heroes, p.token.actor, cells, shooter.token.route[shooter.step])
 			await arrow.until(arrow.knock_start())
 			# откат: герой не разворачивается, подскакивает на каждой клетке
 			for i in range(from_step + direction, to_step + direction, direction):
-				p.actor.step_hop(ArrowFX.STEP)
+				p.token.actor.step_hop(ArrowFX.STEP)
 				var tween := board.create_tween()
-				tween.tween_property(p.sprite, "global_position", p.route[i] + p.offset, ArrowFX.STEP)
+				tween.tween_property(p.token.sprite, "global_position", p.token.route[i] + p.token.offset, ArrowFX.STEP)
 				await tween.finished
 			if is_instance_valid(arrow):
 				await arrow.wait_end()
-			p.actor.play_idle()
+			p.token.actor.play_idle()
 		"lords_mark":
 			var mark := MarkFX.new()
-			mark.start(board, heroes, p.actor, cells, to_step - from_step)
+			mark.start(board, heroes, p.token.actor, cells, to_step - from_step)
 			await mark.until(MarkFX.WALK_START)
-			p.actor.play_run()
-			p.actor.set_run_speed(0.65)
+			p.token.actor.play_run()
+			p.token.actor.set_run_speed(0.65)
 			var tween := board.create_tween()
 			for i in range(1, cells.size()):
 				var turn: float = cells[i].x - cells[i - 1].x
 				if absf(turn) > 0.5:
-					tween.tween_callback(p.actor.set_facing.bind(turn < 0.0))
-				tween.tween_property(p.sprite, "global_position", cells[i] + p.offset, MarkFX.CELL_TIME)
+					tween.tween_callback(p.token.actor.set_facing.bind(turn < 0.0))
+				tween.tween_property(p.token.sprite, "global_position", cells[i] + p.token.offset, MarkFX.CELL_TIME)
 			await tween.finished
-			p.actor.play_idle()
+			p.token.actor.play_idle()
 			if is_instance_valid(mark):
 				await mark.wait_end()
 		"portal_scroll":
 			var scroll := ScrollFX.new()
-			scroll.start(board, heroes, p.actor, p.route[from_step], p.route[to_step], to_step - from_step)
+			scroll.start(board, heroes, p.token.actor, p.token.route[from_step], p.token.route[to_step], to_step - from_step)
 			await scroll.until(ScrollFX.SWAP)
-			p.sprite.global_position = p.route[to_step] + p.offset
+			p.token.sprite.global_position = p.token.route[to_step] + p.token.offset
 			if is_instance_valid(scroll):
 				await scroll.until(ScrollFX.LAND)
 			board.cam.shake(5.0)
 			if is_instance_valid(scroll):
 				await scroll.wait_end()
-			p.actor.play_idle()
+			p.token.actor.play_idle()
 		_:
 			await walk(p, from_step, to_step)
 
@@ -94,117 +94,117 @@ func by_artifact(effect_id: String, player_idx: int, from_step: int, to_step: in
 func by_sword(p: PlayerState, from_step: int, to_step: int) -> void:
 	var cells: Array[Vector2] = []
 	for i in range(from_step, to_step + 1):
-		cells.append(p.route[i])
+		cells.append(p.token.route[i])
 	var effect := SwordFX.new()
-	var heroes: Node = p.sprite.get_parent()
+	var heroes: Node = p.token.sprite.get_parent()
 	effect.start(board, heroes.get_parent(), heroes, cells)
 	var steps: int = to_step - from_step
 	var step_time: float = (SwordFX.hero_arrive(steps) - SwordFX.HERO_START) / steps
 	await board.get_tree().create_timer(SwordFX.HERO_START).timeout
-	p.actor.play_run()
+	p.token.actor.play_run()
 	var tween := board.create_tween()
 	for idx in range(from_step + 1, to_step + 1):
-		tween.tween_callback(walk_step_fx.bind(p, p.route[idx - 1], p.route[idx]))
-		tween.tween_property(p.sprite, "global_position", p.route[idx] + p.offset, step_time)
+		tween.tween_callback(walk_step_fx.bind(p, p.token.route[idx - 1], p.token.route[idx]))
+		tween.tween_property(p.token.sprite, "global_position", p.token.route[idx] + p.token.offset, step_time)
 	await tween.finished
-	p.actor.play_idle()
+	p.token.actor.play_idle()
 	if is_instance_valid(effect) and not effect.done:
 		await effect.finished
 
 # Полёт по маршруту: взлёт, плавный пролёт по клеткам без подскоков и пыли, посадка
 func fly(p: PlayerState, from_step: int, to_step: int, direction: int) -> void:
 	if board._fast_mode():
-		p.sprite.global_position = p.route[to_step] + p.offset
+		p.token.sprite.global_position = p.token.route[to_step] + p.token.offset
 		return
-	var first: Vector2 = p.route[from_step + direction]
-	if absf(first.x - p.route[from_step].x) > 0.5:
-		p.actor.set_facing(first.x < p.route[from_step].x)
-	await p.actor.play_run_start()
-	p.actor.play_run()
+	var first: Vector2 = p.token.route[from_step + direction]
+	if absf(first.x - p.token.route[from_step].x) > 0.5:
+		p.token.actor.set_facing(first.x < p.token.route[from_step].x)
+	await p.token.actor.play_run_start()
+	p.token.actor.play_run()
 	var tween := board.create_tween()
 	var prev: int = from_step
 	for idx in range(from_step + direction, to_step + direction, direction):
-		var a: Vector2 = p.route[prev]
-		var b: Vector2 = p.route[idx]
+		var a: Vector2 = p.token.route[prev]
+		var b: Vector2 = p.token.route[idx]
 		if absf(b.x - a.x) > 0.5:
-			tween.tween_callback(p.actor.set_facing.bind(b.x < a.x))
-		tween.tween_property(p.sprite, "global_position", b + p.offset, WALK_STEP)
+			tween.tween_callback(p.token.actor.set_facing.bind(b.x < a.x))
+		tween.tween_property(p.token.sprite, "global_position", b + p.token.offset, WALK_STEP)
 		prev = idx
 	await tween.finished
-	await p.actor.play_run_end()
+	await p.token.actor.play_run_end()
 
 # Героический прыжок (Лжеричард VII): дуга над маршрутом прямо к целевой клетке, удар меча — в миг приземления.
 # Якорь скользит по самому маршруту (дробный индекс), поэтому карта и диорама показывают один и тот же прыжок;
 # высоту дуги даёт подъём тела актёра, тень остаётся на земле.
 func leap(p: PlayerState, from_step: int, to_step: int) -> void:
-	var to: Vector2 = p.route[to_step] + p.offset
+	var to: Vector2 = p.token.route[to_step] + p.token.offset
 	if board._fast_mode() or from_step == to_step:
-		p.sprite.global_position = to
+		p.token.sprite.global_position = to
 		return
 	var cells: int = absi(to_step - from_step)
 	var land: float = clampf(0.55 + 0.03 * cells, 0.55, 0.70) # миг приземления = кадр удара
 	var take_off: float = land * 0.3 # присед перед прыжком (кадры 0–1)
 	var peak: float = minf(16.0 + 3.0 * cells, 46.0)
-	if absf(to.x - p.sprite.global_position.x) > 0.5:
-		p.actor.set_facing(to.x < p.sprite.global_position.x)
-	p.actor.play_leap(land)
+	if absf(to.x - p.token.sprite.global_position.x) > 0.5:
+		p.token.actor.set_facing(to.x < p.token.sprite.global_position.x)
+	p.token.actor.play_leap(land)
 	var tween := board.create_tween()
 	tween.tween_interval(take_off)
 	tween.tween_method(func(u: float):
-		p.sprite.global_position = _route_point(p, lerpf(float(from_step), float(to_step), u)) + p.offset
-		p.actor.set_leap_lift(4.0 * peak * u * (1.0 - u)), 0.0, 1.0, land - take_off)
+		p.token.sprite.global_position = _route_point(p, lerpf(float(from_step), float(to_step), u)) + p.token.offset
+		p.token.actor.set_leap_lift(4.0 * peak * u * (1.0 - u)), 0.0, 1.0, land - take_off)
 	await tween.finished
-	p.sprite.global_position = to
-	p.actor.set_leap_lift(0.0)
-	board.fx.ring(p.route[to_step], Color("#8FE3FF"), 60.0, 0.45) # ледяной удар меча
+	p.token.sprite.global_position = to
+	p.token.actor.set_leap_lift(0.0)
+	board.fx.ring(p.token.route[to_step], Color("#8FE3FF"), 60.0, 0.45) # ледяной удар меча
 	board.cam.shake(4.0)
 	var guard: int = 0
-	while p.actor.is_leaping() and guard < 120: # дожидаемся кадра «на колене»
+	while p.token.actor.is_leaping() and guard < 120: # дожидаемся кадра «на колене»
 		guard += 1
 		await board.get_tree().process_frame
 
 # Точка маршрута по дробному индексу (между соседними клетками — по прямой)
 func _route_point(p: PlayerState, f: float) -> Vector2:
-	var i: int = clampi(floori(f), 0, p.route.size() - 1)
-	var j: int = mini(i + 1, p.route.size() - 1)
-	return p.route[i].lerp(p.route[j], f - float(i))
+	var i: int = clampi(floori(f), 0, p.token.route.size() - 1)
+	var j: int = mini(i + 1, p.token.route.size() - 1)
+	return p.token.route[i].lerp(p.token.route[j], f - float(i))
 
 # Дымовой телепорт: исчезнуть здесь, появиться сразу на финальной клетке
 func blink(p: PlayerState, to_step: int) -> void:
-	var to: Vector2 = p.route[to_step] + p.offset
+	var to: Vector2 = p.token.route[to_step] + p.token.offset
 	if board._fast_mode():
-		p.sprite.global_position = to
+		p.token.sprite.global_position = to
 		return
-	if absf(to.x - p.sprite.global_position.x) > 0.5:
-		p.actor.set_facing(to.x < p.sprite.global_position.x)
-	await p.actor.play_blink_out()
-	p.sprite.global_position = to
+	if absf(to.x - p.token.sprite.global_position.x) > 0.5:
+		p.token.actor.set_facing(to.x < p.token.sprite.global_position.x)
+	await p.token.actor.play_blink_out()
+	p.token.sprite.global_position = to
 	board.map_layers.sync_actors() # актёр скрыт и переезжает вместе с якорем; дым сразу вспыхивает на новой клетке
-	await p.actor.play_blink_in()
+	await p.token.actor.play_blink_in()
 
 # Один шаг: поворот по горизонтали, прыжок и облачко пыли под ногами
 func walk_step_fx(p: PlayerState, from: Vector2, to: Vector2) -> void:
 	if to.x < from.x - 0.5:
-		p.actor.set_facing(true)
+		p.token.actor.set_facing(true)
 	elif to.x > from.x + 0.5:
-		p.actor.set_facing(false)
-	p.actor.step_hop(WALK_STEP)
+		p.token.actor.set_facing(false)
+	p.token.actor.step_hop(WALK_STEP)
 	if not board._fast_mode():
 		board.fx.dust(from)
 
 # Прыжок на клетку (телепорт, портал): вспышка-дымок, перенос, вспышка на новом месте
 func jump(p: PlayerState, to_step: int) -> void:
 	if board.world_animator != null:
-		board.world_animator.trigger_nearby(p.sprite.global_position)
-	if p.actor.has_blink_move():
+		board.world_animator.trigger_nearby(p.token.sprite.global_position)
+	if p.token.actor.has_blink_move():
 		await blink(p, to_step) # чистый телепорт, без пролёта спрайта по экрану
 		return
-	if p.actor.has_leap_move():
+	if p.token.actor.has_leap_move():
 		await leap(p, p.step, to_step)
 		return
-	await p.actor.play_teleport_out()
+	await p.token.actor.play_teleport_out()
 	var tween := board.create_tween()
-	tween.tween_property(p.sprite, "global_position", p.route[to_step] + p.offset, 0.35) \
+	tween.tween_property(p.token.sprite, "global_position", p.token.route[to_step] + p.token.offset, 0.35) \
 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
 	await tween.finished
-	await p.actor.play_teleport_in()
+	await p.token.actor.play_teleport_in()

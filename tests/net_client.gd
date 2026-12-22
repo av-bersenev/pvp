@@ -163,7 +163,7 @@ func _act(board: Node) -> void:
 		timeouts += 1
 		board.timer.on_turn_timeout()
 	else:
-		board._on_roll_button_pressed()
+		board.turn_screen.on_roll_pressed()
 
 func _answer(board: Node) -> void:
 	var values: Array = board.picker.last_modal_options.filter(func(o): return not o.get("disabled", false)).map(func(o): return o["value"])

@@ -24,7 +24,7 @@ func build_start() -> void:
 func make_trap(cell_idx: int, owner_idx: int, kind: String) -> Node2D:
 	var opp: PlayerState = board.players[1 - owner_idx]
 	var marker := Node2D.new()
-	marker.global_position = opp.route[cell_idx]
+	marker.global_position = opp.token.route[cell_idx]
 	marker.z_index = 1
 
 	var skel: SpriteFrames = ArtAssets.skeleton_frames() if kind == "skeleton" else null

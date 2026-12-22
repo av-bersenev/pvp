@@ -1,18 +1,12 @@
 class_name PlayerState
 extends RefCounted
 # Состояние одного игрока партии: всё, что решают правила и что попадает в сохранение и в отпечаток
-# (state_hash). Поля показа (sprite, actor, route, offset) пока лежат здесь же: их вынесет этап 6
-# рефакторинга, иначе пришлось бы править сотни мест. Правила их не читают, кроме route и step для
-# расстояний и клеток.
+# (state_hash).
 
 var base_name: String
 var side: String
 
-# --- показ (переедет) ---
-var sprite: Sprite2D # невидимый якорь позиции и раскладки; рисует героя actor
-var actor: HeroActor
-var route: Array[Vector2]
-var offset: Vector2
+var token: RefCounted = null # фишка на карте (PlayerToken): только показ, правила её не читают
 
 # --- правила ---
 var hero_id: String = ""
@@ -32,12 +26,10 @@ var voodoo: bool = false # «Кукла Вуду»: в свой ближайши
 var artifact_charges: Dictionary = {} # заряды артефактов с ограничением (Книга заклинаний)
 var is_ai: bool = false # игрок управляется ИИ (режим «Против ИИ»)
 
-func _init(p_name: String, p_side: String, p_sprite: Sprite2D, p_route: Array[Vector2], p_offset: Vector2) -> void:
+func _init(p_name: String, p_side: String, p_token: RefCounted = null) -> void:
 	base_name = p_name
 	side = p_side
-	sprite = p_sprite
-	route = p_route
-	offset = p_offset
+	token = p_token
 
 func display_name() -> String:
 	if hero_id.is_empty():

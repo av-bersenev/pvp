@@ -90,18 +90,18 @@ func build() -> void:
 
 # Живой герой на месте старой фишки: Sprite2D остаётся невидимым якорем позиции и раскладки пары
 func make_actor(p: PlayerState) -> void:
-	if p.actor == null or not is_instance_valid(p.actor):
-		var existing: Node = p.sprite.get_parent().get_node_or_null("Hero_" + p.sprite.name) # партия перезапущена или восстановлена
+	if p.token.actor == null or not is_instance_valid(p.token.actor):
+		var existing: Node = p.token.sprite.get_parent().get_node_or_null("Hero_" + p.token.sprite.name) # партия перезапущена или восстановлена
 		if existing is HeroActor:
-			p.actor = existing
+			p.token.actor = existing
 		else:
-			p.actor = HeroActor.new()
-			p.actor.name = "Hero_" + p.sprite.name
-			p.sprite.get_parent().add_child(p.actor)
-	p.sprite.visible = false
-	p.actor.reset_pose()
-	p.actor.configure(p.hero_id, board._token_color(p), p.sprite.texture)
-	p.actor.global_position = p.sprite.global_position + p.sprite.offset * p.sprite.scale
+			p.token.actor = HeroActor.new()
+			p.token.actor.name = "Hero_" + p.token.sprite.name
+			p.token.sprite.get_parent().add_child(p.token.actor)
+	p.token.sprite.visible = false
+	p.token.actor.reset_pose()
+	p.token.actor.configure(p.hero_id, board._token_color(p), p.token.sprite.texture)
+	p.token.actor.global_position = p.token.sprite.global_position + p.token.sprite.offset * p.token.sprite.scale
 
 # Каждый кадр: актёр стоит там, где визуальный центр фишки; статусы и режим быстрой игры
 func sync_actors() -> void:
@@ -114,19 +114,19 @@ func sync_actors() -> void:
 		board.dice_overlay.fast_mode = fast
 	for i in board.players.size():
 		var p: PlayerState = board.players[i]
-		if p.actor == null or not is_instance_valid(p.actor):
+		if p.token.actor == null or not is_instance_valid(p.token.actor):
 			continue
-		p.actor.fast_mode = fast
-		p.actor.show_ground_ring = true
-		p.actor.quiet = board.shows.current_relic != null
-		p.actor.global_position = p.sprite.global_position + p.sprite.offset * p.sprite.scale
-		p.actor.set_pair_offset(Vector2.ZERO, p.sprite.scale.x / board._token_scale.x, true)
-		p.actor.set_statuses(p.shield_active, p.skip_turns > 0, p.guard_active, p.shadow_active,
+		p.token.actor.fast_mode = fast
+		p.token.actor.show_ground_ring = true
+		p.token.actor.quiet = board.shows.current_relic != null
+		p.token.actor.global_position = p.token.sprite.global_position + p.token.sprite.offset * p.token.sprite.scale
+		p.token.actor.set_pair_offset(Vector2.ZERO, p.token.sprite.scale.x / board._token_scale.x, true)
+		p.token.actor.set_statuses(p.shield_active, p.skip_turns > 0, p.guard_active, p.shadow_active,
 			i == board.current_turn and not board.game_over and not board._in_draft)
 		if fast:
-			p.actor.set_marks(0, false, false)
+			p.token.actor.set_marks(0, false, false)
 		elif not board.shows.marks_hold: # след появляется с ударом, а не раньше эффекта
-			p.actor.set_marks(p.dice_modifier, p.skip_turns > 0, p.voodoo)
+			p.token.actor.set_marks(p.dice_modifier, p.skip_turns > 0, p.voodoo)
 
 # Спрайт фишки по цвету игрока. В сцене Player1 окрашен красным, Player2 — синим:
 # цвет названия («Синий»/«Красный») всегда совпадает с цветом фишки.
@@ -136,10 +136,10 @@ func sprite_for_color(color_name: String) -> Sprite2D:
 # Позиция фишки всегда «клетка + offset игрока». Пока на клетке она одна, картинка сдвигается
 # обратно в центр; когда фишки на одной клетке — стоят рядом и чуть уменьшаются.
 func layout_tokens(delta: float) -> void:
-	var shared: bool = board.players[0].route[board.players[0].step].distance_to(board.players[1].route[board.players[1].step]) < 1.0
+	var shared: bool = board.players[0].token.route[board.players[0].step].distance_to(board.players[1].token.route[board.players[1].step]) < 1.0
 	var weight: float = 1.0 if board._fast_mode() else minf(delta * 12.0, 1.0)
 	for p in board.players:
 		var size: Vector2 = board._token_scale * (TOKEN_PAIR_SCALE if shared else 1.0)
-		p.sprite.scale = p.sprite.scale.lerp(size, weight)
-		var shift: Vector2 = Vector2.ZERO if shared else -p.offset
-		p.sprite.offset = p.sprite.offset.lerp(shift / p.sprite.scale, weight)
+		p.token.sprite.scale = p.token.sprite.scale.lerp(size, weight)
+		var shift: Vector2 = Vector2.ZERO if shared else -p.token.offset
+		p.token.sprite.offset = p.token.sprite.offset.lerp(shift / p.token.sprite.scale, weight)
