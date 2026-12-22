@@ -1,0 +1,357 @@
+class_name BoardCamera
+extends RefCounted
+# Камера поля: зоны обзора, «+» и «−», перетаскивание и щипок, приближение к герою на время хода.
+# Подвижные приёмы в быстром режиме (автотест, повтор, headless) мгновенны или пропускаются.
+
+var board: Node2D # game_board.gd
+
+const WORLD_W: float = 1080.0
+const TOTAL_H: float = 2979.0 * WORLD_W / 2048.0 # 1570.96 — высота единой карты PvP_Map.png в мире
+const MOUNTAIN_H: float = 1692.0 * WORLD_W / 2048.0 # 892.27 — Y стыка Горы и Подземелья
+const HEAD_ROOM: float = 95.0 # запас над картой (рисунок полей MapMargin): герой и стрелка на верхней клетке 19 справа видны целиком
+const DUNGEON_H: float = TOTAL_H - MOUNTAIN_H # 678.69
+const START_OVERHANG: float = 24.0 # «СТАРТ» слегка нависает над стыком: зона «Гора» захватывает его целиком
+const START_ZOOM: float = 2.6 # крупный план старта
+const MANUAL_ZOOM_MAX: float = 4.2 # предел ручного приближения («+», щипок)
+const TURN_ZOOM: float = 6.3 # крупность камеры на время хода (× от «весь стол»): герой крупно, на той же карте
+const TURN_ZOOM_TIME: float = 0.35 # подъезд к герою и возврат
+const TURN_FOLLOW_SPEED: float = 9.0 # резкость слежения камеры за героем, 1/с
+const CAM_LEAD_SPEED: float = 9.0 # то же, когда камеру ведёт не герой, а событие (_cam_lead)
+const ZONE_MOUNTAIN: String = "mountain"
+const ZONE_DUNGEON: String = "dungeon"
+const ZONE_ALL: String = "all"
+const ZONE_FREE: String = "free" # камеру сдвинули мышкой/пальцем
+const VIEW_GAP: float = 16.0
+const TAP_SLOP: float = 22.0 # тап пальцем отличается от перетаскивания этим сдвигом, px
+
+var view_menu: HBoxContainer # «Гора / Подземелье / Весь стол», видно только при выборе клетки
+var _press_pos: Vector2 = Vector2.ZERO
+var _press_moved: bool = false
+var view_buttons: Dictionary = {} # зона -> Button
+var view_mode: String = ZONE_ALL
+var _tween: Tween
+var _dragging: bool = false
+var turn_zoom_depth: int = 0 # вложенность действий хода: приближение держится, пока не закончится вся цепочка
+var turn_zoom_active: bool = false # камера приближена к герою
+var turn_follow_on: bool = false # камера плавно едет за героем
+var lead_point: Variant = null # точка события, за которой едет камера вместо героя (Vector2 или null)
+var _lead_speed: float = CAM_LEAD_SPEED
+var turn_zoom_focus: Array[int] = [] # за кем следит камера (стек вложенных действий)
+var _turn_saved_view: Dictionary = {} # вид до приближения: режим, позиция, масштаб
+var touches: Dictionary = {} # индекс касания -> позиция (жест двумя пальцами)
+var pinch_dist: float = 0.0
+var _pinch_mid: Vector2 = Vector2.ZERO
+
+func _init(p_board: Node2D) -> void:
+	board = p_board
+
+# Бросок кубика идёт на обычном виде карты, потом камера приближается к герою и едет за ним по той же карте:
+# те же текстуры, символы, порталы и анимации, что и на карте. Вложенные вызовы держат приближение до конца цепочки.
+# focus_idx — за чьим героем ехать (по умолчанию за тем, чей ход). В быстром режиме камера не двигается.
+# lead — куда смотреть сначала вместо героя (стрелок «Алмазной стрелы»); null — сразу на героя
+func begin_turn_zoom(focus_idx: int = -1, lead: Variant = null) -> void:
+	turn_zoom_depth += 1
+	lead_point = lead
+	_lead_speed = CAM_LEAD_SPEED
+	turn_zoom_focus.append(focus_idx if focus_idx >= 0 else board.current_turn)
+	if board._fast_mode() or board.players.size() < 2 or board.camera == null or not board.is_inside_tree():
+		return
+	if turn_zoom_active:
+		if lead != null:
+			await settle()
+		return
+	turn_zoom_active = true
+	turn_follow_on = false
+	_turn_saved_view = {"mode": view_mode, "pos": board.camera.position, "zoom": board.camera.zoom.x}
+	board.hud.set_zoom_visible(false)
+	var z: float = fit_zoom() * TURN_ZOOM
+	move_to(clamped_center(_turn_anchor(), zone_rect(ZONE_ALL), z), z, TURN_ZOOM_TIME)
+	if _tween != null and _tween.is_valid():
+		await _tween.finished
+	turn_follow_on = turn_zoom_active
+
+# Куда смотрит камера во время хода: на событие, если его ведут, иначе на героя
+func _turn_anchor() -> Vector2:
+	return lead_point if lead_point != null else board.players[turn_zoom_focus.back()].sprite.global_position
+
+# Повести камеру за событием: выстрел, чудище. null — вернуть её герою
+func lead_to(pos: Variant, speed: float = CAM_LEAD_SPEED) -> void:
+	lead_point = pos
+	_lead_speed = speed
+
+# Дождаться, пока камера доедет до цели слежения (не дольше limit секунд)
+func settle(limit: float = 0.45) -> void:
+	var t: float = 0.0
+	while t < limit and turn_follow_on and board.is_inside_tree():
+		if board.camera.position.distance_to(clamped_center(_turn_anchor(), zone_rect(ZONE_ALL), board.camera.zoom.x)) < 12.0:
+			return
+		await board.get_tree().process_frame
+		t += board.get_process_delta_time()
+
+func end_turn_zoom() -> void:
+	lead_point = null
+	turn_zoom_depth = maxi(0, turn_zoom_depth - 1)
+	if not turn_zoom_focus.is_empty():
+		turn_zoom_focus.pop_back()
+	if turn_zoom_depth > 0 or not turn_zoom_active:
+		return
+	reset_turn_zoom(true)
+	if _tween != null and _tween.is_valid():
+		await _tween.finished
+
+# Вернуть камеру на вид до хода; animate = false — без анимации (новая партия, загрузка)
+func reset_turn_zoom(animate: bool) -> void:
+	var was_active: bool = turn_zoom_active
+	turn_zoom_active = false
+	turn_follow_on = false
+	if board.hud != null:
+		board.hud.set_zoom_visible(true)
+	if not was_active or board.players.size() < 2 or board.camera == null:
+		_turn_saved_view = {}
+		return
+	var duration: float = TURN_ZOOM_TIME if animate and not board._fast_mode() else 0.0
+	var mode: String = _turn_saved_view.get("mode", ZONE_ALL)
+	if mode == ZONE_FREE:
+		move_to(_turn_saved_view["pos"], _turn_saved_view["zoom"], duration)
+		view_mode = ZONE_FREE
+	else:
+		view_zone(mode, Vector2.INF, duration)
+	_turn_saved_view = {}
+
+# Камера плавно едет за героем, пока идёт ход (вызывается каждый кадр)
+func update_turn_follow(delta: float) -> void:
+	if not turn_follow_on or turn_zoom_focus.is_empty() or board.camera == null or board.players.size() < 2:
+		return
+	var target: Vector2 = clamped_center(_turn_anchor(), zone_rect(ZONE_ALL), board.camera.zoom.x)
+	var speed: float = TURN_FOLLOW_SPEED if lead_point == null else _lead_speed
+	board.camera.position = board.camera.position.lerp(target, 1.0 - exp(-speed * delta))
+
+func on_board_resized() -> void:
+	if view_mode == ZONE_FREE:
+		move_to(clamped_center(board.camera.position, zone_rect(ZONE_ALL), board.camera.zoom.x), board.camera.zoom.x, 0.0)
+	elif board.players.size() == 2:
+		view_zone(view_mode, Vector2.INF, 0.0)
+	else:
+		move_to(whole_center(), fit_zoom(), 0.0)
+
+func zoom_by(factor: float) -> void:
+	if board._intro_active or turn_zoom_active:
+		return
+	var z: float = clampf(board.camera.zoom.x * factor, fit_zoom(), fit_zoom() * MANUAL_ZOOM_MAX)
+	move_to(clamped_center(board.camera.position, zone_rect(ZONE_ALL), z), z, 0.2)
+	view_mode = ZONE_FREE
+	update_view_buttons()
+
+# Во время приближения отъехать так, чтобы все точки с героями попали в кадр
+func frame_points(points: Array) -> void:
+	if not turn_zoom_active:
+		return
+	var box := Rect2(points[0], Vector2.ZERO)
+	for pt in points:
+		box = box.expand(pt)
+	box = box.grow_individual(60.0, 125.0, 60.0, 50.0)
+	var view := Vector2(board.board_viewport.size)
+	lead_to(box.get_center())
+	await zoom_turn_camera(clampf(minf(view.x / box.size.x, view.y / box.size.y), fit_zoom(), fit_zoom() * TURN_ZOOM))
+
+func zoom_turn_camera(z: float) -> void:
+	turn_follow_on = false
+	move_to(clamped_center(_turn_anchor(), zone_rect(ZONE_ALL), z), z, TURN_ZOOM_TIME)
+	if _tween != null and _tween.is_valid():
+		await _tween.finished
+	turn_follow_on = turn_zoom_active
+
+# Короткая тряска камеры при ударе чудища
+func shake(strength: float = 7.0) -> void:
+	if board._fast_mode() or board.camera == null:
+		return
+	var tw := board.create_tween()
+	for i in 5:
+		tw.tween_property(board.camera, "offset", Vector2(randf_range(-1, 1), randf_range(-1, 1)) * strength * (1.0 - i / 5.0), 0.04)
+	tw.tween_property(board.camera, "offset", Vector2.ZERO, 0.04)
+
+func zone_of(step: int) -> String:
+	return ZONE_MOUNTAIN if step <= GameData.PORTAL_FROM else ZONE_DUNGEON
+
+func zone_title(step: int) -> String:
+	return I18n.t("zone.mountain") if step <= GameData.PORTAL_FROM else I18n.t("zone.dungeon")
+
+func zone_rect(zone: String) -> Rect2:
+	if zone == ZONE_MOUNTAIN:
+		return Rect2(0, -HEAD_ROOM, WORLD_W, MOUNTAIN_H + START_OVERHANG + HEAD_ROOM)
+	if zone == ZONE_DUNGEON:
+		return Rect2(0, MOUNTAIN_H, WORLD_W, DUNGEON_H)
+	return Rect2(0, -HEAD_ROOM, WORLD_W, TOTAL_H + HEAD_ROOM)
+
+# Масштаб, при котором весь стол помещается в окно
+func fit_zoom() -> float:
+	var vs: Vector2 = Vector2(board.board_viewport.size) if board.board_viewport != null else board.get_viewport_rect().size
+	var all_rect: Rect2 = zone_rect(ZONE_ALL)
+	var pad: Vector2 = board.hud.view_insets()
+	return minf(vs.x / all_rect.size.x, (vs.y - pad.x - pad.y) / all_rect.size.y)
+
+# Середина поля «Весь стол» между верхними и нижними плашками
+func whole_center() -> Vector2:
+	return clamped_center(zone_rect(ZONE_ALL).get_center(), zone_rect(ZONE_ALL), fit_zoom())
+
+# Центр камеры: следуем за точкой, но не выходим за границы зоны
+func clamped_center(target: Vector2, rect: Rect2, zoom: float) -> Vector2:
+	var half: Vector2 = Vector2(board.board_viewport.size) / zoom / 2.0
+	var pad: Vector2 = board.hud.view_insets() / zoom # закрыто плашками сверху (x) и снизу (y): край поля встаёт под них, а не за них
+	var c := Vector2.ZERO
+	c.x = rect.get_center().x if rect.size.x <= half.x * 2.0 else clampf(target.x, rect.position.x + half.x, rect.end.x - half.x)
+	var world: Rect2 = zone_rect(ZONE_ALL)
+	# зона ниже окна — по центру; потом не показывать пустоту за краем поля
+	for r in [rect, world]:
+		var from: float = r.position.y + half.y - pad.x
+		var to: float = r.end.y - half.y + pad.y
+		if r == rect:
+			c.y = (from + to) / 2.0 if from >= to else clampf(target.y, from, to)
+		elif from < to:
+			c.y = clampf(c.y, from, to)
+	return c
+
+func move_to(pos: Vector2, zoom: float, duration: float = 0.9) -> void:
+	if _tween != null and _tween.is_valid():
+		_tween.kill()
+	if duration <= 0.0 or board._fast_mode():
+		board.camera.position = pos
+		board.camera.zoom = Vector2(zoom, zoom)
+		return
+	_tween = board.create_tween().set_parallel(true).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_tween.tween_property(board.camera, "position", pos, duration)
+	_tween.tween_property(board.camera, "zoom", Vector2(zoom, zoom), duration)
+
+# Показать зону поля. Точка фокуса по умолчанию — активный игрок, если он в этой зоне.
+func view_zone(zone: String, focus: Vector2 = Vector2.INF, duration: float = 0.5) -> void:
+	if board.players.is_empty():
+		return
+	view_mode = zone
+	update_view_buttons()
+	if zone == ZONE_ALL:
+		move_to(whole_center(), fit_zoom(), duration)
+		return
+	if focus == Vector2.INF:
+		focus = zone_rect(zone).get_center()
+		for idx in [board.current_turn, 1 - board.current_turn]:
+			var q: PlayerState = board.players[idx]
+			if zone_of(q.step) == zone:
+				focus = q.route[q.step]
+				break
+	var zoom: float = fit_zoom() * board.ZONE_ZOOM
+	move_to(clamped_center(focus, zone_rect(zone), zoom), zoom, duration)
+
+# Камера едет за ходящим героем, если игрок не выбрал «Весь стол»
+func follow_move(p: PlayerState, to_step: int) -> void:
+	if turn_zoom_active:
+		return # камера уже следит за героем (_update_turn_follow)
+	if view_mode == ZONE_ALL or view_mode == ZONE_FREE or not board._follow_enabled():
+		return
+	view_zone(zone_of(to_step), p.route[to_step], 0.35)
+
+func update_view_buttons() -> void:
+	for zone in view_buttons.keys():
+		view_buttons[zone].button_pressed = (zone == view_mode)
+
+# Кнопки обзора видны только в окне выбора клетки; в обычной игре — «+»/«−», перетаскивание и Tab
+func refresh_view_ui() -> void:
+	view_menu.visible = board.is_modal_open and board.modal_picks_cells
+	place_view_ui()
+
+# Кнопки обзора стоят наверху, под вырезом экрана
+func place_view_ui() -> void:
+	if view_menu == null or board.peek_back_button == null:
+		return
+	var screen: Vector2 = board.get_viewport_rect().size
+	var safe: Vector4 = UITheme.safe_insets(board)
+	view_menu.position = Vector2(safe.x + 20.0, safe.y + VIEW_GAP)
+	view_menu.size = Vector2(screen.x - safe.x - safe.z - 40.0, board.VIEW_HEIGHT)
+	board.peek_back_button.position = Vector2((screen.x - 600.0) / 2.0, safe.y + board.VIEW_HEIGHT + VIEW_GAP * 4.0)
+
+func on_view_button_pressed(zone: String) -> void:
+	if board.is_modal_open and not board.modal_picks_cells:
+		return
+	view_zone(zone)
+	board._peek_modal()
+
+func cycle_view() -> void:
+	if board.is_modal_open and not board.modal_picks_cells:
+		return
+	var order: Array = [ZONE_ALL, ZONE_MOUNTAIN, ZONE_DUNGEON]
+	view_zone(order[(order.find(view_mode) + 1) % order.size()])
+	board._peek_modal()
+
+# Свободное перетаскивание камеры мышкой/пальцем в пределах поля
+func on_map_input(event: InputEvent) -> void:
+	if board._intro_active or board.camera == null:
+		return
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			touches[event.index] = event.position
+			if touches.size() == 2:
+				_pinch_start()
+		else:
+			touches.erase(event.index)
+			if touches.size() < 2:
+				pinch_dist = 0.0
+		return
+	if event is InputEventScreenDrag:
+		touches[event.index] = event.position
+		if touches.size() == 2 and pinch_dist > 10.0:
+			_pinch_update()
+		return
+	if touches.size() >= 2 and (event is InputEventMouseButton or event is InputEventMouseMotion):
+		return # эмулированная мышь не мешает жесту двумя пальцами
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			_press_pos = event.position
+			_press_moved = false
+		elif not _press_moved and event.position.distance_to(_press_pos) < TAP_SLOP:
+			if board._board_choice.is_empty():
+				board.cell_hints.try_tap(event.position)
+			else:
+				board._try_board_pick(event.position)
+		_dragging = event.pressed
+	elif event is InputEventMouseMotion and _dragging and (event.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
+		if event.position.distance_to(_press_pos) >= TAP_SLOP:
+			_press_moved = true
+		if turn_zoom_active:
+			return # пока идёт ход, ручной сдвиг камеры заблокирован
+		if _tween != null and _tween.is_valid():
+			_tween.kill()
+		var z: float = board.camera.zoom.x
+		board.camera.position = clamped_center(board.camera.position - event.relative / z, zone_rect(ZONE_ALL), z)
+		if view_mode != ZONE_FREE:
+			view_mode = ZONE_FREE
+			update_view_buttons()
+
+func _pinch_points() -> Array:
+	var pts: Array = touches.values()
+	return [pts[0].distance_to(pts[1]), (pts[0] + pts[1]) / 2.0]
+
+func _pinch_start() -> void:
+	var pp: Array = _pinch_points()
+	pinch_dist = pp[0]
+	_pinch_mid = pp[1]
+	_dragging = false
+	_press_moved = true # отпускание пальцев после жеста — не тап по клетке
+
+func _pinch_update() -> void:
+	if turn_zoom_active:
+		return
+	var pp: Array = _pinch_points()
+	var d: float = pp[0]
+	var mid: Vector2 = pp[1]
+	if _tween != null and _tween.is_valid():
+		_tween.kill()
+	var z0: float = board.camera.zoom.x
+	var z: float = clampf(z0 * d / pinch_dist, fit_zoom(), fit_zoom() * MANUAL_ZOOM_MAX)
+	var pos: Vector2 = board.camera.position - (mid - _pinch_mid) / z0
+	board.camera.zoom = Vector2(z, z)
+	board.camera.position = clamped_center(pos, zone_rect(ZONE_ALL), z)
+	pinch_dist = d
+	_pinch_mid = mid
+	_press_moved = true
+	if view_mode != ZONE_FREE:
+		view_mode = ZONE_FREE
+		update_view_buttons()

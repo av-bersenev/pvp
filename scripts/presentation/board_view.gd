@@ -121,26 +121,26 @@ func monster_shield(idx: int, monster_id: String) -> void:
 
 func shake() -> void:
 	_log("shake", [])
-	board._shake_camera()
+	board.cam.shake()
 
 # --- камера ---
 func zoom_begin(idx: int) -> void:
 	_log("zoom_begin", [idx])
 	var arrow: bool = board.state.move_effect == "diamond_arrow" # выстрел показываем от стрелка
-	await board._begin_turn_zoom(idx, board._hero_cell(1 - idx) if arrow else null)
+	await board.cam.begin_turn_zoom(idx, board._hero_cell(1 - idx) if arrow else null)
 
 func zoom_end() -> void:
 	_log("zoom_end", [])
-	await board._end_turn_zoom()
+	await board.cam.end_turn_zoom()
 
 func follow(idx: int, step: int) -> void:
 	_log("follow", [idx, step])
-	board._follow_move(board.players[idx], step)
+	board.cam.follow_move(board.players[idx], step)
 
 func camera_to_dungeon(idx: int) -> void:
 	_log("camera_to_dungeon", [idx])
-	if not board._turn_zoom_active: # при приближении камеру ведёт слежение за героем
-		board._view_zone(board.ZONE_DUNGEON, board.players[idx].route[GameData.PORTAL_TO], 1.0) # камера переезжает в Подземелье
+	if not board.cam.turn_zoom_active: # при приближении камеру ведёт слежение за героем
+		board.cam.view_zone(board.cam.ZONE_DUNGEON, board.players[idx].route[GameData.PORTAL_TO], 1.0) # камера переезжает в Подземелье
 
 # --- движение героя ---
 func walk(idx: int, from_step: int, to_step: int) -> void:

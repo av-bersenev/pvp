@@ -2228,7 +2228,7 @@ func _t_world_map() -> void:
 	var wc: Sprite2D = board.board_viewport.get_node_or_null("WorldCellsLayer")
 	_check(wm != null and wc != null and wm.texture.get_size() == Vector2(2048, 2979) and wc.texture.get_size() == Vector2(2048, 2979), "WorldMap и WorldCellsLayer загружены (2048×2979)")
 	_check(board.board_viewport.get_node_or_null("MountainMap") == null and board.board_viewport.get_node_or_null("DungeonMap") == null, "старые слои Горы и Подземелья убраны")
-	_check(is_equal_approx(board.TOTAL_H, 2979.0 * 1080.0 / 2048.0) and is_equal_approx(board.MOUNTAIN_H + board.DUNGEON_H, board.TOTAL_H), "высоты мира согласованы")
+	_check(is_equal_approx(board.TOTAL_H, 2979.0 * 1080.0 / 2048.0) and is_equal_approx(board.cam.MOUNTAIN_H + board.cam.DUNGEON_H, board.TOTAL_H), "высоты мира согласованы")
 	var inside: bool = true
 	for pl in board.players:
 		if pl.route.size() != 91:
@@ -2237,7 +2237,7 @@ func _t_world_map() -> void:
 			if pos.x < 0.0 or pos.x > board.WORLD_W or pos.y < 0.0 or pos.y > board.TOTAL_H:
 				inside = false
 	_check(inside, "все 91 клетка маршрута внутри мира (0..%d, 0..%d)" % [int(board.WORLD_W), int(board.TOTAL_H)])
-	var start_r: Rect2 = board._zone_rect(board.ZONE_MOUNTAIN)
+	var start_r: Rect2 = board.cam.zone_rect(board.cam.ZONE_MOUNTAIN)
 	_check(start_r.has_point(players_start_bottom()), "«СТАРТ» целиком в зоне «Гора»")
 
 func players_start_bottom() -> Vector2:
@@ -2855,7 +2855,7 @@ func _t_hero_panel() -> void:
 	_give(1, "spellbook")
 	board._prepare_turn_ui()
 	board.hud.inventory_pressed.emit()
-	_check(board.is_modal_open and _panel_values() == ["__hero__", "pathfinder_boots", "__cancel__"] and not board.view_menu.visible,
+	_check(board.is_modal_open and _panel_values() == ["__hero__", "pathfinder_boots", "__cancel__"] and not board.cam.view_menu.visible,
 		"своя кнопка: способность, артефакты и «Закрыть» в одном окне")
 	_check(board.last_modal_options[1]["card"]["icon"] != null, "в карточке артефакта есть иллюстрация")
 	_choices([45, 55])
@@ -2945,9 +2945,9 @@ func _t_hero_panel() -> void:
 	p0.dice_modifier = 0
 
 	# камера держит поле между плашками
-	var fit: float = board._fit_zoom()
-	var top_y: float = (board._zone_rect(board.ZONE_ALL).position.y - board._whole_center().y) * fit + small.y / 2.0
-	var end_y: float = (board._zone_rect(board.ZONE_ALL).end.y - board._whole_center().y) * fit + small.y / 2.0
+	var fit: float = board.cam.fit_zoom()
+	var top_y: float = (board.cam.zone_rect(board.cam.ZONE_ALL).position.y - board.cam.whole_center().y) * fit + small.y / 2.0
+	var end_y: float = (board.cam.zone_rect(board.cam.ZONE_ALL).end.y - board.cam.whole_center().y) * fit + small.y / 2.0
 	var pad: Vector2 = board.hud.view_insets()
 	_check(top_y >= pad.x - 1.0 and end_y <= small.y - pad.y + 1.0, "«Весь стол»: поле не под плашками (%.0f…%.0f из %.0f)" % [top_y, end_y, small.y])
 
@@ -3028,7 +3028,7 @@ func _t_responsive_ui() -> void:
 		board.modal_overlay.visible = false
 		board.victory.overlay.visible = false
 
-		_check(not board.view_menu.visible, "%d: в обычной игре кнопок обзора нет" % h)
+		_check(not board.cam.view_menu.visible, "%d: в обычной игре кнопок обзора нет" % h)
 		var left: Rect2 = board.hud.get_node("%LeftHeroButton").get_global_rect()
 		var right: Rect2 = board.hud.get_node("%RightHeroButton").get_global_rect()
 		var roll: Rect2 = board.roll_button.get_global_rect()
@@ -3045,7 +3045,7 @@ func _t_responsive_ui() -> void:
 		await _frames()
 		var win: Rect2 = _window_of(board.modal_overlay).get_global_rect()
 		var cards: Array = board.modal_card_grid.get_children()
-		_check(board.is_modal_open and _inside_safe(win, screen) and not board.view_menu.visible
+		_check(board.is_modal_open and _inside_safe(win, screen) and not board.cam.view_menu.visible
 			and cards.all(func(c): return c.get_global_rect().end.x <= win.end.x and c.size.x > 380), "%d: окно героя в безопасной зоне, две колонки" % h)
 		board._modal_selected.emit("__cancel__")
 		p0.artifacts.clear()
@@ -3053,12 +3053,12 @@ func _t_responsive_ui() -> void:
 		_human(false)
 		board.is_modal_open = true
 		board.modal_picks_cells = true
-		board._refresh_view_ui()
-		_check(board.view_menu.visible and board.view_menu.position.y >= SAFE_TEST.y and board.peek_back_button.position.y >= board.view_menu.get_global_rect().end.y,
+		board.cam.refresh_view_ui()
+		_check(board.cam.view_menu.visible and board.cam.view_menu.position.y >= SAFE_TEST.y and board.peek_back_button.position.y >= board.cam.view_menu.get_global_rect().end.y,
 			"%d: в выборе клетки кнопки обзора ниже выреза" % h)
 		board.is_modal_open = false
 		board.modal_picks_cells = false
-		board._refresh_view_ui()
+		board.cam.refresh_view_ui()
 
 		board.player_info.show(1)
 		await _frames()
@@ -3661,40 +3661,40 @@ func _t_ios_readiness() -> void:
 	# pinch-to-zoom
 	_setup(10, 12)
 	await process_frame
-	board._camera_to(board.camera.position, board._fit_zoom() * 2.0, 0.0)
-	board.view_mode = board.ZONE_ALL
+	board.cam.move_to(board.camera.position, board.cam.fit_zoom() * 2.0, 0.0)
+	board.cam.view_mode = board.cam.ZONE_ALL
 	var z0: float = board.camera.zoom.x
 	var tap: Vector2 = board.board_viewport.get_canvas_transform() * (p0.route[10] + p0.offset)
 	var press := InputEventMouseButton.new()
 	press.button_index = MOUSE_BUTTON_LEFT
 	press.pressed = true
 	press.position = tap
-	board._on_map_input(press)
+	board.cam.on_map_input(press)
 	var centre: Vector2 = Vector2(540, 900)
 	for i in 2:
 		var t := InputEventScreenTouch.new()
 		t.index = i
 		t.pressed = true
 		t.position = centre + Vector2(-60 if i == 0 else 60, 0)
-		board._on_map_input(t)
-	_check(board._touches.size() == 2 and board._pinch_dist > 100.0, "два касания включают жест")
+		board.cam.on_map_input(t)
+	_check(board.cam.touches.size() == 2 and board.cam.pinch_dist > 100.0, "два касания включают жест")
 	var spread := func(half: float):
 		for i in 2:
 			var d := InputEventScreenDrag.new()
 			d.index = i
 			d.position = centre + Vector2(-half if i == 0 else half, 0)
-			board._on_map_input(d)
+			board.cam.on_map_input(d)
 	spread.call(120.0)
 	var z1: float = board.camera.zoom.x
-	_check(z1 > z0 and board.view_mode == board.ZONE_FREE, "раздвижение пальцев приближает карту")
+	_check(z1 > z0 and board.cam.view_mode == board.cam.ZONE_FREE, "раздвижение пальцев приближает карту")
 	spread.call(30.0)
 	_check(board.camera.zoom.x < z1, "сведение пальцев отдаляет")
 	spread.call(1.0)
 	spread.call(2000.0)
 	spread.call(1.0)
 	spread.call(2.0)
-	var lo: float = board._fit_zoom()
-	var hi: float = board._fit_zoom() * board.START_ZOOM
+	var lo: float = board.cam.fit_zoom()
+	var hi: float = board.cam.fit_zoom() * board.cam.START_ZOOM
 	_check(board.camera.zoom.x >= lo - 0.0001 and board.camera.zoom.x <= hi + 0.0001, "зум остаётся в границах")
 	# эмулированная мышь во время жеста игнорируется
 	var pos_before: Vector2 = board.camera.position
@@ -3702,20 +3702,20 @@ func _t_ios_readiness() -> void:
 	motion.position = tap + Vector2(200, 0)
 	motion.relative = Vector2(200, 0)
 	motion.button_mask = MOUSE_BUTTON_MASK_LEFT
-	board._on_map_input(motion)
+	board.cam.on_map_input(motion)
 	_check(board.camera.position == pos_before, "эмулированная мышь не двигает камеру во время жеста")
 	for i in 2:
 		var t := InputEventScreenTouch.new()
 		t.index = i
 		t.pressed = false
-		board._on_map_input(t)
+		board.cam.on_map_input(t)
 	var rel := InputEventMouseButton.new()
 	rel.button_index = MOUSE_BUTTON_LEFT
 	rel.pressed = false
 	rel.position = tap
-	board._on_map_input(rel)
-	_check(board._touches.is_empty() and board._pinch_dist == 0.0 and board.cell_hints.popover == null, "после жеста подсказка клетки не открывается")
-	board._camera_to(board._zone_rect(board.ZONE_ALL).get_center(), board._fit_zoom(), 0.0)
+	board.cam.on_map_input(rel)
+	_check(board.cam.touches.is_empty() and board.cam.pinch_dist == 0.0 and board.cell_hints.popover == null, "после жеста подсказка клетки не открывается")
+	board.cam.move_to(board.cam.zone_rect(board.cam.ZONE_ALL).get_center(), board.cam.fit_zoom(), 0.0)
 	_check(board._dev_tools_enabled() and board.auto_test_button.visible, "в Debug-сборке кнопка автотеста видна")
 
 func _t_ui_v2() -> void:
@@ -3795,35 +3795,35 @@ func _t_turn_zoom() -> void:
 	_setup(40, 50)
 	_human(true)
 	board.force_cinematic = true
-	board.view_mode = board.ZONE_ALL
-	board._view_zone(board.ZONE_ALL, Vector2.INF, 0.0)
+	board.cam.view_mode = board.cam.ZONE_ALL
+	board.cam.view_zone(board.cam.ZONE_ALL, Vector2.INF, 0.0)
 	var base_zoom: float = cam.zoom.x
-	await board._begin_turn_zoom(0)
-	_check(board._turn_zoom_active and board._turn_follow_on and board._turn_zoom_depth == 1, "_begin_turn_zoom включает приближение")
-	_check(is_equal_approx(cam.zoom.x, board._fit_zoom() * board.TURN_ZOOM) and cam.zoom.x > base_zoom * 2.0, "камера приблизилась (×%.1f от «весь стол»)" % board.TURN_ZOOM)
+	await board.cam.begin_turn_zoom(0)
+	_check(board.cam.turn_zoom_active and board.cam.turn_follow_on and board.cam.turn_zoom_depth == 1, "_begin_turn_zoom включает приближение")
+	_check(is_equal_approx(cam.zoom.x, board.cam.fit_zoom() * board.cam.TURN_ZOOM) and cam.zoom.x > base_zoom * 2.0, "камера приблизилась (×%.1f от «весь стол»)" % board.cam.TURN_ZOOM)
 	_check(not zoom_btn.visible, "кнопки зума спрятаны на время хода")
 	var hero_pos: Vector2 = board.players[0].sprite.global_position
-	_check(cam.position.distance_to(board._clamped_center(hero_pos, board._zone_rect(board.ZONE_ALL), cam.zoom.x)) < 2.0, "камера стоит на герое")
+	_check(cam.position.distance_to(board.cam.clamped_center(hero_pos, board.cam.zone_rect(board.cam.ZONE_ALL), cam.zoom.x)) < 2.0, "камера стоит на герое")
 	var z_before: float = cam.zoom.x
-	board._zoom_by(1.5)
+	board.cam.zoom_by(1.5)
 	_check(is_equal_approx(cam.zoom.x, z_before), "во время хода ручной зум заблокирован")
-	await board._begin_turn_zoom(1) # вложенный вызов держит то же приближение, но следит за другим героем
-	_check(board._turn_zoom_depth == 2 and board._turn_zoom_focus.back() == 1, "вложенное действие меняет цель слежения")
-	await board._end_turn_zoom()
-	_check(board._turn_zoom_active and board._turn_zoom_focus.back() == 0, "после вложенного действия приближение держится")
-	await board._end_turn_zoom()
-	_check(not board._turn_zoom_active and board._turn_zoom_depth == 0 and zoom_btn.visible, "после хода камера возвращается, зум виден")
-	_check(is_equal_approx(cam.zoom.x, base_zoom) and board.view_mode == board.ZONE_ALL, "вид возвращён: «весь стол»")
+	await board.cam.begin_turn_zoom(1) # вложенный вызов держит то же приближение, но следит за другим героем
+	_check(board.cam.turn_zoom_depth == 2 and board.cam.turn_zoom_focus.back() == 1, "вложенное действие меняет цель слежения")
+	await board.cam.end_turn_zoom()
+	_check(board.cam.turn_zoom_active and board.cam.turn_zoom_focus.back() == 0, "после вложенного действия приближение держится")
+	await board.cam.end_turn_zoom()
+	_check(not board.cam.turn_zoom_active and board.cam.turn_zoom_depth == 0 and zoom_btn.visible, "после хода камера возвращается, зум виден")
+	_check(is_equal_approx(cam.zoom.x, base_zoom) and board.cam.view_mode == board.cam.ZONE_ALL, "вид возвращён: «весь стол»")
 
 	# камера едет за героем плавно
-	await board._begin_turn_zoom(0)
+	await board.cam.begin_turn_zoom(0)
 	board.players[0].sprite.global_position = board.players[0].route[46] + board.players[0].offset
 	for i in 90:
-		board._update_turn_follow(0.05)
-	var goal: Vector2 = board._clamped_center(board.players[0].sprite.global_position, board._zone_rect(board.ZONE_ALL), cam.zoom.x)
+		board.cam.update_turn_follow(0.05)
+	var goal: Vector2 = board.cam.clamped_center(board.players[0].sprite.global_position, board.cam.zone_rect(board.cam.ZONE_ALL), cam.zoom.x)
 	_check(cam.position.distance_to(goal) < 2.0, "камера доезжает за героем")
 	board.players[0].sprite.global_position = board.players[0].route[50] + board.players[0].offset
-	await board._end_turn_zoom()
+	await board.cam.end_turn_zoom()
 	board.force_cinematic = false
 
 	# кубик бросается до приближения, приближение — при движении
@@ -3840,9 +3840,9 @@ func _t_turn_zoom() -> void:
 		await process_frame
 		var dice_on: bool = not board.dice_overlay.is_idle()
 		dice_seen = dice_seen or dice_on
-		if dice_on and board._turn_zoom_active:
+		if dice_on and board.cam.turn_zoom_active:
 			dice_while_zoomed = true
-		if board._turn_zoom_active:
+		if board.cam.turn_zoom_active:
 			zoom_seen = true
 			if board.dice_overlay.is_idle() == false:
 				zoom_while_dice = true
@@ -3851,7 +3851,7 @@ func _t_turn_zoom() -> void:
 	_check(dice_seen and zoom_seen, "в ходе был и бросок, и приближение")
 	_check(not dice_while_zoomed and not zoom_while_dice, "кубик бросается на обычном виде карты, до приближения")
 	await _wait_ready_post_move()
-	_check(not board._turn_zoom_active and board._turn_zoom_depth == 0 and zoom_btn.visible, "после хода камера снова на карте")
+	_check(not board.cam.turn_zoom_active and board.cam.turn_zoom_depth == 0 and zoom_btn.visible, "после хода камера снова на карте")
 	_check(board.players[0].actor.show_ground_ring, "кольцо героя рисуется на карте")
 	board._end_turn()
 	await _wait_idle(1)
@@ -3866,12 +3866,12 @@ func _t_turn_zoom() -> void:
 	var focus_seen: Array = []
 	for i in 600:
 		await process_frame
-		if board._turn_zoom_active and not board._turn_zoom_focus.is_empty() and not focus_seen.has(board._turn_zoom_focus.back()):
-			focus_seen.append(board._turn_zoom_focus.back())
-		if board.players[1].step != 60 and not board._turn_zoom_active and board._turn_zoom_depth == 0:
+		if board.cam.turn_zoom_active and not board.cam.turn_zoom_focus.is_empty() and not focus_seen.has(board.cam.turn_zoom_focus.back()):
+			focus_seen.append(board.cam.turn_zoom_focus.back())
+		if board.players[1].step != 60 and not board.cam.turn_zoom_active and board.cam.turn_zoom_depth == 0:
 			break
 	_check(focus_seen.has(1), "движение соперника артефактом: камера следит за ним")
-	_check(not board._turn_zoom_active and board._turn_zoom_depth == 0, "после артефакта камера на карте")
+	_check(not board.cam.turn_zoom_active and board.cam.turn_zoom_depth == 0, "после артефакта камера на карте")
 
 	# пропуск хода не приближает камеру
 	_setup(1, 1)
@@ -3882,7 +3882,7 @@ func _t_turn_zoom() -> void:
 	var skip_zoom: bool = false
 	for i in 40:
 		await process_frame
-		skip_zoom = skip_zoom or board._turn_zoom_active
+		skip_zoom = skip_zoom or board.cam.turn_zoom_active
 	_check(not skip_zoom, "пропуск хода камеру не приближает")
 	board.force_cinematic = false
 	_setup(10, 12)
@@ -4460,8 +4460,8 @@ func _t_map_21_12() -> void:
 func _t_map_22_12() -> void:
 	var route: Array = board.players[1].route if board.players[1].side == "right" else board.players[0].route
 	var left: Array = board.players[0].route if board.players[0].side == "left" else board.players[1].route
-	for zoom in [board._fit_zoom(), board._fit_zoom() * board.START_ZOOM, board._fit_zoom() * board.TURN_ZOOM]:
-		var c: Vector2 = board._clamped_center(route[19], board._zone_rect(board.ZONE_ALL), zoom)
+	for zoom in [board.cam.fit_zoom(), board.cam.fit_zoom() * board.cam.START_ZOOM, board.cam.fit_zoom() * board.cam.TURN_ZOOM]:
+		var c: Vector2 = board.cam.clamped_center(route[19], board.cam.zone_rect(board.cam.ZONE_ALL), zoom)
 		var top: float = c.y - float(board.board_viewport.size.y) / zoom / 2.0
 		_check(top < route[19].y - 125.0, "клетка 19 справа: герой со стрелкой целиком в кадре (крупность %.1f)" % zoom)
 	var slots: Dictionary = WorldAnimator.WORLD_SLOTS
@@ -4483,7 +4483,7 @@ func _t_dungeon_21_12() -> void:
 		in_dungeon = in_dungeon and d.units.has(id)
 		if d.units.has(id):
 			var u: Node2D = d.units[id]
-			in_dungeon = in_dungeon and u.position.x > 0.0 and u.position.x < 1080.0 and u.position.y > board.MOUNTAIN_H and u.position.y < board.TOTAL_H
+			in_dungeon = in_dungeon and u.position.x > 0.0 and u.position.x < 1080.0 and u.position.y > board.cam.MOUNTAIN_H and u.position.y < board.TOTAL_H
 	_check(in_dungeon, "все десять объектов внутри карты и в подземелье (ниже стыка Горы)")
 	var cat_node: Node2D = d.units["Catapult53"]
 	var cell53: Vector2 = board.players[0].route[53]
@@ -4579,12 +4579,12 @@ func _t_pace_22_12() -> void:
 	Engine.time_scale = 1.0
 	board.force_cinematic = true
 	board.world_animator.fast_mode = false
-	await board._begin_turn_zoom(0)
+	await board.cam.begin_turn_zoom(0)
 	board._play_cell_shot(0, 1)
 	var shots: int = 0
 	var lost: int = 0
 	var guard: int = 0
-	while board._cam_lead == null or shots == 0 or board.fx.get_children().any(func(n): return n is Sprite2D):
+	while board.cam.lead_point == null or shots == 0 or board.fx.get_children().any(func(n): return n is Sprite2D):
 		await process_frame
 		guard += 1
 		if guard > 1500:
@@ -4596,7 +4596,7 @@ func _t_pace_22_12() -> void:
 				if off.x > board.board_viewport.size.x * 0.5 or off.y > board.board_viewport.size.y * 0.5:
 					lost += 1
 	_check(shots > 5 and lost <= shots / 5, "снаряд катапульты летит к сопернику, камера его не теряет (кадров %d, вне экрана %d)" % [shots, lost])
-	_check(board._cam_lead == board._hero_cell(1), "после выстрела камера смотрит на соперника")
+	_check(board.cam.lead_point == board._hero_cell(1), "после выстрела камера смотрит на соперника")
 	var cells: CanvasItem = board.board_viewport.get_node("WorldCellsLayer")
 	var faded: Array = [1.0]
 	var watch := func(): faded[0] = minf(faded[0], cells.modulate.a)
@@ -4606,14 +4606,14 @@ func _t_pace_22_12() -> void:
 	_check(faded[0] < 0.2, "на время атаки чудища кружки клеток уходят (%.2f)" % faded[0])
 	await create_timer(0.3).timeout
 	_check(is_equal_approx(cells.modulate.a, 1.0), "после атаки кружки клеток вернулись")
-	await board._end_turn_zoom()
-	_check(board._cam_lead == null, "после хода камеру ничто не ведёт")
+	await board.cam.end_turn_zoom()
+	_check(board.cam.lead_point == null, "после хода камеру ничто не ведёт")
 	board._aim_at_choice([{"cell": 40, "pos": board.players[1].route[40], "kind": "trap"}], 0)
 	await create_timer(0.6).timeout
 	var half: Vector2 = Vector2(board.board_viewport.size) / board.camera.zoom.x / 2.0
 	var seen := Rect2(board.camera.position - half, half * 2.0).grow(1.0)
-	_check(board.view_mode == board.ZONE_DUNGEON and seen.encloses(board._zone_rect(board.ZONE_DUNGEON)), "«Ловушка Джокера»: камера показывает всё Подземелье")
-	board._view_zone(board.ZONE_ALL, Vector2.INF, 0.0)
+	_check(board.cam.view_mode == board.cam.ZONE_DUNGEON and seen.encloses(board.cam.zone_rect(board.cam.ZONE_DUNGEON)), "«Ловушка Джокера»: камера показывает всё Подземелье")
+	board.cam.view_zone(board.cam.ZONE_ALL, Vector2.INF, 0.0)
 	board.force_cinematic = false
 	Engine.time_scale = old_scale
 	# по сети меню паузы и свёрнутая вкладка время хода не останавливают

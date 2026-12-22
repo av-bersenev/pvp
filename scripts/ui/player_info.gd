@@ -55,7 +55,7 @@ func info_of(player_idx: int) -> Dictionary:
 	return {
 		"name": p.display_name(), "color": board._token_color(p), "is_ai": p.is_ai,
 		"side": I18n.t("side.left") if p.side == "left" else I18n.t("side.right"),
-		"zone": board._zone_title(p.step), "step": p.step, "distance": board._shared_distance(player_idx),
+		"zone": board.cam.zone_title(p.step), "step": p.step, "distance": board._shared_distance(player_idx),
 		"hero_name": GameData.hero_name(p.hero_id), "ability": GameData.hero_ability(p.hero_id), "hero_desc": GameData.hero_desc(p.hero_id), "hero_uses": p.hero_uses,
 		"statuses": statuses, "traps": trap_lines, "artifacts": arts,
 	}

@@ -97,7 +97,7 @@ func cell_info(idx: int, lane: String) -> Dictionary:
 				trap_lines.append(I18n.t("cell.joker") % owner_name)
 	if effects.is_empty() and trap_lines.is_empty():
 		effects.append(I18n.t("cell.plain"))
-	return {"title": I18n.t("cell.title") % idx, "zone": board._zone_title(idx), "lane": lane_title, "effects": effects, "traps": trap_lines}
+	return {"title": I18n.t("cell.title") % idx, "zone": board.cam.zone_title(idx), "lane": lane_title, "effects": effects, "traps": trap_lines}
 
 func show_popover(info: Dictionary, screen_pos: Vector2) -> void:
 	var back := Control.new()
