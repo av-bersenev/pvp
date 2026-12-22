@@ -10,7 +10,7 @@ func _prepare() -> void:
 	_at = feet(foe_cell) + Vector2(34.0 if foe_cell.x < 540.0 else -34.0, 4.0)
 	if data.has("shake"):
 		at(2.0, data["shake"])
-	at(2.3, func(): say(I18n.t("fx.cancelled"), foe_cell + HEAD + Vector2(0, -4), 0.55))
+	at(2.3, strike)
 
 func _tick() -> void:
 	set_dim(0.6, 1.0, 1.3, 3.0, 3.5)

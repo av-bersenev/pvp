@@ -80,6 +80,8 @@ static func move_player_body(ctx: RulesContext, player_idx: int, new_step: int, 
 	var old_step: int = p.step
 	var max_index: int = GameData.FINISH_STEP
 	var effect_id: String = ctx.state.move_effect
+	var by_roll: bool = ctx.state.roll_walk
+	ctx.state.roll_walk = false
 	ctx.state.move_effect = "" # цепочка клеток (телепорт, отбрасывание) идёт уже без эффекта артефакта
 	var dest: Dictionary = MoveRules.resolve_destination(ctx.state, player_idx, new_step, is_teleport)
 	new_step = dest["step"]
@@ -95,6 +97,9 @@ static func move_player_body(ctx: RulesContext, player_idx: int, new_step: int, 
 		return
 
 	ctx.view.event(I18n.t("log.moved") % [p.display_name(), old_step, new_step])
+	var shift: int = new_step - old_step
+	if not by_roll and effect_id.is_empty(): # у перемещений артефактом фраза после их показа
+		ctx.impact(player_idx, "forward" if shift > 0 else "back", shift)
 
 	if via_portal:
 		# 1) дойти (или прыгнуть) до 33, 2) перенос на 34, 3) сразу выбор артефакта, 4) дошагать остаток
@@ -119,6 +124,8 @@ static func move_player_body(ctx: RulesContext, player_idx: int, new_step: int, 
 	else:
 		ctx.view.follow(player_idx, new_step)
 		await ctx.view.walk_or_effect(effect_id, player_idx, old_step, new_step)
+	if not by_roll and not effect_id.is_empty():
+		ctx.impact(player_idx, "forward" if shift > 0 else "back", shift)
 
 	p.step = new_step
 	await MoveRules.arrive_at_cell(ctx, player_idx, chain_depth)
@@ -164,6 +171,7 @@ static func arrive_at_cell(ctx: RulesContext, player_idx: int, chain_depth: int 
 			ctx.state.count_stat("traps_triggered", player_idx)
 			if trap["kind"] == "joker":
 				p.skip_turns += 2
+				ctx.impact(player_idx, "skip", 2)
 				ctx.view.event(I18n.t("log.joker") % [p.step, p.display_name()])
 				print("Ловушка Джокера на %d: %s +2 пропуска" % [p.step, p.display_name()])
 				await ctx.view.relic("joker_hit", player_idx)
@@ -210,6 +218,10 @@ static func swap_places(ctx: RulesContext, player_idx: int) -> void:
 	await ctx.view.swap_jumps(player_idx, a, b) # гарпун: оба героя меняются местами одновременно
 	p.step = b
 	opp.step = a
+	if a != b: # обмен — одно событие для двоих
+		ctx.impact(player_idx, "forward" if b > a else "back", b - a)
+		ctx.state.linked = true
+		ctx.impact(opp_idx, "forward" if a > b else "back", a - b)
 	ctx.view.event(I18n.t("log.moved") % [p.display_name(), a, b])
 	ctx.view.event(I18n.t("log.moved") % [opp.display_name(), b, a])
 	print("Гарпун: %s и %s меняются местами (%d <-> %d)" % [p.display_name(), opp.display_name(), a, b])

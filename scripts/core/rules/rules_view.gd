@@ -62,6 +62,10 @@ func cell_shot(_idx: int, _opp_idx: int) -> void: # катапульта на к
 func mantle(_value: int) -> void: # async
 	pass
 
+# Герой получил эффект: крупная фраза; combo — который по счёту за ход (0 — вторая половина того же события)
+func impact(_idx: int, _kind: String, _amount: int, _combo: int) -> void:
+	pass
+
 # async: показ артефакта 07–20 целиком, с ударом по герою. idx — кто сыграл (у "joker_hit" — кто наступил на ловушку)
 func relic(_id: String, _idx: int, _data: Dictionary = {}) -> void:
 	pass

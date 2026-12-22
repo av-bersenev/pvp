@@ -60,6 +60,7 @@ static func _offer_spellbook(ctx: RulesContext, player_idx: int, raw: int) -> in
 			continue # соперник отменил Книгу
 		var old: int = raw
 		raw = ctx.base_roll()
+		ctx.impact(player_idx, "reroll")
 		await ctx.view.relic("spellbook", player_idx, {"from": old, "to": raw, "total": total(p, raw), "mod": p.dice_modifier})
 		ctx.view.event(I18n.t("log.spellbook") % [p.display_name(), old, raw])
 		print("Книга заклинаний: %s перебросил %d -> %d" % [p.display_name(), old, raw])
@@ -76,6 +77,7 @@ static func _offer_double_dragon(ctx: RulesContext, player_idx: int, raw: int) -
 		return raw
 	ctx.view.event(I18n.t("log.double") % [p.display_name(), raw * 2])
 	print("Двойной дракон: %s удвоил бросок до %d" % [p.display_name(), raw * 2])
+	ctx.impact(player_idx, "double")
 	await ctx.view.relic("double_dragon", player_idx, {"raw": raw, "total": total(p, raw * 2), "mod": p.dice_modifier})
 	return raw * 2
 
@@ -103,6 +105,7 @@ static func _fatih_rerolls(ctx: RulesContext, player_idx: int, result: int) -> b
 	ctx.state.log_event("hero", opp_idx, "fatih")
 	ctx.view.event(I18n.t("log.reroll") % result)
 	ctx.view.hero_action(opp_idx)
+	ctx.impact(player_idx, "reroll")
 	print("Фатих заставил %s перебросить %d (ост. зарядов: %d)" % [p.display_name(), result, opp.hero_uses])
 	await ctx.view.pause(0.7)
 	return true

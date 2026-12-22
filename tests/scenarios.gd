@@ -145,6 +145,8 @@ func _run() -> void:
 	await _t_artifact_fx()
 	print("== Эффекты артефактов 07–20")
 	await _t_relic_fx()
+	print("== Крупные фразы, комбо и накопитель")
+	await _t_fate()
 	await _t_cinematic_view() # после живой карты: в режиме с анимациями её атмосфера успевает ожить
 	await _t_replay()
 	await _t_seed() # последним: начинает новые партии, p0 и p1 после него недействительны
@@ -3087,7 +3089,7 @@ func _t_victory_screen() -> void:
 	_check([1, 3, 11, 34].map(board._turns_word) == ["ход", "хода", "ходов", "хода"], "склонение слова «ход»")
 	var cells: Array = board.victory_stats_grid.get_children().map(func(c): return c.text)
 	var at: int = cells.find("Выиграно поединков")
-	_check(cells.size() == 21 and at > 0 and cells[at + 1] == "3" and cells[at + 2] == "7", "таблица: 6 строк по двум игрокам")
+	_check(cells.size() == 30 and at > 0 and cells[at + 1] == "3" and cells[at + 2] == "7", "таблица: 9 строк по двум игрокам")
 	board.game_mode = "ai"
 	p1.is_ai = true
 	board._show_victory(p1)
@@ -4888,6 +4890,86 @@ func _t_relic_fx() -> void:
 	p0.dice_modifier = 0
 	p1.skip_turns = 0
 	p1.voodoo = false
+
+func _fate(good: Array, bad: Array, combo: int) -> bool:
+	return board.state.fate["good"] == good and board.state.fate["bad"] == bad and board.state.fate["combo"] == combo
+
+func _t_fate() -> void:
+	# обычный шаг по броску — не эффект; в конце хода комбо обнуляется, накопитель остаётся
+	_setup(35, 50)
+	_rolls([1])
+	await board._execute_turn()
+	_check(_fate([0, 0], [0, 0], 0), "шаг по броску эффектом не считается (%s)" % [board.state.fate])
+
+	_setup(40, 50)
+	board.state.fate = Fate.empty()
+	var before: String = board.state_hash()
+	board.ctx.impact(1, "skip", 1)
+	_check(_fate([0, 0], [0, 1], 1) and board.state_hash() == before, "накопитель не меняет отпечаток партии")
+
+	# три артефакта за ход — комбо ×3; яд и шаг стрелка — одно событие
+	_setup(40, 50)
+	for aid in ["pathfinder_boots", "sorcery_curse", "poison_arrow"]:
+		_give(0, aid)
+	await board._use_artifact(0, "pathfinder_boots")
+	await board._use_artifact(0, "sorcery_curse")
+	_choices([3])
+	await board._use_artifact(0, "poison_arrow")
+	_check(_fate([2, 0], [0, 2], 3) and board.state.fate["best"] == [3, 0], "три артефакта — комбо ×3 (%s)" % [board.state.fate])
+	var saved: Dictionary = GameState.new().to_dict()
+	_check(not saved.has("fate"), "пустой накопитель в сохранение не пишется")
+	var copy := GameState.new()
+	copy.apply_dict(JSON.parse_string(JSON.stringify(board.state.to_dict())))
+	_check(copy.fate == board.state.fate, "накопитель переживает сохранение")
+	await board._end_turn()
+	_check(_fate([2, 0], [0, 2], 0) and board.state.fate["best"] == [3, 0], "конец хода обнуляет только комбо (%s)" % [board.state.fate])
+
+	# отражение щитом — хорошее для защитника, артефакт не действует
+	_setup(40, 50)
+	p1.shield_active = true
+	_give(0, "crown_of_power")
+	await board._use_artifact(0, "crown_of_power", true)
+	_check(_fate([0, 1], [0, 0], 1), "щит: одно хорошее у защитника (%s)" % [board.state.fate])
+
+	# поединок: победа и поражение — одно событие
+	_setup(41, 48)
+	_rolls([3, 1])
+	await board._run_duel(0, true)
+	_check(board.state.fate["good"][0] >= 1 and board.state.fate["bad"][1] >= 1 and not board.state.linked, "поединок: победителю хорошее, проигравшему плохое (%s)" % [board.state.fate])
+
+	# тексты на двух языках
+	for lang in ["en", "ru"]:
+		TranslationServer.set_locale(lang)
+		for kind in Fate.KINDS:
+			var text: String = PhraseOverlay.text_of(kind, -4, 0)
+			_check(text.is_empty() == (kind in PhraseOverlay.SILENT) and not text.begins_with("phrase."), "%s %s: «%s»" % [lang, kind, text])
+	_check(PhraseOverlay.text_of("back", -4) == "НАЗАД 4" and PhraseOverlay.text_of("skip", 1, 1) == "ПРОПУСК ХОДА" and PhraseOverlay.text_of("skip", 2, 5) == "ПРОПУСК ×5", "фразы: число клеток и всех пропусков")
+	_check(PhraseOverlay.combo_text(1).is_empty() and PhraseOverlay.combo_text(3) == "КОМБО ×3" and PhraseOverlay.combo_text(4) == "НЕУДЕРЖИМО ×4", "комбо: с двух, с четырёх — особая фраза")
+
+	# на экране: фраза ждёт удара, показывается одна за другой и убирается; в быстром режиме её нет
+	board.ctx.impact(1, "skip", 1)
+	_check(board.phrases.is_idle(), "в быстром режиме фраз нет")
+	_setup(40, 50)
+	board.force_cinematic = true
+	board._marks_hold = true
+	board.ctx.impact(1, "skip", 1)
+	board.ctx.impact(1, "back", -2)
+	for i in 5:
+		await process_frame
+	_check(board.phrases._box == null and board.phrases._queue.size() == 2, "фраза ждёт удара")
+	board._marks_hold = false
+	var left: int = 20
+	while board.phrases._box == null and left > 0:
+		left -= 1
+		await process_frame
+	_check(board.phrases._box != null and board.phrases._queue.size() == 1, "после удара — первая фраза")
+	var t: float = 0.0
+	while not board.phrases.is_idle() and t < 5.0:
+		await process_frame
+		t += root.get_process_delta_time()
+	_check(board.phrases.is_idle() and board.phrases.get_child_count() <= 1 and t < 3.0, "обе фразы показаны и убраны за %.1f с" % t)
+	board.force_cinematic = false
+	_setup(40, 50)
 
 # [какие эффекты были, сколько секунд шёл показ, сколько раз ударили]; skipped — тапнуть, как только показ можно пропустить
 func _watch_relic(action: Callable, skipped: bool = false) -> Array:

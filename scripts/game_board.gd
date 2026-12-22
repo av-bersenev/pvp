@@ -151,6 +151,7 @@ var _tick_ms: int = 0 # часы таймера хода в партии по с
 var _turn_saved_view: Dictionary = {} # вид до приближения: режим, позиция, масштаб
 var _wait_skip: bool = false
 var _relic: RelicFX = null # идущий показ артефакта: тап пропускает его
+var phrases: PhraseOverlay = null # крупные фразы и комбо
 var _marks_hold: bool = false # следы артефактов на героях ждут удара
 var _waiting_readable: bool = false
 var _unread_event: String = ""
@@ -965,6 +966,7 @@ static func _empty_match_stats() -> Dictionary:
 
 func _reset_match_stats() -> void:
 	match_stats = MatchStats.empty()
+	state.fate = Fate.empty()
 
 
 func _seed_game(value: int) -> void:
@@ -1661,6 +1663,10 @@ func _reset_turn_state() -> void:
 	_monster_pending = false
 	_cell_pending = false
 	state.turn_ending = false
+	state.roll_walk = false
+	state.linked = false
+	if phrases != null:
+		phrases.clear()
 	_turn_timer_key = ""
 	_set_end_turn_highlight(false)
 
@@ -3077,6 +3083,8 @@ func _fill_victory_stats() -> void:
 		"traps_triggered": I18n.t("stats.traps"), "monster_hits": I18n.t("stats.monsters")}
 	for key in titles:
 		rows.append([titles[key], match_stats[key][0], match_stats[key][1]])
+	for key in [["good", "stats.good"], ["bad", "stats.bad"], ["best", "stats.combo"]]:
+		rows.append([I18n.t(key[1]), state.fate[key[0]][0], state.fate[key[0]][1]])
 	for r in rows.size():
 		for col in 3:
 			var color: Color = UITheme.INK
@@ -3113,6 +3121,8 @@ func _process(delta: float) -> void:
 		world_animator.fast_mode = _fast_mode()
 	if players.size() < 2 or player_cards.size() < 2:
 		return
+	if phrases != null:
+		phrases.held = _marks_hold # фраза появляется с ударом
 	_refresh_hero_slots()
 	_layout_tokens(delta)
 	_sync_actors()
@@ -3124,7 +3134,7 @@ func _process(delta: float) -> void:
 			player_cards[i].text = txt
 		player_cards[i].add_theme_color_override("font_color", _token_color(p).lerp(Color.WHITE, 0.35))
 		var active: bool = i == current_turn and not game_over
-		var sig: String = "%d|%d|%d|%d|%d|%d|%d|%s|%s" % [p.step, p.hero_uses, p.dice_modifier, p.skip_turns, 1 if p.shield_active else 0, 1 if p.is_ai else 0, 1 if p.voodoo else 0, p.hero_id, p.base_name] + ai_difficulty + I18n.locale()
+		var sig: String = "%d|%d|%d|%d|%d|%d|%d|%s|%s" % [p.step, p.hero_uses, p.dice_modifier, p.skip_turns, 1 if p.shield_active else 0, 1 if p.is_ai else 0, 1 if p.voodoo else 0, p.hero_id, p.base_name] + "%d/%d" % [state.fate["good"][i], state.fate["bad"][i]] + ai_difficulty + I18n.locale()
 		if sig != _card_sig[i]:
 			_card_sig[i] = sig
 			_rebuild_chips(i, p)
@@ -3167,6 +3177,10 @@ func _rebuild_chips(i: int, p: PlayerState) -> void:
 		box.add_child(UITheme.make_chip(I18n.t("chip.shield"), Color("#3C6EA5"), 20))
 	if p.voodoo:
 		box.add_child(UITheme.make_chip(I18n.t("chip.voodoo"), Color("#7A3E8E"), 20))
+	var good: int = state.fate["good"][i]
+	var bad: int = state.fate["bad"][i]
+	if good + bad > 0: # накопитель партии: хорошее и плохое
+		box.add_child(UITheme.make_chip("▲ %d  ▼ %d" % [good, bad], UITheme.NAVY_LIGHT, 20, UITheme.GOLD_LIGHT))
 
 # Вступление: крупный план старта + VS-оверлей, затем общий план и наезд на Гору
 func _play_intro() -> void:
@@ -4016,6 +4030,8 @@ func _player_info(player_idx: int) -> Dictionary:
 		statuses.append(I18n.t("status.mantle") % p.fixed_roll)
 	if p.voodoo:
 		statuses.append(I18n.t("status.voodoo"))
+	if state.fate["good"][player_idx] + state.fate["bad"][player_idx] > 0:
+		statuses.append(I18n.t("info.fate") % [state.fate["good"][player_idx], state.fate["bad"][player_idx]])
 	var trap_lines: Array[String] = []
 	for kind in ["skeleton", "joker"]:
 		var cells: Array = []
@@ -4108,6 +4124,13 @@ func _close_player_info() -> void:
 		_info_popup.queue_free()
 	_info_popup = null
 
+# --- КРУПНЫЕ ФРАЗЫ И КОМБО ---
+func _show_phrase(idx: int, kind: String, amount: int, combo: int) -> void:
+	if _fast_mode() or phrases == null:
+		return
+	var p: PlayerState = players[idx]
+	phrases.push(GameData.hero_short(p.hero_id) if not p.hero_id.is_empty() else p.display_name(), UITheme.glow_color(_token_color(p)), kind, amount, p.skip_turns, combo)
+
 # --- ЛЕНТА СОБЫТИЙ ---
 # Значимое событие партии: показать в плашке и добавить в ленту (event_log — отдельный, для баланса)
 func _push_event(text: String) -> void:
@@ -4130,6 +4153,9 @@ func _build_event_feed() -> void:
 	dice_overlay = DiceOverlay.new()
 	dice_overlay.name = "DiceOverlay"
 	hud.get_board_overlay().add_child(dice_overlay)
+
+	phrases = PhraseOverlay.new()
+	hud.get_board_overlay().add_child(phrases)
 
 	_event_panel = PanelContainer.new()
 	_event_panel.add_theme_stylebox_override("panel", UITheme.box(Color(0.043, 0.145, 0.278, 0.9), Color("#E6B34A"), 2, 10, Vector4(16, 10, 16, 10)))

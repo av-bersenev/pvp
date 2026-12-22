@@ -10,7 +10,6 @@ func _prepare() -> void:
 	sound_at(0.5, "fly")
 	sound_at(1.1, "equip")
 	at(1.24, strike) # с этой секунды кольцо у ног
-	at(1.24, func(): say(signed(1), me_cell + HEAD + Vector2(0, -14), 0.6))
 	sound_at(1.3, "plus_one")
 
 func _tick() -> void:

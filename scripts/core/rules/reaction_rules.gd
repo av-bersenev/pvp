@@ -12,6 +12,7 @@ static func hero_negated(ctx: RulesContext, hero_owner_idx: int) -> bool:
 		victim.shield_active = false
 		ctx.view.event(I18n.t("log.shield_art") % ability)
 		print("Щит героя (%s) отразил способность «%s»" % [victim.display_name(), ability])
+		ctx.impact(victim_idx, "block")
 		await ctx.view.shield(victim_idx, hero_owner_idx, false)
 		await ctx.view.pause(0.8)
 		return true
@@ -27,6 +28,7 @@ static func hero_negated(ctx: RulesContext, hero_owner_idx: int) -> bool:
 	if ans == "hero_shield":
 		ArtifactRules.consume(ctx, victim_idx, "hero_shield")
 		ctx.view.event(I18n.t("log.shield_art") % ability)
+		ctx.impact(victim_idx, "block")
 		await ctx.view.shield(victim_idx, hero_owner_idx, false)
 		await ctx.view.pause(0.8)
 		return true
@@ -43,6 +45,7 @@ static func artifact_negated(ctx: RulesContext, actor_idx: int, aid: String) -> 
 		victim.shield_active = false
 		ctx.view.event(I18n.t("log.shield_art") % aname)
 		print("Щит героя (%s) отразил артефакт «%s»" % [victim.display_name(), aname])
+		ctx.impact(victim_idx, "block")
 		await ctx.view.shield(victim_idx, actor_idx, aid == "diamond_arrow")
 		await ctx.view.pause(0.8)
 		return true
@@ -62,9 +65,11 @@ static func artifact_negated(ctx: RulesContext, actor_idx: int, aid: String) -> 
 		ArtifactRules.consume(ctx, victim_idx, ans)
 		ctx.view.event(I18n.t("log.cancelled") % [GameData.artifact_name(ans), aname])
 		if ans == "hero_shield":
+			ctx.impact(victim_idx, "block")
 			await ctx.view.shield(victim_idx, actor_idx, aid == "diamond_arrow")
 			await ctx.view.pause(0.8)
 		else:
+			ctx.impact(victim_idx, "negate")
 			await ctx.view.relic("black_king_rod", victim_idx)
 		return true
 	return false

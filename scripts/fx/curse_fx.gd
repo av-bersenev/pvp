@@ -9,7 +9,6 @@ func _prepare() -> void:
 	for s in [[0.2, "summon"], [0.7, "cork"], [1.39, "pour"], [1.74, "splash"], [1.9, "curse"], [2.4, "minus_one"]]:
 		sound_at(s[0], s[1])
 	at(1.78, strike)
-	at(2.4, func(): say(signed(-1), foe_cell + HEAD + Vector2(0, -14), 0.6, Color("#9FF06A")))
 
 func _tick() -> void:
 	set_dim(0.61, 0.17, 0.5, 2.8, 3.4)

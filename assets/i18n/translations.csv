@@ -546,6 +546,20 @@ chip.voodoo,Кукла Вуду,Voodoo
 status.voodoo,Кукла Вуду: в свой следующий ход артефакты играть нельзя.,Voodoo Doll: no artifacts can be played in the next turn.
 note.voodoo,У врага артефактов: %d — в его ход он их не сыграет,The enemy holds %d artifact(s) — they cannot play them next turn
 note.harpoon,"Вы на кл. %d, враг на кл. %d — поменяетесь местами","You are on cell %d, the enemy on cell %d — you will swap"
-fx.cancelled,ОТМЕНЕНО,CANCELLED
-fx.turn_cancelled,ХОД ОТМЕНЁН,TURN CANCELLED
-fx.skip,ПРОПУСК ×%d,SKIP ×%d
+phrase.forward,ВПЕРЁД %d,FORWARD %d
+phrase.back,НАЗАД %d,BACK %d
+phrase.skip,ПРОПУСК ХОДА,SKIP A TURN
+phrase.skips,ПРОПУСК ×%d,SKIP ×%d
+phrase.cancel,ХОД ОТМЕНЁН,TURN CANCELLED
+phrase.ban,АРТЕФАКТЫ ПОД ЗАПРЕТОМ,ARTIFACTS BANNED
+phrase.die_up,+1 К БРОСКАМ,+1 TO ROLLS
+phrase.die_down,−1 К БРОСКАМ,−1 TO ROLLS
+phrase.reroll,ПЕРЕБРОС,REROLL
+phrase.artifact,АРТЕФАКТ!,ARTIFACT!
+phrase.negate,ОТМЕНЕНО,CANCELLED
+phrase.combo,КОМБО ×%d,COMBO ×%d
+phrase.rampage,НЕУДЕРЖИМО ×%d,RAMPAGE ×%d
+stats.good,Хороших эффектов,Good effects
+stats.bad,Плохих эффектов,Bad effects
+stats.combo,Лучшее комбо,Best combo
+info.fate,"За партию: хорошего — %d, плохого — %d.","This match: good — %d, bad — %d."

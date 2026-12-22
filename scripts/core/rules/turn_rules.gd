@@ -48,7 +48,9 @@ static func play(ctx: RulesContext, idx: int, skip_announced: bool) -> int:
 	print("%s бросил %d (%d -> %d)" % [p.display_name(), dice, p.step, mini(target_step, GameData.FINISH_STEP)])
 
 	if dice > 0:
+		state.roll_walk = true
 		await MoveRules.move_player_to(ctx, idx, target_step)
+		state.roll_walk = false
 	else:
 		# 0 шагов: герой стоит на месте, эффект клетки повторно не срабатывает
 		ctx.view.event(I18n.t("log.rolled0") % p.display_name())
@@ -99,5 +101,6 @@ static func finish(ctx: RulesContext) -> void:
 	if not state.skipped_turn:
 		state.players[state.current_turn].voodoo = false # Кукла Вуду отработала весь этот ход (пропущенный ход её не тратит)
 	state.skipped_turn = false
+	state.fate["combo"] = 0
 	state.turn_phase = GameState.TurnPhase.PRE_ROLL
 	state.current_turn = 1 - state.current_turn

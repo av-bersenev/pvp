@@ -4,7 +4,6 @@ extends RelicFX
 # метка перелетает к следующему игроку. foe — чей ход отменён.
 
 var _paper: ColorRect
-var _banner: Label
 
 func _prepare() -> void:
 	pace = [[0.0, 0.36], [0.35, 1.16], [0.75, 1.95], [1.35, 3.12], [1.9, 3.95], [2.4, 4.75]]
@@ -19,7 +18,6 @@ func _prepare() -> void:
 	_paper.material = mat
 	add_child(_paper)
 	at(1.79, strike)
-	at(1.9, func(): _banner = say(I18n.t("fx.turn_cancelled"), Vector2.ZERO, 1.0))
 
 func _arc(a: Vector2, b: Vector2, u: float, h: float) -> Vector2:
 	var p: float = smoothstep(0.0, 1.0, u)
@@ -43,9 +41,6 @@ func _tick() -> void:
 	mat.set_shader_parameter("front", lerpf(53.0, radius + 90.0, pow(clampf((s - 1.16) / 0.79, 0.0, 1.0), 1.36)))
 	mat.set_shader_parameter("restore", lerpf(-85.0, radius + 100.0, pow(clampf((s - 2.435) / 0.765, 0.0, 1.0), 1.46)))
 	mat.set_shader_parameter("strength", smoothstep(1.16, 1.285, s))
-	if _banner != null:
-		_banner.position = _mid() + Vector2(0, 330) * u - _banner.size * 0.5
-		_banner.scale = Vector2.ONE * u * 2.0
 
 func _mid() -> Vector2:
 	return view_center() - Vector2(0, 90) * view_size().x / 1000.0

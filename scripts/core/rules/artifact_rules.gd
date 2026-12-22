@@ -113,6 +113,7 @@ static func grant_choice(ctx: RulesContext, player_idx: int, title: String, star
 		ctx.view.event(I18n.t("log.got") % [ctx.state.players[player_idx].display_name(), aname])
 		print("Артефакт: %s выбрал «%s»" % [ctx.state.players[player_idx].display_name(), aname])
 		if not starter:
+			ctx.impact(player_idx, "artifact")
 			await ctx.view.pause(0.7)
 		else: # в драфте без паузы на чтение: следующее окно само показывает, чья очередь
 			ctx.view.forget_event()
@@ -240,25 +241,32 @@ static func use(ctx: RulesContext, player_idx: int, aid: String, reactive: bool 
 			ctx.state.move_effect = ""
 		"poison_arrow":
 			opp.skip_turns += 1
+			ctx.impact(opp_idx, "skip", 1)
 			ctx.view.event(I18n.t("log.art_poison") % [aname, p.display_name(), opp.display_name()])
 			await ctx.view.zoom_begin(player_idx) # выстрел и бег стрелка — одним планом
 			await ctx.view.relic(aid, player_idx)
+			ctx.state.linked = true # яд и шаг стрелка — одно событие
 			await MoveRules.move_player_to(ctx, player_idx, p.step + 3)
+			ctx.state.linked = false
 			await ctx.view.zoom_end()
 		"pathfinder_boots":
 			p.dice_modifier += 1
+			ctx.impact(player_idx, "die_up", 1)
 			ctx.view.event(I18n.t("log.art_plus") % [aname, p.display_name()])
 			await ctx.view.relic(aid, player_idx)
 		"sorcery_curse":
 			opp.dice_modifier -= 1
+			ctx.impact(opp_idx, "die_down", -1)
 			ctx.view.event(I18n.t("log.art_minus") % [aname, opp.display_name()])
 			await ctx.view.relic(aid, player_idx)
 		"crown_of_power":
 			opp.skip_turns += 2
+			ctx.impact(opp_idx, "skip", 2)
 			ctx.view.event(I18n.t("log.art_skip2") % [aname, opp.display_name()])
 			await ctx.view.relic(aid, player_idx)
 		"silence_sphere":
 			ctx.state.turn_cancelled = true
+			ctx.impact(opp_idx, "cancel")
 			ctx.view.event(I18n.t("log.art_cancel") % [aname, opp.display_name()])
 			await ctx.view.relic(aid, player_idx)
 		"hero_shield":
@@ -274,6 +282,7 @@ static func use(ctx: RulesContext, player_idx: int, aid: String, reactive: bool 
 			ctx.state.roll_artifact = aid # выпавшее число меняет DiceRules
 		"dream_scepter":
 			opp.skip_turns += 3
+			ctx.impact(opp_idx, "skip", 3)
 			ctx.view.event(I18n.t("log.art_skip3") % [aname, opp.display_name()])
 			await ctx.view.relic(aid, player_idx)
 		"joker_trap":
@@ -284,6 +293,7 @@ static func use(ctx: RulesContext, player_idx: int, aid: String, reactive: bool 
 			print("Ловушки Джокера: клетки %s" % [str(picked_cells)])
 		"voodoo_doll":
 			opp.voodoo = true
+			ctx.impact(opp_idx, "ban")
 			ctx.view.event(I18n.t("log.art_voodoo") % [aname, opp.display_name()])
 			print("Кукла Вуду: %s не сможет играть артефакты в свой следующий ход" % opp.display_name())
 			await ctx.view.relic(aid, player_idx)
@@ -295,6 +305,7 @@ static func use(ctx: RulesContext, player_idx: int, aid: String, reactive: bool 
 			if not mid.is_empty():
 				var m: Dictionary = GameData.MONSTERS[mid]
 				opp.skip_turns += int(m["skip"])
+				ctx.impact(opp_idx, "skip", int(m["skip"]))
 				ctx.view.event(I18n.t("log.art_talisman") % [aname, GameData.monster_name(mid), opp.display_name(), m["skip"]])
 				print("Талисман вождя: %s +%d пропуск(а) от «%s»" % [opp.display_name(), m["skip"], m["name"]])
 				await ctx.view.relic(aid, player_idx, {"monster": mid})

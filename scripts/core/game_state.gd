@@ -13,7 +13,7 @@ enum TurnPhase { PRE_ROLL, POST_MOVE } # до броска / после движ
 
 # Данные, зависящие от устройства или от способа игры: в отпечаток партии (его сверяют две копии игры
 # по сети) они не входят
-const HASH_EXCLUDED: Array[String] = ["rng_choices", "recent_events", "decisions", "ai_difficulty"]
+const HASH_EXCLUDED: Array[String] = ["rng_choices", "recent_events", "decisions", "ai_difficulty", "fate"]
 
 var players: Array[PlayerState] = []
 var available_artifacts: Array[String] = [] # каждый артефакт существует в одном экземпляре на партию
@@ -24,6 +24,7 @@ var turn_count: int = 0 # ходов в партии (включая пропу�
 var monster_pending: bool = false # ходящий встал в логово: чудище нападёт в конце хода, если он не уйдёт
 var cell_pending: bool = false # эффект клетки ходящего (пропуск, стрелка, отбрасывание, поединок) сработает в конце хода
 var match_stats: Dictionary = MatchStats.empty() # счётчики для экрана итогов
+var fate: Dictionary = Fate.empty() # хорошее и плохое по героям и комбо хода: только для показа
 var event_log: Array = [] # журнал для статистики баланса: {kind: got|used|hero, player, id}
 
 # Временное: в сохранение и в отпечаток не входит (партия сохраняется и сверяется между ходами)
@@ -32,6 +33,8 @@ var move_effect: String = "" # артефакт, чей эффект замен�
 var turn_cancelled: bool = false # «Сфера безмолвия» отменила текущий ход
 var turn_ending: bool = false # идёт конец хода: эффекты по цепочке уже не откладываются
 var roll_artifact: String = "" # артефакт, только что сыгранный на выпавшее число и не отменённый соперником
+var roll_walk: bool = false # ближайшее перемещение — обычный шаг по броску, а не эффект
+var linked: bool = false # следующий эффект — вторая половина того же события: комбо не растёт
 var skipped_turn: bool = false # идущий ход пропущен: Кукла Вуду на нём не тратится
 
 func log_event(kind: String, player_idx: int, id: String) -> void:
@@ -62,6 +65,8 @@ func to_dict() -> Dictionary:
 	}
 	if cell_pending: # ключ только когда нужен: отпечатки старых сохранений не меняются
 		d["cell_pending"] = true
+	if fate != Fate.empty():
+		d["fate"] = fate.duplicate(true)
 	return d
 
 # Читает из сохранения всё, кроме игроков и ловушек: им нужны фишки и значки на карте, их создаёт
@@ -71,6 +76,7 @@ func apply_dict(d: Dictionary) -> void:
 	for aid in d["available_artifacts"]:
 		available_artifacts.append(str(aid))
 	match_stats = MatchStats.from_saved(d.get("match_stats", {}))
+	fate = Fate.from_saved(d.get("fate", {}))
 	turn_count = int(d["turn_count"])
 	current_turn = int(d["current_player_idx"])
 	event_log.clear()

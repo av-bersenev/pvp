@@ -7,7 +7,6 @@ const S: float = CELL_D / 174.0
 func _prepare() -> void:
 	pace = [[0.0, 0.31], [0.55, 1.6], [0.7, 1.9], [1.4, 3.1], [1.8, 3.7], [2.3, 4.9]]
 	at(3.1, strike)
-	at(3.2, func(): say(I18n.t("fx.skip") % 2, foe_cell + HEAD + Vector2(0, -8), 0.5))
 
 func _tick() -> void:
 	set_dim(0.62, 0.31, 0.6, 3.9, 4.8)

@@ -38,6 +38,7 @@ static func resolve_late(ctx: RulesContext, player_idx: int, chain_depth: int) -
 	if effect.has("skip"):
 		var amount: int = effect["skip"]
 		p.skip_turns += amount
+		ctx.impact(player_idx, "skip", amount)
 		ctx.view.hero_hit(player_idx, true)
 		ctx.view.event(I18n.t("log.cell_skip") % [p.step, p.display_name(), amount])
 		print("Клетка %d: %s +%d пропуск(а)" % [p.step, p.display_name(), amount])
@@ -110,4 +111,6 @@ static func run_duel(ctx: RulesContext, initiator_idx: int, is_richard_duel: boo
 	if ctx.state.game_over:
 		return
 	
+	ctx.state.linked = true # победа и поражение — одно событие
 	await MoveRules.move_player_to(ctx, loser_idx, loser.step - lose_move, false, chain_depth + 1)
+	ctx.state.linked = false

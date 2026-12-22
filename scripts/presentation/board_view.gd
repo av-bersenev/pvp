@@ -95,6 +95,10 @@ func mantle(value: int) -> void:
 	_log("mantle", [value])
 	await board._play_mantle(value)
 
+func impact(idx: int, kind: String, amount: int, combo: int) -> void:
+	_log("impact", [idx, kind, amount, combo])
+	board._show_phrase(idx, kind, amount, combo)
+
 func relic(id: String, idx: int, data: Dictionary = {}) -> void:
 	_log("relic", [id, idx, data])
 	await board._play_relic(id, idx, data)

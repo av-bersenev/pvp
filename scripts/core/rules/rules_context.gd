@@ -28,6 +28,13 @@ func base_roll() -> int:
 func stat(key: String) -> void:
 	play_stats[key] = int(play_stats.get(key, 0)) + 1
 
+# Герой player_idx получил эффект (виды — Fate.KINDS): накопитель партии, комбо хода и крупная фраза.
+# Звать сразу после изменения состояния и до показа (view.relic, view.shield): фраза сама дождётся удара
+func impact(player_idx: int, kind: String, amount: int = 0) -> void:
+	var combo: int = Fate.add(state.fate, kind, player_idx, state.current_turn, state.linked)
+	state.linked = false
+	view.impact(player_idx, kind, amount, combo)
+
 # Безопасная проверка отмены: значения опций бывают int/bool/String,
 # а сравнение int == String в Godot 4 — ошибка выполнения.
 static func is_cancel(val: Variant) -> bool:
