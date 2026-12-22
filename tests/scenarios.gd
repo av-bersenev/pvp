@@ -1995,17 +1995,17 @@ func _t_hero_actor_and_fx() -> void:
 	var hero_was: String = p0.hero_id
 	p0.actor.configure("jane", Color.RED, tex_token)
 	board._sync_actors()
-	await board._animate_walk(p0, 10, 15)
+	await board.moves.walk(p0, 10, 15)
 	var jane: AnimatedSprite2D = p0.actor.get_node("Body/Sprite")
 	_check(p0.sprite.global_position == p0.route[15] + p0.offset and jane.visible and jane.animation == "idle", "ход Джейн: сразу на финальной клетке, видна в idle")
 	var world_time: float = board.world_animator._time
 	board.force_cinematic = true
-	await board._animate_walk(p0, 15, 20)
-	await board._animate_jump(p0, 5)
+	await board.moves.walk(p0, 15, 20)
+	await board.moves.jump(p0, 5)
 	_check(p0.sprite.global_position.is_equal_approx(p0.route[5] + p0.offset) and jane.visible and jane.animation == "idle", "то же с настоящей анимацией: ходьба и телепорт")
 	p0.actor.configure("fatih", Color.RED, tex_token)
 	board._sync_actors()
-	await board._animate_walk(p0, 5, 9)
+	await board.moves.walk(p0, 5, 9)
 	_check(p0.sprite.global_position.is_equal_approx(p0.route[9] + p0.offset) and jane.animation == "idle" and p0.actor.state == HeroActor.State.IDLE,
 		"Фатих пролетает по маршруту и приземляется в idle")
 	board.force_cinematic = false
@@ -3506,13 +3506,13 @@ func _t_localization() -> void:
 	root.add_child(settings)
 	board._on_language_changed("ru")
 	await _frames()
-	_check(board.start_mark.text == "СТАРТ" and board.hud.get_node("%Title").text == "ПвП", "по-русски: СТАРТ и ПвП")
-	_check(board.start_mark.global_position.is_equal_approx(p0.route[0]), "подпись стоит на клетке 0")
+	_check(board.marks.start_mark.text == "СТАРТ" and board.hud.get_node("%Title").text == "ПвП", "по-русски: СТАРТ и ПвП")
+	_check(board.marks.start_mark.global_position.is_equal_approx(p0.route[0]), "подпись стоит на клетке 0")
 
 	session.set_language("en")
 	await _frames()
 	_check(session.language == "en" and I18n.locale() == "en", "язык переключён на английский")
-	_check(board.start_mark.text == "START" and board.hud.get_node("%Title").text == "PvP" and board.roll_button.find_child("Text", true, false).text == "ROLL", "HUD и клетка 0 обновились сразу")
+	_check(board.marks.start_mark.text == "START" and board.hud.get_node("%Title").text == "PvP" and board.roll_button.find_child("Text", true, false).text == "ROLL", "HUD и клетка 0 обновились сразу")
 	_check(_russian_texts(menu).is_empty(), "главное меню без кириллицы: %s" % str(_russian_texts(menu)))
 	_check(_russian_texts(settings).is_empty() and settings._language_buttons["ru"].text == "Русский" and settings._language_buttons["en"].button_pressed, "настройки без кириллицы: %s" % str(_russian_texts(settings)))
 	_check(_russian_texts(board.hud).is_empty(), "HUD матча без кириллицы: %s" % str(_russian_texts(board.hud)))
@@ -3605,7 +3605,7 @@ func _t_localization() -> void:
 
 	session.set_language("ru")
 	await _frames()
-	_check(board.start_mark.text == "СТАРТ" and board.hud.get_node("%Title").text == "ПвП" and "Настройки" in _russian_texts(settings) and "Как играть" in _russian_texts(menu), "обратно на русский: открытые экраны обновились")
+	_check(board.marks.start_mark.text == "СТАРТ" and board.hud.get_node("%Title").text == "ПвП" and "Настройки" in _russian_texts(settings) and "Как играть" in _russian_texts(menu), "обратно на русский: открытые экраны обновились")
 
 	for n in [menu, settings, guide, enc]:
 		n.queue_free()
@@ -3893,13 +3893,13 @@ func _t_turn_zoom() -> void:
 	# разворот героя: по движению на карте — влево/вправо, вверх/вниз сохраняют сторону
 	var pl: Object = board.players[0]
 	var a0: Vector2 = Vector2(500, 500)
-	board._walk_step_fx(pl, a0, a0 + Vector2(-60, 0))
+	board.moves.walk_step_fx(pl, a0, a0 + Vector2(-60, 0))
 	_check(pl.actor.facing_left, "шаг влево — герой смотрит влево")
-	board._walk_step_fx(pl, a0, a0 + Vector2(0, -60))
+	board.moves.walk_step_fx(pl, a0, a0 + Vector2(0, -60))
 	_check(pl.actor.facing_left, "шаг вверх — сторона сохраняется")
-	board._walk_step_fx(pl, a0, a0 + Vector2(60, 0))
+	board.moves.walk_step_fx(pl, a0, a0 + Vector2(60, 0))
 	_check(not pl.actor.facing_left, "шаг вправо — герой смотрит вправо")
-	board._walk_step_fx(pl, a0, a0 + Vector2(0, 60))
+	board.moves.walk_step_fx(pl, a0, a0 + Vector2(0, 60))
 	_check(not pl.actor.facing_left, "шаг вниз — сторона сохраняется")
 	_human(false)
 	_setup(0, 0)
@@ -4126,7 +4126,7 @@ func _t_wave_all() -> void:
 	var hero_was: String = p0.hero_id
 	p0.actor.configure("false_richard", Color.RED, tex_token)
 	board._sync_actors()
-	await board._animate_walk(p0, 36, 41)
+	await board.moves.walk(p0, 36, 41)
 	_check(p0.sprite.global_position == p0.route[41] + p0.offset, "быстрый режим: Ричард сразу на целевой клетке")
 	board.force_cinematic = true
 	Engine.time_scale = 1.0 # прыжок длится ~0.9 с: успеваем посмотреть его по кадрам
@@ -4134,7 +4134,7 @@ func _t_wave_all() -> void:
 	var mid_pos: Array = []
 	var leap_done: Array = [false]
 	var run := func():
-		await board._animate_walk(p0, 41, 46)
+		await board.moves.walk(p0, 41, 46)
 		leap_done[0] = true
 	run.call()
 	for k in 400:
@@ -4152,7 +4152,7 @@ func _t_wave_all() -> void:
 		"_animate_leap: Ричард приземляется на клетке 46 в idle")
 	_check(monotonic, "прыжок идёт вдоль маршрута клеток 41–46 без скачков (%d кадров)" % mid_pos.size())
 	Engine.time_scale = TEST_TIME_SCALE
-	await board._animate_jump(p0, 50)
+	await board.moves.jump(p0, 50)
 	_check(p0.sprite.global_position.is_equal_approx(p0.route[50] + p0.offset) and p0.actor.state == HeroActor.State.IDLE, "телепорт Ричарда — тоже прыжок")
 	board.force_cinematic = false
 	p0.actor.configure(hero_was, Color.RED, tex_token)
@@ -4493,7 +4493,7 @@ func _t_dungeon_21_12() -> void:
 	var cup_node: Node2D = d.units["FinishCup"]
 	_check(cup_node.position.x > board.players[0].route[90].x + 40.0 and cup_node.position.y < 1958.0 * 1570.96 / 2048.0 - 30.0,
 		"кубок стоит правее клетки 90 и выше прежнего")
-	_check(board.finish_marker.get_child_count() == 1 and board.finish_marker.find_children("*", "Label", true, false).size() == 1,
+	_check(board.marks.finish_marker.get_child_count() == 1 and board.marks.finish_marker.find_children("*", "Label", true, false).size() == 1,
 		"на клетке 90 только подпись, белого круга нет; большой кубок стоит рядом")
 	for id in ["WallEyes", "LowerEyes", "Sword"]:
 		var layer: Sprite2D = d.units[id].get_child(1)
@@ -4580,7 +4580,7 @@ func _t_pace_22_12() -> void:
 	board.force_cinematic = true
 	board.world_animator.fast_mode = false
 	await board.cam.begin_turn_zoom(0)
-	board._play_cell_shot(0, 1)
+	board.shows.cell_shot(0, 1)
 	var shots: int = 0
 	var lost: int = 0
 	var guard: int = 0
@@ -4596,12 +4596,12 @@ func _t_pace_22_12() -> void:
 				if off.x > board.board_viewport.size.x * 0.5 or off.y > board.board_viewport.size.y * 0.5:
 					lost += 1
 	_check(shots > 5 and lost <= shots / 5, "снаряд катапульты летит к сопернику, камера его не теряет (кадров %d, вне экрана %d)" % [shots, lost])
-	_check(board.cam.lead_point == board._hero_cell(1), "после выстрела камера смотрит на соперника")
+	_check(board.cam.lead_point == board.shows.hero_cell(1), "после выстрела камера смотрит на соперника")
 	var cells: CanvasItem = board.board_viewport.get_node("WorldCellsLayer")
 	var faded: Array = [1.0]
 	var watch := func(): faded[0] = minf(faded[0], cells.modulate.a)
 	process_frame.connect(watch)
-	await board._fx_monster_lunge("spider", board._hero_cell(0))
+	await board.shows.monster_lunge("spider", board.shows.hero_cell(0))
 	process_frame.disconnect(watch)
 	_check(faded[0] < 0.2, "на время атаки чудища кружки клеток уходят (%.2f)" % faded[0])
 	await create_timer(0.3).timeout
@@ -4905,7 +4905,7 @@ func _t_relic_fx() -> void:
 				_choices(c[3])
 			var got: Array = await _watch_relic(func(): await board._use_artifact(0, c[0], true), skipped)
 			board.test_choices.clear()
-			_check(got[0] == [c[0]] and c[4].call() and _fx_clean() and not board._marks_hold and board._relic == null, "%s%s: показ, итог, всё убрано (%s)" % [c[0], " с пропуском" if skipped else "", got])
+			_check(got[0] == [c[0]] and c[4].call() and _fx_clean() and not board.shows.marks_hold and board.shows.current_relic == null, "%s%s: показ, итог, всё убрано (%s)" % [c[0], " с пропуском" if skipped else "", got])
 			_check(got[1] <= (0.6 if skipped else 2.55), "%s: длительность %.2f с" % [c[0], got[1]])
 	p1.voodoo = false
 
@@ -5005,13 +5005,13 @@ func _t_fate() -> void:
 	_check(board.phrases.is_idle(), "в быстром режиме фраз нет")
 	_setup(40, 50)
 	board.force_cinematic = true
-	board._marks_hold = true
+	board.shows.marks_hold = true
 	board.ctx.impact(1, "skip", 1)
 	board.ctx.impact(1, "back", -2)
 	for i in 5:
 		await process_frame
 	_check(board.phrases._box == null and board.phrases._queue.size() == 2, "фраза ждёт удара")
-	board._marks_hold = false
+	board.shows.marks_hold = false
 	var left: int = 20
 	while board.phrases._box == null and left > 0:
 		left -= 1
@@ -5030,7 +5030,7 @@ func _watch_relic(action: Callable, skipped: bool = false) -> Array:
 	var spent: Array = [0.0, 0]
 	var known: Array = []
 	var watch := func():
-		var fx = board._relic
+		var fx = board.shows.current_relic
 		if not is_instance_valid(fx) or fx.done:
 			return
 		spent[0] = fx.real

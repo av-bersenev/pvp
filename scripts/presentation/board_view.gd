@@ -58,7 +58,7 @@ func hero_action(idx: int) -> void:
 
 func duel_call(idx: int) -> void:
 	_log("duel_call", [idx])
-	await board._play_duel_call(idx)
+	await board.shows.duel_call(idx)
 
 func hero_hit(idx: int, strong: bool = false) -> void:
 	_log("hero_hit", [idx, strong])
@@ -89,35 +89,35 @@ func cell_shot(idx: int, opp_idx: int) -> void:
 	if board.world_animator != null:
 		var opp = board.players[opp_idx]
 		board.world_animator.trigger_nearby(opp.route[opp.step])
-		await board._play_cell_shot(idx, opp_idx) # клетки 53 и 75: стреляет катапульта / баллиста (на остальных клетках ничего)
+		await board.shows.cell_shot(idx, opp_idx) # клетки 53 и 75: стреляет катапульта / баллиста (на остальных клетках ничего)
 
 func mantle(value: int) -> void:
 	_log("mantle", [value])
-	await board._play_mantle(value)
+	await board.shows.play_mantle(value)
 
 func impact(idx: int, kind: String, amount: int, combo: int) -> void:
 	_log("impact", [idx, kind, amount, combo])
-	board._show_phrase(idx, kind, amount, combo)
+	board.shows.phrase(idx, kind, amount, combo)
 
 func relic(id: String, idx: int, data: Dictionary = {}) -> void:
 	_log("relic", [id, idx, data])
-	await board._play_relic(id, idx, data)
+	await board.shows.relic(id, idx, data)
 
 func shield(victim_idx: int, source_idx: int, with_arrow: bool) -> void:
 	_log("shield", [victim_idx, source_idx, with_arrow])
-	await board._play_shield(victim_idx, board._hero_cell(source_idx), with_arrow)
+	await board.shows.play_shield(victim_idx, board.shows.hero_cell(source_idx), with_arrow)
 
 func monster_lunge(idx: int, monster_id: String) -> void:
 	_log("monster_lunge", [idx, monster_id])
 	var p = board.players[idx]
-	await board._fx_monster_lunge(monster_id, p.route[p.step])
+	await board.shows.monster_lunge(monster_id, p.route[p.step])
 
 func monster_shield(idx: int, monster_id: String) -> void:
 	_log("monster_shield", [idx, monster_id])
 	var p = board.players[idx]
 	var lair: Variant = board.world_animator.monster_position(monster_id) if board.world_animator != null else null
-	await board._play_shield(idx, lair if lair != null else p.route[p.step] + Vector2(1, 0), false,
-		board._fx_monster_lunge.bind(monster_id, p.route[p.step]))
+	await board.shows.play_shield(idx, lair if lair != null else p.route[p.step] + Vector2(1, 0), false,
+		board.shows.monster_lunge.bind(monster_id, p.route[p.step]))
 
 func shake() -> void:
 	_log("shake", [])
@@ -127,7 +127,7 @@ func shake() -> void:
 func zoom_begin(idx: int) -> void:
 	_log("zoom_begin", [idx])
 	var arrow: bool = board.state.move_effect == "diamond_arrow" # выстрел показываем от стрелка
-	await board.cam.begin_turn_zoom(idx, board._hero_cell(1 - idx) if arrow else null)
+	await board.cam.begin_turn_zoom(idx, board.shows.hero_cell(1 - idx) if arrow else null)
 
 func zoom_end() -> void:
 	_log("zoom_end", [])
@@ -145,18 +145,18 @@ func camera_to_dungeon(idx: int) -> void:
 # --- движение героя ---
 func walk(idx: int, from_step: int, to_step: int) -> void:
 	_log("walk", [idx, from_step, to_step])
-	await board._animate_walk(board.players[idx], from_step, to_step)
+	await board.moves.walk(board.players[idx], from_step, to_step)
 
 func jump(idx: int, to_step: int) -> void:
 	_log("jump", [idx, to_step])
-	await board._animate_jump(board.players[idx], to_step)
+	await board.moves.jump(board.players[idx], to_step)
 
 func walk_or_effect(effect_id: String, idx: int, from_step: int, to_step: int) -> void:
 	_log("walk_or_effect", [effect_id, idx, from_step, to_step])
 	if effect_id.is_empty() or board._fast_mode():
-		await board._animate_walk(board.players[idx], from_step, to_step)
+		await board.moves.walk(board.players[idx], from_step, to_step)
 	else:
-		await board._animate_artifact(effect_id, idx, from_step, to_step)
+		await board.moves.by_artifact(effect_id, idx, from_step, to_step)
 
 func portal_out(idx: int) -> void:
 	_log("portal_out", [idx])
@@ -169,7 +169,7 @@ func portal_in(idx: int) -> void:
 	_log("portal_in", [idx])
 	var p = board.players[idx]
 	if board._fast_mode():
-		await board._animate_jump(p, GameData.PORTAL_TO)
+		await board.moves.jump(p, GameData.PORTAL_TO)
 	else:
 		p.sprite.global_position = p.route[GameData.PORTAL_TO] + p.offset
 		await p.actor.play_portal_in(p.route[GameData.PORTAL_TO])
@@ -179,16 +179,16 @@ func swap_jumps(idx: int, step_a: int, step_b: int) -> void:
 	var p = board.players[idx]
 	var opp = board.players[1 - idx]
 	if not board._fast_mode():
-		await board._play_relic("clan_harpoon", idx, {"a": step_a, "b": step_b})
+		await board.shows.relic("clan_harpoon", idx, {"a": step_a, "b": step_b})
 		return
 	# оба переходят одновременно: сначала свои движения, потом общее ожидание
 	var pending: Array = [2]
 	var done := func(): pending[0] -= 1
 	var go_a := func():
-		await board._animate_jump(p, step_b)
+		await board.moves.jump(p, step_b)
 		done.call()
 	var go_b := func():
-		await board._animate_jump(opp, step_a)
+		await board.moves.jump(opp, step_a)
 		done.call()
 	go_a.call()
 	go_b.call()
@@ -204,7 +204,7 @@ func show_turn_roll(idx: int, shown_rolls: Array, chosen_raw: int, doubled: bool
 
 func show_duel(a_idx: int, roll_a: int, b_idx: int, roll_b: int, title: String) -> void:
 	_log("show_duel", [a_idx, roll_a, b_idx, roll_b, title])
-	await board._show_duel_dice(board.players[a_idx], roll_a, board.players[b_idx], roll_b, title)
+	await board.shows.duel_dice(board.players[a_idx], roll_a, board.players[b_idx], roll_b, title)
 
 func victory(idx: int) -> void:
 	_log("victory", [idx])
@@ -227,7 +227,7 @@ func victory(idx: int) -> void:
 # --- ловушки на карте ---
 func trap_marker(cell: int, owner: int, kind: String) -> Object:
 	_log("trap_marker", [cell, owner, kind])
-	return board._make_trap_marker(cell, owner, kind)
+	return board.marks.make_trap(cell, owner, kind)
 
 # Сработавший скелет исчезает с поля: живой скелет уходит в дым (despawn), в fast_mode узел удаляется сразу
 func trap_removed(marker: Object) -> void:

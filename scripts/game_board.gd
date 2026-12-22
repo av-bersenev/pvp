@@ -13,8 +13,6 @@ const WORLD_W: float = BoardCamera.WORLD_W
 const TOTAL_H: float = BoardCamera.TOTAL_H
 const HUD_NAVY := Color(0.008, 0.055, 0.125) # фон интерфейса матча
 const ZONE_ZOOM: float = 1.6 # крупность камеры на зоне
-const SHOT_FOLLOW_SPEED: float = 40.0 # за летящим снарядом: иначе он уходит из кадра
-const WALK_STEP: float = 0.13 # секунд на клетку бега
 const PAUSE_K: float = 0.6 # темп пауз после событий: доля от времени, которое просят правила
 const INTRO_SECONDS: float = 1.5
 
@@ -74,7 +72,6 @@ var _starter_line: String = "" # «Игрок 1 · Чарли» и портре�
 var _starter_portrait: Texture2D
 var draft_menu_button: Button # «← В главное меню» на экранах драфта (не входит в варианты выбора)
 var _in_draft: bool = false
-var start_mark: StartMark
 var draft_recommend_button: Button # «Рекомендуемый для новичка» на выборе стартового артефакта (тоже вне options)
 var _starter_choice: bool = false # открыт выбор стартового артефакта
 const NEWBIE_ARTIFACTS: Array[String] = ["sword_of_honor", "hero_shield", "double_dragon", "spellbook"]
@@ -86,7 +83,6 @@ var _game_started: bool = false # драфт и вступление завер�
 var _card_sig: Array[String] = ["", ""]
 var _card_active: Array[int] = [-1, -1]
 var skeleton_markers_root: Node2D
-const SKELETON_MAP_SCALE: float = 0.32 # кадр скелета 256 → ~82 единицы карты, фигура чуть ниже героя
 var hud_layer: CanvasLayer # поверх модального окна, чтобы обзор работал и во время выбора
 var player_cards: Array[Label] = []
 var player_card_panels: Array[PanelContainer] = []
@@ -103,16 +99,16 @@ var _intro_active: bool = false
 var modal_picks_cells: bool = false # открыто окно выбора клетки на карте (обзор разрешён)
 var _tick_ms: int = 0 # часы таймера хода в партии по сети
 var _wait_skip: bool = false
-var _relic: RelicFX = null # идущий показ артефакта: тап пропускает его
 var phrases: PhraseOverlay = null # крупные фразы и комбо
-var _marks_hold: bool = false # следы артефактов на героях ждут удара
 var _waiting_readable: bool = false
-var finish_marker: Node2D
 var _intro_id: int = 0
 var force_cinematic: bool = false # тест анимаций камеры без окна: не пропускать их в headless
 
 # «Пульт» правил к экрану (scripts/core/rules/rules_view.gd; рабочая версия — scripts/presentation/board_view.gd)
 var view: RulesView = BoardView.new(self)
+var marks := BoardMarks.new(self) # метки на карте
+var shows := BoardShows.new(self) # показ событий на поле
+var moves := HeroMoves.new(self) # движение героев по полю
 var cam := BoardCamera.new(self) # камера поля
 var victory := VictoryScreen.new(self) # экран победы
 var player_info := PlayerInfo.new(self) # сведения об игроке
@@ -233,7 +229,7 @@ func _ready() -> void:
 	overlay_layer = CanvasLayer.new()
 	overlay_layer.layer = 10
 	add_child(overlay_layer)
-	_build_start_mark()
+	marks.build_start()
 	_move_board_into_hud()
 	_mount_world_animator()
 	hud.apply_language()
@@ -281,34 +277,6 @@ func _build_board_overlays() -> void:
 
 	phrases = PhraseOverlay.new()
 	hud.get_board_overlay().add_child(phrases)
-
-# Подпись «СТАРТ / START» на кружке клетки 0: в картинке клеток её нет
-class StartMark extends Node2D:
-	const MAX_SIZE: int = 24
-	const MAX_WIDTH: float = 82.0 # внутренняя ширина кружка в мировых единицах
-	var text: String = ""
-
-	func refresh() -> void:
-		text = I18n.t("board.start")
-		queue_redraw()
-
-	func _draw() -> void:
-		var font: Font = UITheme.bold_font()
-		var size: int = MAX_SIZE
-		var width: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
-		while width > MAX_WIDTH:
-			size -= 1
-			width = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
-		var pos := Vector2(-width / 2.0, (font.get_ascent(size) - font.get_descent(size)) / 2.0)
-		draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color("#181A1F"))
-
-func _build_start_mark() -> void:
-	start_mark = StartMark.new()
-	start_mark.name = "StartMark"
-	add_child(start_mark)
-	move_child(start_mark, $Players.get_index()) # поверх клеток и подсветки, под фишками
-	start_mark.global_position = path_p1_node.get_child(0).global_position
-	start_mark.refresh()
 
 # Темп анимаций из настроек (без менеджера сессии — базовый «1x»)
 func _apply_anim_speed() -> void:
@@ -1341,14 +1309,14 @@ func _sync_actors() -> void:
 			continue
 		p.actor.fast_mode = fast
 		p.actor.show_ground_ring = true
-		p.actor.quiet = _relic != null
+		p.actor.quiet = shows.current_relic != null
 		p.actor.global_position = p.sprite.global_position + p.sprite.offset * p.sprite.scale
 		p.actor.set_pair_offset(Vector2.ZERO, p.sprite.scale.x / _token_scale.x, true)
 		p.actor.set_statuses(p.shield_active, p.skip_turns > 0, p.guard_active, p.shadow_active,
 			i == current_turn and not game_over and not _in_draft)
 		if fast:
 			p.actor.set_marks(0, false, false)
-		elif not _marks_hold: # след появляется с ударом, а не раньше эффекта
+		elif not shows.marks_hold: # след появляется с ударом, а не раньше эффекта
 			p.actor.set_marks(p.dice_modifier, p.skip_turns > 0, p.voodoo)
 
 # Спрайт фишки по цвету игрока. В сцене Player1 окрашен красным, Player2 — синим:
@@ -1443,7 +1411,7 @@ func _on_language_changed(_lang: String) -> void:
 		if node.has_meta("i18n_key"):
 			node.set("text", I18n.t(node.get_meta("i18n_key")))
 	auto_test_button.text = I18n.t("dev.stop" if is_auto_test else "dev.autotest")
-	start_mark.refresh()
+	marks.start_mark.refresh()
 	player_info.close()
 	cell_hints.close()
 	if players.size() < 2:
@@ -1838,528 +1806,6 @@ func _execute_turn_body() -> void:
 	is_busy = false
 	_prepare_turn_ui()
 
-# Плавная ходьба по клеткам от from_step до to_step (вперёд или назад)
-func _animate_walk(p: PlayerState, from_step: int, to_step: int) -> void:
-	if from_step == to_step:
-		return
-	if p.actor.has_blink_move():
-		await _animate_blink(p, to_step)
-		return
-	if p.actor.has_leap_move():
-		await _animate_leap(p, from_step, to_step)
-		return
-	var direction: int = 1 if to_step > from_step else -1
-	if p.actor.has_flight_move():
-		await _animate_flight(p, from_step, to_step, direction)
-		return
-	var tween := create_tween()
-	var prev: int = from_step
-	p.actor.play_run()
-	for idx in range(from_step + direction, to_step + direction, direction):
-		tween.tween_callback(_walk_step_fx.bind(p, p.route[prev], p.route[idx]))
-		tween.tween_property(p.sprite, "global_position", p.route[idx] + p.offset, WALK_STEP)
-		prev = idx
-	await tween.finished
-	p.actor.play_idle()
-
-# Перемещение артефактом с его эффектом: картинка своя, фишку по-прежнему двигает поле
-func _animate_artifact(effect_id: String, player_idx: int, from_step: int, to_step: int) -> void:
-	var p: PlayerState = players[player_idx]
-	var direction: int = 1 if to_step > from_step else -1
-	var cells: Array[Vector2] = []
-	for i in range(from_step, to_step + direction, direction):
-		cells.append(p.route[i])
-	var heroes: Node = p.sprite.get_parent()
-	match effect_id:
-		"sword_of_honor":
-			await _animate_sword(p, from_step, to_step)
-		"diamond_arrow":
-			var arrow := ArrowFX.new()
-			var shooter: PlayerState = players[1 - player_idx]
-			arrow.lead = cam.lead_to
-			arrow.start(self, heroes, p.actor, cells, shooter.route[shooter.step])
-			await arrow.until(arrow.knock_start())
-			# откат: герой не разворачивается, подскакивает на каждой клетке
-			for i in range(from_step + direction, to_step + direction, direction):
-				p.actor.step_hop(ArrowFX.STEP)
-				var tween := create_tween()
-				tween.tween_property(p.sprite, "global_position", p.route[i] + p.offset, ArrowFX.STEP)
-				await tween.finished
-			if is_instance_valid(arrow):
-				await arrow.wait_end()
-			p.actor.play_idle()
-		"lords_mark":
-			var mark := MarkFX.new()
-			mark.start(self, heroes, p.actor, cells, to_step - from_step)
-			await mark.until(MarkFX.WALK_START)
-			p.actor.play_run()
-			p.actor.set_run_speed(0.65)
-			var tween := create_tween()
-			for i in range(1, cells.size()):
-				var turn: float = cells[i].x - cells[i - 1].x
-				if absf(turn) > 0.5:
-					tween.tween_callback(p.actor.set_facing.bind(turn < 0.0))
-				tween.tween_property(p.sprite, "global_position", cells[i] + p.offset, MarkFX.CELL_TIME)
-			await tween.finished
-			p.actor.play_idle()
-			if is_instance_valid(mark):
-				await mark.wait_end()
-		"portal_scroll":
-			var scroll := ScrollFX.new()
-			scroll.start(self, heroes, p.actor, p.route[from_step], p.route[to_step], to_step - from_step)
-			await scroll.until(ScrollFX.SWAP)
-			p.sprite.global_position = p.route[to_step] + p.offset
-			if is_instance_valid(scroll):
-				await scroll.until(ScrollFX.LAND)
-			cam.shake(5.0)
-			if is_instance_valid(scroll):
-				await scroll.wait_end()
-			p.actor.play_idle()
-		_:
-			await _animate_walk(p, from_step, to_step)
-
-# «Щит героя» в деле: щит встаёт со стороны source. during — что происходит во время удара (выпад чудища)
-func _play_shield(victim_idx: int, source: Vector2, with_arrow: bool, during: Callable = Callable()) -> void:
-	if _fast_mode():
-		if during.is_valid():
-			await during.call()
-		return
-	var p: PlayerState = players[victim_idx]
-	await cam.begin_turn_zoom(victim_idx)
-	var shield := ShieldFX.new()
-	shield.start(self, p.sprite.get_parent(), p.route[p.step], source, with_arrow)
-	if during.is_valid():
-		await shield.until(0.75)
-		await during.call()
-	if is_instance_valid(shield):
-		await shield.wait_end()
-	await cam.end_turn_zoom()
-
-# Показ артефакта 07–20 (scripts/fx/): камера, удар по герою в момент касания, следы на герое. Тап пропускает.
-# Состояние партии к этому моменту уже изменено правилами, эффект ничего не решает.
-const RELIC_HIT: Dictionary = {"poison_arrow": true, "sorcery_curse": false, "dream_scepter": true, "chief_talisman": true, "void_lasso": true,
-	"silence_sphere": false, "crown_of_power": true, "voodoo_doll": true, "clan_harpoon": false, "joker_hit": true} # значение — сильный удар
-const RELIC_FLAT: Array = ["spellbook", "double_dragon", "silence_sphere"] # играют на обычном виде карты, без приближения
-
-func _play_relic(id: String, idx: int, data: Dictionary = {}) -> void:
-	var p: PlayerState = players[idx]
-	var opp: PlayerState = players[1 - idx]
-	var struck: HeroActor = p.actor if id == "joker_hit" else opp.actor
-	var lair: Variant = world_animator.monster_position(data["monster"]) if data.has("monster") and world_animator != null else null
-	if _fast_mode() or (data.has("monster") and lair == null):
-		if RELIC_HIT.has(id):
-			struck.play_hit(RELIC_HIT[id])
-		return
-	var effect: RelicFX = RelicFX.make(id)
-	effect.data = data.duplicate()
-	effect.data["shake"] = cam.shake.bind(5.0)
-	effect.me = p.actor
-	effect.foe = opp.actor
-	effect.me_cell = _hero_cell(idx)
-	effect.foe_cell = _hero_cell(1 - idx)
-	effect.hit = func():
-		_marks_hold = false
-		if RELIC_HIT.has(id):
-			struck.play_hit(RELIC_HIT[id])
-			if RELIC_HIT[id]:
-				cam.shake(4.0)
-	if lair != null:
-		effect.data["monster"] = lair
-		effect.data["attack"] = func():
-			_fade_cells(0.08)
-			await world_animator.play_monster_attack(data["monster"], effect.foe_cell if is_instance_valid(effect) else lair)
-			_fade_cells(1.0)
-	_marks_hold = true
-	var frame: Array = [] # что должно быть в кадре; пусто — крупно один герой
-	match id:
-		"poison_arrow", "void_lasso":
-			effect.lead = cam.lead_to.bind(14.0)
-			await cam.begin_turn_zoom(1 - idx if id == "poison_arrow" else idx, effect.me_cell)
-		"chief_talisman":
-			frame = [lair, effect.foe_cell]
-		"clan_harpoon":
-			frame = [effect.me_cell, effect.foe_cell]
-			effect.data["pose"] = func(mine: bool, pos: Vector2):
-				var who: PlayerState = p if mine else opp
-				who.sprite.global_position = pos + who.offset
-			for who in [p, opp]:
-				var dx: float = (effect.foe_cell.x - effect.me_cell.x) * (1.0 if who == p else -1.0)
-				if absf(dx) > 0.5:
-					who.actor.set_facing(dx < 0.0)
-		"joker_trap":
-			effect.data["cells"] = data["cells"].map(func(c): return opp.route[c])
-			frame = effect.data["cells"]
-		"voodoo_doll":
-			effect.data["side"] = -1.0 if effect.foe_cell.x > WORLD_W * 0.5 else 1.0
-	var zooms: bool = id not in RELIC_FLAT and id not in ["poison_arrow", "void_lasso"]
-	if zooms:
-		var star: int = idx if id in ["pathfinder_boots", "joker_hit", "clan_harpoon"] else 1 - idx
-		var look := Vector2(0, -40) # выше ног: корона, флакон и посох появляются над головой
-		if id == "voodoo_doll": # рядом с героем — кукла
-			look.x = 38.0 * float(effect.data["side"])
-		elif id == "joker_hit":
-			look.x = -22.0 if effect.me_cell.x > TrapHitFX.FLIP_X else 22.0
-		await cam.begin_turn_zoom(star, _hero_cell(star) + look)
-	if not frame.is_empty():
-		await cam.frame_points(frame)
-	if not is_inside_tree():
-		return
-	_relic = effect
-	effect.begin(self, p.sprite.get_parent(), id)
-	await effect.wait_end()
-	_relic = null
-	_marks_hold = false
-	if id == "clan_harpoon":
-		p.sprite.global_position = p.route[data["b"]] + p.offset
-		opp.sprite.global_position = opp.route[data["a"]] + opp.offset
-	if not is_inside_tree():
-		return
-	if not frame.is_empty() and cam.turn_zoom_depth > 1: # снаружи приближение ещё идёт: вернуть обычную крупность
-		cam.lead_to(null)
-		cam.zoom_turn_camera(cam.fit_zoom() * cam.TURN_ZOOM)
-	if id not in RELIC_FLAT:
-		await cam.end_turn_zoom()
-
-func _hero_cell(player_idx: int) -> Vector2:
-	return players[player_idx].route[players[player_idx].step]
-
-# «Мантия фортуны»: подтверждение выбранной грани посреди видимого поля
-func _play_mantle(value: int) -> void:
-	if _fast_mode():
-		return
-	var mantle := MantleFX.new()
-	mantle.start(self, players[0].sprite.get_parent(), camera.get_screen_center_position(),
-		board_viewport.size.x / camera.zoom.x, value)
-	await mantle.wait_end()
-
-# «Меч чести»: меч летит по клеткам впереди, герой идёт следом тем же маршрутом
-func _animate_sword(p: PlayerState, from_step: int, to_step: int) -> void:
-	var cells: Array[Vector2] = []
-	for i in range(from_step, to_step + 1):
-		cells.append(p.route[i])
-	var effect := SwordFX.new()
-	var heroes: Node = p.sprite.get_parent()
-	effect.start(self, heroes.get_parent(), heroes, cells)
-	var steps: int = to_step - from_step
-	var step_time: float = (SwordFX.hero_arrive(steps) - SwordFX.HERO_START) / steps
-	await get_tree().create_timer(SwordFX.HERO_START).timeout
-	p.actor.play_run()
-	var tween := create_tween()
-	for idx in range(from_step + 1, to_step + 1):
-		tween.tween_callback(_walk_step_fx.bind(p, p.route[idx - 1], p.route[idx]))
-		tween.tween_property(p.sprite, "global_position", p.route[idx] + p.offset, step_time)
-	await tween.finished
-	p.actor.play_idle()
-	if is_instance_valid(effect) and not effect.done:
-		await effect.finished
-
-# Полёт по маршруту: взлёт, плавный пролёт по клеткам без подскоков и пыли, посадка
-func _animate_flight(p: PlayerState, from_step: int, to_step: int, direction: int) -> void:
-	if _fast_mode():
-		p.sprite.global_position = p.route[to_step] + p.offset
-		return
-	var first: Vector2 = p.route[from_step + direction]
-	if absf(first.x - p.route[from_step].x) > 0.5:
-		p.actor.set_facing(first.x < p.route[from_step].x)
-	await p.actor.play_run_start()
-	p.actor.play_run()
-	var tween := create_tween()
-	var prev: int = from_step
-	for idx in range(from_step + direction, to_step + direction, direction):
-		var a: Vector2 = p.route[prev]
-		var b: Vector2 = p.route[idx]
-		if absf(b.x - a.x) > 0.5:
-			tween.tween_callback(p.actor.set_facing.bind(b.x < a.x))
-		tween.tween_property(p.sprite, "global_position", b + p.offset, WALK_STEP)
-		prev = idx
-	await tween.finished
-	await p.actor.play_run_end()
-
-# Героический прыжок (Лжеричард VII): дуга над маршрутом прямо к целевой клетке, удар меча — в миг приземления.
-# Якорь скользит по самому маршруту (дробный индекс), поэтому карта и диорама показывают один и тот же прыжок;
-# высоту дуги даёт подъём тела актёра, тень остаётся на земле.
-func _animate_leap(p: PlayerState, from_step: int, to_step: int) -> void:
-	var to: Vector2 = p.route[to_step] + p.offset
-	if _fast_mode() or from_step == to_step:
-		p.sprite.global_position = to
-		return
-	var cells: int = absi(to_step - from_step)
-	var land: float = clampf(0.55 + 0.03 * cells, 0.55, 0.70) # миг приземления = кадр удара
-	var take_off: float = land * 0.3 # присед перед прыжком (кадры 0–1)
-	var peak: float = minf(16.0 + 3.0 * cells, 46.0)
-	if absf(to.x - p.sprite.global_position.x) > 0.5:
-		p.actor.set_facing(to.x < p.sprite.global_position.x)
-	p.actor.play_leap(land)
-	var tween := create_tween()
-	tween.tween_interval(take_off)
-	tween.tween_method(func(u: float):
-		p.sprite.global_position = _route_point(p, lerpf(float(from_step), float(to_step), u)) + p.offset
-		p.actor.set_leap_lift(4.0 * peak * u * (1.0 - u)), 0.0, 1.0, land - take_off)
-	await tween.finished
-	p.sprite.global_position = to
-	p.actor.set_leap_lift(0.0)
-	fx.ring(p.route[to_step], Color("#8FE3FF"), 60.0, 0.45) # ледяной удар меча
-	cam.shake(4.0)
-	var guard: int = 0
-	while p.actor.is_leaping() and guard < 120: # дожидаемся кадра «на колене»
-		guard += 1
-		await get_tree().process_frame
-
-# Точка маршрута по дробному индексу (между соседними клетками — по прямой)
-func _route_point(p: PlayerState, f: float) -> Vector2:
-	var i: int = clampi(floori(f), 0, p.route.size() - 1)
-	var j: int = mini(i + 1, p.route.size() - 1)
-	return p.route[i].lerp(p.route[j], f - float(i))
-
-# Дымовой телепорт: исчезнуть здесь, появиться сразу на финальной клетке
-func _animate_blink(p: PlayerState, to_step: int) -> void:
-	var to: Vector2 = p.route[to_step] + p.offset
-	if _fast_mode():
-		p.sprite.global_position = to
-		return
-	if absf(to.x - p.sprite.global_position.x) > 0.5:
-		p.actor.set_facing(to.x < p.sprite.global_position.x)
-	await p.actor.play_blink_out()
-	p.sprite.global_position = to
-	_sync_actors() # актёр скрыт и переезжает вместе с якорем; дым сразу вспыхивает на новой клетке
-	await p.actor.play_blink_in()
-
-# Один шаг: поворот по горизонтали, прыжок и облачко пыли под ногами
-func _walk_step_fx(p: PlayerState, from: Vector2, to: Vector2) -> void:
-	if to.x < from.x - 0.5:
-		p.actor.set_facing(true)
-	elif to.x > from.x + 0.5:
-		p.actor.set_facing(false)
-	p.actor.step_hop(WALK_STEP)
-	if not _fast_mode():
-		fx.dust(from)
-
-# Прыжок на клетку (телепорт, портал): вспышка-дымок, перенос, вспышка на новом месте
-func _animate_jump(p: PlayerState, to_step: int) -> void:
-	if world_animator != null:
-		world_animator.trigger_nearby(p.sprite.global_position)
-	if p.actor.has_blink_move():
-		await _animate_blink(p, to_step) # чистый телепорт, без пролёта спрайта по экрану
-		return
-	if p.actor.has_leap_move():
-		await _animate_leap(p, p.step, to_step)
-		return
-	await p.actor.play_teleport_out()
-	var tween := create_tween()
-	tween.tween_property(p.sprite, "global_position", p.route[to_step] + p.offset, 0.35) \
-		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
-	await tween.finished
-	await p.actor.play_teleport_in()
-
-# Грозный выпад чудища в сторону клетки героя (покадровый attack или рывок статичной картинки)
-func _fx_monster_lunge(monster_id: String, target_pos: Vector2) -> void:
-	if _fast_mode() or world_animator == null:
-		return
-	var lair: Variant = world_animator.monster_position(monster_id)
-	if lair != null and cam.turn_zoom_active: # в кадре и чудище, и герой
-		cam.lead_to((lair as Vector2).lerp(target_pos, 0.5))
-		await cam.settle(0.3)
-	_fade_cells(0.08) # кружки клеток лежат поверх чудища: на время удара они не мешают
-	await world_animator.play_monster_attack(monster_id, target_pos)
-	_fade_cells(1.0)
-
-# Кружки и значки клеток плавно уходят (alpha < 1) и возвращаются
-func _fade_cells(alpha: float) -> void:
-	var tw := create_tween().set_parallel()
-	for layer_name in ["WorldCellsLayer", "SymbolsOverlay"]:
-		var layer: CanvasItem = board_viewport.get_node_or_null(layer_name)
-		if layer != null:
-			tw.tween_property(layer, "modulate:a", alpha, 0.15)
-
-# Выстрел катапульты (клетка 53) или баллисты (75): камера на механизме, потом едет за снарядом до соперника
-func _play_cell_shot(idx: int, opp_idx: int) -> void:
-	if world_animator == null:
-		return
-	var step: int = players[idx].step
-	if _fast_mode():
-		world_animator.on_hero_landed(step)
-		return
-	var from: Variant = world_animator.shooter_position(step)
-	if from == null:
-		return
-	cam.lead_to((from as Vector2).lerp(_hero_cell(idx) + ArtifactFX.BODY, 0.35))
-	await cam.settle(0.3)
-	world_animator.on_hero_landed(step)
-	await get_tree().create_timer(world_animator.shot_release(step)).timeout
-	from = world_animator.dungeon.shot_exit(step) # отсюда снаряд продолжает полёт, начатый на листе
-	var to: Vector2 = _hero_cell(opp_idx) + ArtifactFX.BODY
-	var gap: float = (from as Vector2).distance_to(to)
-	var flight: float = clampf(gap / 1100.0, 0.35, 0.9)
-	var bolt: bool = step == DungeonObjects.BALLISTA_CELL
-	var arc: float = 14.0 if bolt else clampf(gap * 0.25, 30.0, 120.0)
-	var shot: Sprite2D = world_animator.dungeon.make_projectile(step)
-	fx.add_child(shot)
-	var t: float = 0.0
-	while t < flight:
-		var u: float = t / flight
-		var pos: Vector2 = (from as Vector2).lerp(to, u) - Vector2(0, arc * 4.0 * u * (1.0 - u))
-		shot.position = pos
-		shot.rotation = (to - from - Vector2(0, arc * 4.0 * (1.0 - 2.0 * u))).angle() + DungeonObjects.SPEAR_ANGLE if bolt else t * -9.0
-		cam.lead_to(pos, SHOT_FOLLOW_SPEED)
-		await get_tree().process_frame
-		if not is_inside_tree():
-			return
-		t += get_process_delta_time()
-	shot.queue_free()
-	cam.lead_to(_hero_cell(opp_idx)) # здесь виден удар и откат
-	fx.flash(to, Color("#FFB36B"), 40.0, 0.35)
-	fx.burst(to, Color("#C9A27A"), 0.7)
-	cam.shake(5.0)
-
-# Лжеричард VII вызывает на поединок: камера подъезжает к нему, он играет свой вызов
-func _play_duel_call(idx: int) -> void:
-	var actor: HeroActor = players[idx].actor
-	if _fast_mode():
-		actor.play_action()
-		return
-	await cam.begin_turn_zoom(idx)
-	actor.play_action()
-	fx.ring(_hero_cell(idx), Color("#F9D87E"), 70.0, 0.6)
-	var t: float = 0.0
-	while actor.state == HeroActor.State.ACTION and t < 1.5 and is_inside_tree():
-		await get_tree().process_frame
-		t += get_process_delta_time()
-	await cam.end_turn_zoom()
-
-func _show_duel_dice(p_a: PlayerState, roll_a: int, p_b: PlayerState, roll_b: int, title: String = "") -> void:
-	if dice_overlay != null:
-		await dice_overlay.show_duel_roll(p_a.display_name(), _token_color(p_a), roll_a, p_b.display_name(), _token_color(p_b), roll_b, roll_a == roll_b, title)
-
-# Значок ловушки на карте (показ); правила знают о ловушке только запись в traps
-func _make_trap_marker(cell_idx: int, owner_idx: int, kind: String) -> Node2D:
-	var opp: PlayerState = players[1 - owner_idx]
-	var marker := Node2D.new()
-	marker.global_position = opp.route[cell_idx]
-	marker.z_index = 1
-
-	var skel: SpriteFrames = ArtAssets.skeleton_frames() if kind == "skeleton" else null
-	if skel != null: # живой скелет из фиолетового дыма вместо значка
-		var a := AnimatedSprite2D.new()
-		a.name = "Skeleton"
-		a.sprite_frames = skel
-		a.centered = false
-		a.scale = Vector2.ONE * SKELETON_MAP_SCALE
-		a.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-		# ступни (90% кадра) чуть позади и правее центра клетки: герой, наступивший на клетку, стоит перед ним
-		a.position = Vector2(14.0 - ArtAssets.FRAME_SIZE * 0.5 * SKELETON_MAP_SCALE, -6.0 - ArtAssets.FRAME_SIZE * 0.9 * SKELETON_MAP_SCALE)
-		var spawning: bool = not _fast_mode() and skel.has_animation("spawn")
-		a.play("spawn" if spawning else "idle")
-		a.animation_finished.connect(func(): if a.animation == "spawn": a.play("idle"))
-		marker.add_child(a)
-		marker.set_meta("anim", a)
-		skeleton_markers_root.add_child(marker)
-		return marker
-
-	var trap_tex: Texture2D = ArtAssets.world_texture("trap_skeleton.png" if kind == "skeleton" else "trap_joker.png")
-	if trap_tex != null: # картинка Волны А3 вместо кружка с буквами
-		var icon := Sprite2D.new()
-		icon.texture = trap_tex
-		icon.scale = Vector2.ONE * (34.0 / maxf(trap_tex.get_width(), trap_tex.get_height()))
-		marker.add_child(icon)
-		skeleton_markers_root.add_child(marker)
-		return marker
-	if kind == "joker" and ResourceLoader.exists("res://assets/art/fx/joker_trap/token.webp"): # метка и кольцо художника
-		for part in ["ring", "token"]:
-			var icon := Sprite2D.new()
-			icon.texture = load("res://assets/art/fx/joker_trap/%s.webp" % part)
-			var cell_w: float = RelicSheets.DATA["joker_trap/" + part][0].x
-			icon.scale = Vector2.ONE * (cell_w / icon.texture.get_width() * TrapCastFX.MARK * (1.0 if part == "ring" else 0.83))
-			icon.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-			marker.add_child(icon)
-		skeleton_markers_root.add_child(marker)
-		return marker
-	# значок поверх клетки: красный — скелет Скайрона, фиолетовый — Ловушка Джокера
-	var color: Color = Color(0.85, 0.12, 0.12) if kind == "skeleton" else Color(0.55, 0.2, 0.85)
-	var badge := Polygon2D.new()
-	badge.polygon = _circle_points(15.0)
-	badge.color = color
-	marker.add_child(badge)
-	var ring := Line2D.new()
-	ring.points = _circle_points(15.0)
-	ring.closed = true
-	ring.width = 3.0
-	ring.default_color = Color.WHITE
-	marker.add_child(ring)
-
-	var lbl := Label.new()
-	lbl.text = I18n.t("mark.skeleton") if kind == "skeleton" else I18n.t("mark.joker")
-	lbl.set_meta("i18n_key", "mark.skeleton" if kind == "skeleton" else "mark.joker")
-	lbl.size = Vector2(30, 30)
-	lbl.position = Vector2(-15, -15)
-	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	lbl.add_theme_font_size_override("font_size", 14)
-	lbl.add_theme_color_override("font_color", Color.WHITE)
-	lbl.add_theme_color_override("font_outline_color", Color.BLACK)
-	lbl.add_theme_constant_override("outline_size", 4)
-	marker.add_child(lbl)
-
-	skeleton_markers_root.add_child(marker)
-	return marker
-
-func _circle_points(radius: float, count: int = 24) -> PackedVector2Array:
-	var pts := PackedVector2Array()
-	for i in count:
-		var a: float = TAU * float(i) / float(count)
-		pts.append(Vector2(cos(a), sin(a)) * radius)
-	return pts
-
-# Клетка 90 (Финиш): только подпись. Кубок — большой живой (DungeonObjects, Партия 21.12) стоит рядом;
-# без его листов рисуется маленький процедурный кубок
-func _build_finish_marker() -> void:
-	finish_marker = Node2D.new()
-	finish_marker.name = "FinishMarker"
-	finish_marker.z_index = 1
-	finish_marker.global_position = path_shared_node.get_child(path_shared_node.get_child_count() - 1).global_position
-	var big_cup: bool = ArtAssets.world_texture(DungeonObjects.CUP_FILE) != null
-	var gold := Color(1.0, 0.82, 0.15)
-	var dark := Color(0.45, 0.3, 0.0)
-	if not big_cup:
-		# чаша, ножка и основание кубка
-		for shape in [
-			[PackedVector2Array([Vector2(-13, -15), Vector2(13, -15), Vector2(10, 1), Vector2(4, 7), Vector2(-4, 7), Vector2(-10, 1)]), gold],
-			[PackedVector2Array([Vector2(-3, 7), Vector2(3, 7), Vector2(3, 13), Vector2(-3, 13)]), gold],
-			[PackedVector2Array([Vector2(-10, 13), Vector2(10, 13), Vector2(10, 18), Vector2(-10, 18)]), dark],
-		]:
-			var poly := Polygon2D.new()
-			poly.polygon = shape[0]
-			poly.color = shape[1]
-			finish_marker.add_child(poly)
-			var edge := Line2D.new()
-			edge.points = shape[0]
-			edge.closed = true
-			edge.width = 2.0
-			edge.default_color = dark
-			finish_marker.add_child(edge)
-		for side in [-1.0, 1.0]: # ручки
-			var handle := Line2D.new()
-			handle.points = PackedVector2Array([Vector2(13 * side, -12), Vector2(20 * side, -10), Vector2(18 * side, -2), Vector2(10 * side, 0)])
-			handle.width = 3.0
-			handle.default_color = dark
-			finish_marker.add_child(handle)
-	var lbl := Label.new()
-	lbl.text = I18n.t("mark.finish")
-	lbl.set_meta("i18n_key", "mark.finish")
-	lbl.position = Vector2(-60, 28)
-	lbl.size = Vector2(120, 30)
-	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lbl.add_theme_font_size_override("font_size", 22)
-	lbl.add_theme_color_override("font_color", Color(1, 0.9, 0.3))
-	lbl.add_theme_color_override("font_outline_color", Color.BLACK)
-	lbl.add_theme_constant_override("outline_size", 8)
-	finish_marker.add_child(lbl)
-	add_child(finish_marker)
-	move_child(finish_marker, $Players.get_index()) # под фишками героев
-	if not _fast_mode():
-		var tw := finish_marker.create_tween().set_loops()
-		tw.tween_property(finish_marker, "scale", Vector2(1.12, 1.12), 0.8).set_trans(Tween.TRANS_SINE)
-		tw.tween_property(finish_marker, "scale", Vector2.ONE, 0.8).set_trans(Tween.TRANS_SINE)
-
 # --- ПРАВИЛА ПАРТИИ: переходники ---
 # Сами правила лежат в scripts/core/rules/*_rules.gd (статические функции над RulesContext: состояние партии + пульт к экрану).
 # Здесь остались однострочные переходники под прежними именами: их зовут тесты, ИИ, автотест и сеть.
@@ -2515,11 +1961,11 @@ func _on_peek_back_pressed() -> void:
 	peek_back_button.visible = false
 
 func _input(event: InputEvent) -> void:
-	if (_waiting_readable or _relic != null) and ((event is InputEventMouseButton and event.pressed) or (event is InputEventScreenTouch and event.pressed) \
+	if (_waiting_readable or shows.current_relic != null) and ((event is InputEventMouseButton and event.pressed) or (event is InputEventScreenTouch and event.pressed) \
 			or (event is InputEventKey and event.pressed and event.keycode in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER])):
 		_wait_skip = true
-		if is_instance_valid(_relic):
-			_relic.skip()
+		if is_instance_valid(shows.current_relic):
+			shows.current_relic.skip()
 	if _intro_active:
 		var skip: bool = (event is InputEventMouseButton and event.pressed) \
 			or (event is InputEventKey and event.pressed and event.keycode == KEY_SPACE)
@@ -2597,7 +2043,7 @@ func _build_hud() -> void:
 		cam.view_menu.add_child(b)
 		cam.view_buttons[zone] = b
 	cam.update_view_buttons()
-	_build_finish_marker()
+	marks.build_finish()
 	
 	peek_back_button = Button.new()
 	peek_back_button.text = I18n.t("hud.back_to_choice")
@@ -2700,7 +2146,7 @@ func _process(delta: float) -> void:
 	if players.size() < 2 or player_cards.size() < 2:
 		return
 	if phrases != null:
-		phrases.held = _marks_hold # фраза появляется с ударом
+		phrases.held = shows.marks_hold # фраза появляется с ударом
 	_refresh_hero_slots()
 	_layout_tokens(delta)
 	_sync_actors()
@@ -3212,11 +2658,6 @@ func _on_player_card_input(event: InputEvent, player_idx: int) -> void:
 		player_info.show(player_idx)
 
 # --- КРУПНЫЕ ФРАЗЫ И КОМБО ---
-func _show_phrase(idx: int, kind: String, amount: int, combo: int) -> void:
-	if _fast_mode() or phrases == null:
-		return
-	var p: PlayerState = players[idx]
-	phrases.push(GameData.hero_short(p.hero_id) if not p.hero_id.is_empty() else p.display_name(), UITheme.glow_color(_token_color(p)), kind, amount, p.skip_turns, combo)
 
 # --- ЛИМИТ ВРЕМЕНИ НА ХОД ---
 func _turn_limit() -> int:
