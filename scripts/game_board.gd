@@ -150,6 +150,8 @@ var _cam_lead_speed: float = CAM_LEAD_SPEED
 var _tick_ms: int = 0 # часы таймера хода в партии по сети
 var _turn_saved_view: Dictionary = {} # вид до приближения: режим, позиция, масштаб
 var _wait_skip: bool = false
+var _relic: RelicFX = null # идущий показ артефакта: тап пропускает его
+var _marks_hold: bool = false # следы артефактов на героях ждут удара
 var _waiting_readable: bool = false
 var _unread_event: String = ""
 var _touches: Dictionary = {} # индекс касания -> позиция (жест двумя пальцами)
@@ -1462,10 +1464,15 @@ func _sync_actors() -> void:
 			continue
 		p.actor.fast_mode = fast
 		p.actor.show_ground_ring = true
+		p.actor.quiet = _relic != null
 		p.actor.global_position = p.sprite.global_position + p.sprite.offset * p.sprite.scale
 		p.actor.set_pair_offset(Vector2.ZERO, p.sprite.scale.x / _token_scale.x, true)
 		p.actor.set_statuses(p.shield_active, p.skip_turns > 0, p.guard_active, p.shadow_active,
 			i == current_turn and not game_over and not _in_draft)
+		if fast:
+			p.actor.set_marks(0, false, false)
+		elif not _marks_hold: # след появляется с ударом, а не раньше эффекта
+			p.actor.set_marks(p.dice_modifier, p.skip_turns > 0, p.voodoo)
 
 # Спрайт фишки по цвету игрока. В сцене Player1 окрашен красным, Player2 — синим:
 # цвет названия («Синий»/«Красный») всегда совпадает с цветом фишки.
@@ -2037,6 +2044,110 @@ func _play_shield(victim_idx: int, source: Vector2, with_arrow: bool, during: Ca
 		await shield.wait_end()
 	await _end_turn_zoom()
 
+# Показ артефакта 07–20 (scripts/fx/): камера, удар по герою в момент касания, следы на герое. Тап пропускает.
+# Состояние партии к этому моменту уже изменено правилами, эффект ничего не решает.
+const RELIC_HIT: Dictionary = {"poison_arrow": true, "sorcery_curse": false, "dream_scepter": true, "chief_talisman": true, "void_lasso": true,
+	"silence_sphere": false, "crown_of_power": true, "voodoo_doll": true, "clan_harpoon": false, "joker_hit": true} # значение — сильный удар
+const RELIC_FLAT: Array = ["spellbook", "double_dragon", "silence_sphere"] # играют на обычном виде карты, без приближения
+
+func _play_relic(id: String, idx: int, data: Dictionary = {}) -> void:
+	var p: PlayerState = players[idx]
+	var opp: PlayerState = players[1 - idx]
+	var struck: HeroActor = p.actor if id == "joker_hit" else opp.actor
+	var lair: Variant = world_animator.monster_position(data["monster"]) if data.has("monster") and world_animator != null else null
+	if _fast_mode() or (data.has("monster") and lair == null):
+		if RELIC_HIT.has(id):
+			struck.play_hit(RELIC_HIT[id])
+		return
+	var effect: RelicFX = RelicFX.make(id)
+	effect.data = data.duplicate()
+	effect.data["shake"] = _shake_camera.bind(5.0)
+	effect.me = p.actor
+	effect.foe = opp.actor
+	effect.me_cell = _hero_cell(idx)
+	effect.foe_cell = _hero_cell(1 - idx)
+	effect.hit = func():
+		_marks_hold = false
+		if RELIC_HIT.has(id):
+			struck.play_hit(RELIC_HIT[id])
+			if RELIC_HIT[id]:
+				_shake_camera(4.0)
+	if lair != null:
+		effect.data["monster"] = lair
+		effect.data["attack"] = func():
+			_fade_cells(0.08)
+			await world_animator.play_monster_attack(data["monster"], effect.foe_cell if is_instance_valid(effect) else lair)
+			_fade_cells(1.0)
+	_marks_hold = true
+	var frame: Array = [] # что должно быть в кадре; пусто — крупно один герой
+	match id:
+		"poison_arrow", "void_lasso":
+			effect.lead = _lead_camera.bind(14.0)
+			await _begin_turn_zoom(1 - idx if id == "poison_arrow" else idx, effect.me_cell)
+		"chief_talisman":
+			frame = [lair, effect.foe_cell]
+		"clan_harpoon":
+			frame = [effect.me_cell, effect.foe_cell]
+			effect.data["pose"] = func(mine: bool, pos: Vector2):
+				var who: PlayerState = p if mine else opp
+				who.sprite.global_position = pos + who.offset
+			for who in [p, opp]:
+				var dx: float = (effect.foe_cell.x - effect.me_cell.x) * (1.0 if who == p else -1.0)
+				if absf(dx) > 0.5:
+					who.actor.set_facing(dx < 0.0)
+		"joker_trap":
+			effect.data["cells"] = data["cells"].map(func(c): return opp.route[c])
+			frame = effect.data["cells"]
+		"voodoo_doll":
+			effect.data["side"] = -1.0 if effect.foe_cell.x > WORLD_W * 0.5 else 1.0
+	var zooms: bool = id not in RELIC_FLAT and id not in ["poison_arrow", "void_lasso"]
+	if zooms:
+		var star: int = idx if id in ["pathfinder_boots", "joker_hit", "clan_harpoon"] else 1 - idx
+		var look := Vector2(0, -40) # выше ног: корона, флакон и посох появляются над головой
+		if id == "voodoo_doll": # рядом с героем — кукла
+			look.x = 38.0 * float(effect.data["side"])
+		elif id == "joker_hit":
+			look.x = -22.0 if effect.me_cell.x > TrapHitFX.FLIP_X else 22.0
+		await _begin_turn_zoom(star, _hero_cell(star) + look)
+	if not frame.is_empty():
+		await _frame_points(frame)
+	if not is_inside_tree():
+		return
+	_relic = effect
+	effect.begin(self, p.sprite.get_parent(), id)
+	await effect.wait_end()
+	_relic = null
+	_marks_hold = false
+	if id == "clan_harpoon":
+		p.sprite.global_position = p.route[data["b"]] + p.offset
+		opp.sprite.global_position = opp.route[data["a"]] + opp.offset
+	if not is_inside_tree():
+		return
+	if not frame.is_empty() and _turn_zoom_depth > 1: # снаружи приближение ещё идёт: вернуть обычную крупность
+		_lead_camera(null)
+		_zoom_turn_camera(_fit_zoom() * TURN_ZOOM)
+	if id not in RELIC_FLAT:
+		await _end_turn_zoom()
+
+# Во время приближения отъехать так, чтобы все точки с героями попали в кадр
+func _frame_points(points: Array) -> void:
+	if not _turn_zoom_active:
+		return
+	var box := Rect2(points[0], Vector2.ZERO)
+	for pt in points:
+		box = box.expand(pt)
+	box = box.grow_individual(60.0, 125.0, 60.0, 50.0)
+	var view := Vector2(board_viewport.size)
+	_lead_camera(box.get_center())
+	await _zoom_turn_camera(clampf(minf(view.x / box.size.x, view.y / box.size.y), _fit_zoom(), _fit_zoom() * TURN_ZOOM))
+
+func _zoom_turn_camera(z: float) -> void:
+	_turn_follow_on = false
+	_camera_to(_clamped_center(_turn_anchor(), _zone_rect(ZONE_ALL), z), z, TURN_ZOOM_TIME)
+	if _cam_tween != null and _cam_tween.is_valid():
+		await _cam_tween.finished
+	_turn_follow_on = _turn_zoom_active
+
 func _hero_cell(player_idx: int) -> Vector2:
 	return players[player_idx].route[players[player_idx].step]
 
@@ -2178,12 +2289,6 @@ func _shake_camera(strength: float = 7.0) -> void:
 		tw.tween_property(camera, "offset", Vector2(randf_range(-1, 1), randf_range(-1, 1)) * strength * (1.0 - i / 5.0), 0.04)
 	tw.tween_property(camera, "offset", Vector2.ZERO, 0.04)
 
-# Летящий световой снаряд от героя from_idx к герою to_idx
-func _fx_projectile(from_idx: int, to_idx: int, color: Color) -> void:
-	if _fast_mode():
-		return
-	fx.beam(players[from_idx].route[players[from_idx].step], players[to_idx].route[players[to_idx].step], color)
-
 # Грозный выпад чудища в сторону клетки героя (покадровый attack или рывок статичной картинки)
 func _fx_monster_lunge(monster_id: String, target_pos: Vector2) -> void:
 	if _fast_mode() or world_animator == null:
@@ -2296,6 +2401,16 @@ func _make_trap_marker(cell_idx: int, owner_idx: int, kind: String) -> Node2D:
 		icon.texture = trap_tex
 		icon.scale = Vector2.ONE * (34.0 / maxf(trap_tex.get_width(), trap_tex.get_height()))
 		marker.add_child(icon)
+		skeleton_markers_root.add_child(marker)
+		return marker
+	if kind == "joker" and ResourceLoader.exists("res://assets/art/fx/joker_trap/token.webp"): # метка и кольцо художника
+		for part in ["ring", "token"]:
+			var icon := Sprite2D.new()
+			icon.texture = load("res://assets/art/fx/joker_trap/%s.webp" % part)
+			var cell_w: float = RelicSheets.DATA["joker_trap/" + part][0].x
+			icon.scale = Vector2.ONE * (cell_w / icon.texture.get_width() * TrapCastFX.MARK * (1.0 if part == "ring" else 0.83))
+			icon.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+			marker.add_child(icon)
 		skeleton_markers_root.add_child(marker)
 		return marker
 	# значок поверх клетки: красный — скелет Скайрона, фиолетовый — Ловушка Джокера
@@ -2724,9 +2839,11 @@ func _on_peek_back_pressed() -> void:
 	peek_back_button.visible = false
 
 func _input(event: InputEvent) -> void:
-	if _waiting_readable and ((event is InputEventMouseButton and event.pressed) or (event is InputEventScreenTouch and event.pressed) \
+	if (_waiting_readable or _relic != null) and ((event is InputEventMouseButton and event.pressed) or (event is InputEventScreenTouch and event.pressed) \
 			or (event is InputEventKey and event.pressed and event.keycode in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER])):
 		_wait_skip = true
+		if is_instance_valid(_relic):
+			_relic.skip()
 	if _intro_active:
 		var skip: bool = (event is InputEventMouseButton and event.pressed) \
 			or (event is InputEventKey and event.pressed and event.keycode == KEY_SPACE)

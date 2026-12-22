@@ -204,9 +204,7 @@ static func use(ctx: RulesContext, player_idx: int, aid: String, reactive: bool 
 	ctx.state.count_stat("artifacts_used", player_idx)
 	ctx.view.event(I18n.t("log.uses") % [p.display_name(), aname])
 	ctx.view.hero_cast(player_idx)
-	if aid == "poison_arrow": # у стрелы и метки свои эффекты
-		ctx.view.fx_projectile(player_idx, opp_idx, Color("#9FE870"))
-	
+
 	# 3) реакция соперника (Жезл чёрного короля / Щит героя) может отменить действие
 	if await ReactionRules.artifact_negated(ctx, player_idx, aid):
 		return true
@@ -241,30 +239,28 @@ static func use(ctx: RulesContext, player_idx: int, aid: String, reactive: bool 
 			await MoveRules.move_player_to(ctx, player_idx, p.step + delta)
 			ctx.state.move_effect = ""
 		"poison_arrow":
-			ctx.view.hero_hit(opp_idx, true)
 			opp.skip_turns += 1
 			ctx.view.event(I18n.t("log.art_poison") % [aname, p.display_name(), opp.display_name()])
-			await ctx.view.pause(0.8)
+			await ctx.view.zoom_begin(player_idx) # выстрел и бег стрелка — одним планом
+			await ctx.view.relic(aid, player_idx)
 			await MoveRules.move_player_to(ctx, player_idx, p.step + 3)
+			await ctx.view.zoom_end()
 		"pathfinder_boots":
 			p.dice_modifier += 1
 			ctx.view.event(I18n.t("log.art_plus") % [aname, p.display_name()])
-			await ctx.view.pause(0.9)
+			await ctx.view.relic(aid, player_idx)
 		"sorcery_curse":
 			opp.dice_modifier -= 1
-			ctx.view.hero_hit(opp_idx)
 			ctx.view.event(I18n.t("log.art_minus") % [aname, opp.display_name()])
-			await ctx.view.pause(0.9)
+			await ctx.view.relic(aid, player_idx)
 		"crown_of_power":
 			opp.skip_turns += 2
-			ctx.view.hero_hit(opp_idx, true)
 			ctx.view.event(I18n.t("log.art_skip2") % [aname, opp.display_name()])
-			await ctx.view.pause(0.9)
+			await ctx.view.relic(aid, player_idx)
 		"silence_sphere":
 			ctx.state.turn_cancelled = true
-			ctx.view.hero_hit(opp_idx)
 			ctx.view.event(I18n.t("log.art_cancel") % [aname, opp.display_name()])
-			await ctx.view.pause(0.9)
+			await ctx.view.relic(aid, player_idx)
 		"hero_shield":
 			p.shield_active = true
 			ctx.view.event(I18n.t("log.art_shield") % [aname, p.display_name()])
@@ -278,33 +274,28 @@ static func use(ctx: RulesContext, player_idx: int, aid: String, reactive: bool 
 			ctx.state.roll_artifact = aid # выпавшее число меняет DiceRules
 		"dream_scepter":
 			opp.skip_turns += 3
-			ctx.view.hero_hit(opp_idx, true)
 			ctx.view.event(I18n.t("log.art_skip3") % [aname, opp.display_name()])
-			await ctx.view.pause(0.9)
+			await ctx.view.relic(aid, player_idx)
 		"joker_trap":
+			await ctx.view.relic(aid, player_idx, {"cells": picked_cells}) # метки прилетают на клетки, потом встают ловушки
 			for c in picked_cells:
 				TrapRules.spawn(ctx, c, player_idx, "joker")
 			ctx.view.event(I18n.t("log.art_traps") % [aname, picked_cells[0], picked_cells[1]])
 			print("Ловушки Джокера: клетки %s" % [str(picked_cells)])
-			await ctx.view.pause(0.9)
 		"voodoo_doll":
 			opp.voodoo = true
-			ctx.view.hero_hit(opp_idx, true)
-			ctx.view.fx_flash(opp_idx, opp.step, Color("#B06CD8"), 40.0, 0.5)
 			ctx.view.event(I18n.t("log.art_voodoo") % [aname, opp.display_name()])
 			print("Кукла Вуду: %s не сможет играть артефакты в свой следующий ход" % opp.display_name())
-			await ctx.view.pause(0.9)
+			await ctx.view.relic(aid, player_idx)
 		"clan_harpoon":
 			ctx.view.event(I18n.t("log.art_swap") % [aname, p.display_name(), opp.display_name()])
-			await ctx.view.pause(0.7)
 			await MoveRules.swap_places(ctx, player_idx)
 		"chief_talisman":
 			var mid: String = GameData.monster_near(opp.step)
 			if not mid.is_empty():
 				var m: Dictionary = GameData.MONSTERS[mid]
 				opp.skip_turns += int(m["skip"])
-				ctx.view.hero_hit(opp_idx, true)
 				ctx.view.event(I18n.t("log.art_talisman") % [aname, GameData.monster_name(mid), opp.display_name(), m["skip"]])
 				print("Талисман вождя: %s +%d пропуск(а) от «%s»" % [opp.display_name(), m["skip"], m["name"]])
-				await ctx.view.pause(0.9)
+				await ctx.view.relic(aid, player_idx, {"monster": mid})
 	return true

@@ -15,7 +15,7 @@ static func attack(ctx: RulesContext, player_idx: int, monster_id: String) -> vo
 	var reaction: String = await MonsterRules.window(ctx, player_idx, monster_id)
 	if reaction == "negated":
 		await ctx.view.monster_shield(player_idx, monster_id)
-	else:
+	elif reaction != "redirected": # перенаправленный удар показывает «Шлем сомнений»
 		await ctx.view.monster_lunge(player_idx, monster_id)
 	if reaction == "negated":
 		ctx.view.event(I18n.t("log.monster_blocked") % GameData.monster_name(monster_id))
@@ -23,13 +23,11 @@ static func attack(ctx: RulesContext, player_idx: int, monster_id: String) -> vo
 		await ctx.view.pause(0.9)
 		return
 	if reaction == "redirected":
-		ctx.view.fx_bolt(player_idx, 1 - player_idx, Color("#B58CFF"))
-		ctx.view.hero_hit(1 - player_idx, true)
 		ctx.state.count_stat("monster_hits", 1 - player_idx)
 		opp.skip_turns += skip
 		ctx.view.event(I18n.t("log.lasso") % [GameData.monster_name(monster_id), opp.display_name(), skip])
 		print("Шлем сомнений: «%s» перенаправлен на %s (+%d пропуск(а))" % [m["name"], opp.display_name(), skip])
-		await ctx.view.pause(0.9)
+		await ctx.view.relic("void_lasso", player_idx, {"monster": monster_id})
 		return
 
 	ctx.state.count_stat("monster_hits", player_idx)

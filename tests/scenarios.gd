@@ -143,6 +143,8 @@ func _run() -> void:
 	await _t_sword_fx()
 	print("== Эффекты стрелы, щита, свитка, метки и мантии")
 	await _t_artifact_fx()
+	print("== Эффекты артефактов 07–20")
+	await _t_relic_fx()
 	await _t_cinematic_view() # после живой карты: в режиме с анимациями её атмосфера успевает ожить
 	await _t_replay()
 	await _t_seed() # последним: начинает новые партии, p0 и p1 после него недействительны
@@ -4806,7 +4808,7 @@ func _t_artifact_fx() -> void:
 	_give(1, "black_king_rod")
 	_choices([4, "black_king_rod"])
 	seen = await _watch_fx(func(): await board._use_artifact(0, "fortune_mantle"))
-	_check(seen.is_empty() and p0.fixed_roll == 0, "мантию отменили жезлом — без подтверждения")
+	_check(seen == ["black_king_rod"] and p0.fixed_roll == 0 and _fx_clean(), "мантию отменили жезлом — показан жезл, а не мантия (%s)" % [seen])
 
 	# щит против чудища и против способности героя
 	_setup(40, 46)
@@ -4819,6 +4821,98 @@ func _t_artifact_fx() -> void:
 	var blocked: Array = [false]
 	seen = await _watch_fx(func(): blocked[0] = await board._hero_negated(0))
 	_check(blocked[0] and seen == ["hero_shield"] and _fx_clean(), "щит отразил способность героя (%s)" % [seen])
+
+# Артефакты 07–20 (scripts/fx/): каждый показ идёт через настоящие правила, укладывается в 2,5 с, бьёт один раз и убирает за собой
+func _t_relic_fx() -> void:
+	for key in RelicSheets.DATA:
+		if not ResourceLoader.exists("res://assets/art/fx/%s.webp" % key):
+			_check(false, "нет листа " + key)
+	var cases: Array = [ # артефакт, клетки героев, ответы, броски, что проверить
+		["poison_arrow", 40, 50, [3], func(): return p1.skip_turns == 1 and p0.step == 43],
+		["pathfinder_boots", 40, 50, [], func(): return p0.dice_modifier == 1],
+		["sorcery_curse", 40, 50, [], func(): return p1.dice_modifier == -1],
+		["dream_scepter", 49, 50, [], func(): return p1.skip_turns == 3],
+		["crown_of_power", 40, 50, [], func(): return p1.skip_turns == 2],
+		["silence_sphere", 40, 50, [], func(): return board.turn_cancelled],
+		["voodoo_doll", 40, 50, [], func(): return p1.voodoo],
+		["chief_talisman", 40, 48, [], func(): return p1.skip_turns > 0],
+		["clan_harpoon", 57, 59, [1], func(): return _on_cell(p0, 59) and _on_cell(p1, 57)],
+		["joker_trap", 40, 50, [58, 70], func(): return board.traps.size() == 2],
+	]
+	for c in cases:
+		for skipped in [false, true]:
+			_setup(c[1], c[2])
+			p0.voodoo = false
+			p1.voodoo = false
+			_give(0, c[0])
+			if c[0] != "clan_harpoon": # в автотесте гарпун подтверждается сам
+				_choices(c[3])
+			var got: Array = await _watch_relic(func(): await board._use_artifact(0, c[0], true), skipped)
+			board.test_choices.clear()
+			_check(got[0] == [c[0]] and c[4].call() and _fx_clean() and not board._marks_hold and board._relic == null, "%s%s: показ, итог, всё убрано (%s)" % [c[0], " с пропуском" if skipped else "", got])
+			_check(got[1] <= (0.6 if skipped else 2.55), "%s: длительность %.2f с" % [c[0], got[1]])
+	p1.voodoo = false
+
+	# «Книга» и «Дракон» меняют выпавшее число, показ идёт с правильными числами
+	_setup(40, 50)
+	var got: Array = await _watch_relic(func(): await board.ctx.view.relic("spellbook", 0, {"from": 2, "to": 5, "total": 5, "mod": 0}))
+	_check(got[0] == ["spellbook"] and got[1] <= 2.55 and _fx_clean(), "книга: показ (%s)" % [got])
+	for raw in [1, 6]:
+		got = await _watch_relic(func(): await board.ctx.view.relic("double_dragon", 0, {"raw": raw, "total": raw * 2 - 1, "mod": -1}))
+		_check(got[0] == ["double_dragon"] and got[1] <= 2.55 and _fx_clean(), "дракон на %d: показ (%s)" % [raw, got])
+
+	# «Шлем»: чудище бьёт соперника, ровно один удар
+	_setup(45, 52)
+	_give(0, "void_lasso")
+	_choices(["void_lasso"])
+	got = await _watch_relic(func(): await board._monster_attack(0, GameData.monster_at(45)))
+	_check(got[0] == ["void_lasso"] and got[2] == 1 and p0.skip_turns == 0 and p1.skip_turns > 0 and _fx_clean(), "шлем: удар ушёл сопернику, один раз (%s)" % [got])
+
+	# сработавшая ловушка Джокера
+	_setup(56, 40)
+	board._spawn_trap(58, 1, "joker")
+	got = await _watch_relic(func(): await board._move_player_to(0, 58))
+	_check(got[0] == ["joker_trap"] and p0.skip_turns == 2 and board.traps.is_empty() and _fx_clean(), "ловушка сработала с показом (%s)" % [got])
+
+	# следы на герое по состоянию партии; в быстром режиме их нет
+	_setup(40, 50)
+	p0.dice_modifier = 1
+	p1.skip_turns = 1
+	p1.voodoo = true
+	board.force_cinematic = true
+	board._sync_actors()
+	_check(p0.actor._marks_front.die_mod == 1 and p1.actor._marks_front.stunned and p1.actor._marks_front.banned, "следы: кольцо, звёзды, запрет")
+	board.force_cinematic = false
+	board._sync_actors()
+	_check(p0.actor._marks_front.die_mod == 0 and not p1.actor._marks_front.stunned and not p1.actor._marks_front.banned, "в быстром режиме следов нет")
+	p0.dice_modifier = 0
+	p1.skip_turns = 0
+	p1.voodoo = false
+
+# [какие эффекты были, сколько секунд шёл показ, сколько раз ударили]; skipped — тапнуть, как только показ можно пропустить
+func _watch_relic(action: Callable, skipped: bool = false) -> Array:
+	var spent: Array = [0.0, 0]
+	var known: Array = []
+	var watch := func():
+		var fx = board._relic
+		if not is_instance_valid(fx) or fx.done:
+			return
+		spent[0] = fx.real
+		if fx not in known:
+			known.append(fx)
+			var strike: Callable = fx.hit
+			fx.hit = func():
+				spent[1] += 1
+				strike.call()
+		if skipped and fx.real >= 0.2:
+			var tap := InputEventMouseButton.new()
+			tap.button_index = MOUSE_BUTTON_LEFT
+			tap.pressed = true
+			board._input(tap)
+	process_frame.connect(watch)
+	var seen: Array = await _watch_fx(action)
+	process_frame.disconnect(watch)
+	return [seen, spent[0], spent[1]]
 
 # Номер партии: с тем же номером расклад и броски повторяются
 func _t_seed() -> void:

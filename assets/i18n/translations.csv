@@ -546,3 +546,6 @@ chip.voodoo,Кукла Вуду,Voodoo
 status.voodoo,Кукла Вуду: в свой следующий ход артефакты играть нельзя.,Voodoo Doll: no artifacts can be played in the next turn.
 note.voodoo,У врага артефактов: %d — в его ход он их не сыграет,The enemy holds %d artifact(s) — they cannot play them next turn
 note.harpoon,"Вы на кл. %d, враг на кл. %d — поменяетесь местами","You are on cell %d, the enemy on cell %d — you will swap"
+fx.cancelled,ОТМЕНЕНО,CANCELLED
+fx.turn_cancelled,ХОД ОТМЕНЁН,TURN CANCELLED
+fx.skip,ПРОПУСК ×%d,SKIP ×%d

@@ -1,0 +1,2914 @@
+[
+{
+"id": "poison_arrow",
+"name": "projectile",
+"files": [
+"PvP_Artifacts_07-12/07_Poison_Arrow/fx/projectile_1.png",
+"PvP_Artifacts_07-12/07_Poison_Arrow/fx/projectile_2.png",
+"PvP_Artifacts_07-12/07_Poison_Arrow/fx/projectile_3.png"
+],
+"grid": [
+4,
+3
+],
+"cell": [
+480,
+224
+],
+"pivot": [
+360,
+104
+],
+"frames": 29,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "poison_arrow",
+"name": "mist",
+"files": [
+"PvP_Artifacts_07-12/07_Poison_Arrow/fx/mist_1.png",
+"PvP_Artifacts_07-12/07_Poison_Arrow/fx/mist_2.png",
+"PvP_Artifacts_07-12/07_Poison_Arrow/fx/mist_3.png"
+],
+"grid": [
+4,
+3
+],
+"cell": [
+320,
+320
+],
+"pivot": [
+160,
+160
+],
+"frames": 32,
+"step": 1,
+"k": 0.5
+},
+{
+"id": "poison_arrow",
+"name": "mouth",
+"files": [
+"PvP_Artifacts_07-12/07_Poison_Arrow/fx/mouth_1.png",
+"PvP_Artifacts_07-12/07_Poison_Arrow/fx/mouth_2.png",
+"PvP_Artifacts_07-12/07_Poison_Arrow/fx/mouth_3.png",
+"PvP_Artifacts_07-12/07_Poison_Arrow/fx/mouth_4.png",
+"PvP_Artifacts_07-12/07_Poison_Arrow/fx/mouth_5.png"
+],
+"grid": [
+4,
+3
+],
+"cell": [
+448,
+640
+],
+"pivot": [
+224,
+398
+],
+"frames": 58,
+"step": 2,
+"k": 0.5
+},
+{
+"id": "poison_arrow",
+"name": "skull",
+"files": [
+"PvP_Artifacts_07-12/07_Poison_Arrow/fx/skull_1.png",
+"PvP_Artifacts_07-12/07_Poison_Arrow/fx/skull_2.png",
+"PvP_Artifacts_07-12/07_Poison_Arrow/fx/skull_3.png",
+"PvP_Artifacts_07-12/07_Poison_Arrow/fx/skull_4.png",
+"PvP_Artifacts_07-12/07_Poison_Arrow/fx/skull_5.png"
+],
+"grid": [
+4,
+3
+],
+"cell": [
+320,
+544
+],
+"pivot": [
+160,
+354
+],
+"frames": 58,
+"step": 2,
+"k": 0.625
+},
+{
+"id": "poison_arrow",
+"name": "impact",
+"files": [
+"PvP_Artifacts_07-12/07_Poison_Arrow/fx/impact_1.png",
+"PvP_Artifacts_07-12/07_Poison_Arrow/fx/impact_2.png",
+"PvP_Artifacts_07-12/07_Poison_Arrow/fx/impact_3.png",
+"PvP_Artifacts_07-12/07_Poison_Arrow/fx/impact_4.png",
+"PvP_Artifacts_07-12/07_Poison_Arrow/fx/impact_5.png"
+],
+"grid": [
+4,
+3
+],
+"cell": [
+384,
+384
+],
+"pivot": [
+192,
+192
+],
+"frames": 53,
+"step": 2,
+"k": 0.5
+},
+{
+"id": "poison_arrow",
+"name": "step",
+"files": [
+"PvP_Artifacts_07-12/07_Poison_Arrow/fx/step_1.png",
+"PvP_Artifacts_07-12/07_Poison_Arrow/fx/step_2.png"
+],
+"grid": [
+4,
+3
+],
+"cell": [
+288,
+288
+],
+"pivot": [
+144,
+122
+],
+"frames": 18,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "pathfinder_boots",
+"name": "equip",
+"files": [
+"PvP_Artifacts_07-12/08_Pathfinder_Boots/fx/equip_1.png",
+"PvP_Artifacts_07-12/08_Pathfinder_Boots/fx/equip_2.png"
+],
+"grid": [
+4,
+3
+],
+"cell": [
+512,
+512
+],
+"pivot": [
+76,
+402
+],
+"frames": 24,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "pathfinder_boots",
+"name": "aura_back",
+"files": [
+"PvP_Artifacts_07-12/08_Pathfinder_Boots/fx/aura_back_1.png",
+"PvP_Artifacts_07-12/08_Pathfinder_Boots/fx/aura_back_2.png"
+],
+"grid": [
+4,
+3
+],
+"cell": [
+256,
+160
+],
+"pivot": [
+128,
+108
+],
+"frames": 24,
+"step": 1,
+"k": 0.5
+},
+{
+"id": "pathfinder_boots",
+"name": "aura_front",
+"files": [
+"PvP_Artifacts_07-12/08_Pathfinder_Boots/fx/aura_front_1.png",
+"PvP_Artifacts_07-12/08_Pathfinder_Boots/fx/aura_front_2.png"
+],
+"grid": [
+4,
+3
+],
+"cell": [
+256,
+160
+],
+"pivot": [
+128,
+108
+],
+"frames": 24,
+"step": 1,
+"k": 0.5
+},
+{
+"id": "pathfinder_boots",
+"name": "flash",
+"files": [
+"PvP_Artifacts_07-12/08_Pathfinder_Boots/fx/flash_1.png"
+],
+"grid": [
+4,
+3
+],
+"cell": [
+384,
+208
+],
+"pivot": [
+192,
+146
+],
+"frames": 12,
+"step": 1,
+"k": 0.5
+},
+{
+"id": "pathfinder_boots",
+"name": "trail",
+"files": [
+"PvP_Artifacts_07-12/08_Pathfinder_Boots/fx/trail_1.png"
+],
+"grid": [
+4,
+3
+],
+"cell": [
+128,
+80
+],
+"pivot": [
+64,
+44
+],
+"frames": 6,
+"step": 1,
+"k": 0.5
+},
+{
+"id": "pathfinder_boots",
+"name": "spark",
+"files": [
+"PvP_Artifacts_07-12/08_Pathfinder_Boots/fx/spark_1.png"
+],
+"grid": [
+4,
+3
+],
+"cell": [
+96,
+96
+],
+"pivot": [
+48,
+48
+],
+"frames": 6,
+"step": 1,
+"k": 0.5
+},
+{
+"id": "sorcery_curse",
+"name": "flask",
+"files": [
+"PvP_Artifacts_07-12/09_Sorcery_Curse/fx/flask_1.png",
+"PvP_Artifacts_07-12/09_Sorcery_Curse/fx/flask_2.png",
+"PvP_Artifacts_07-12/09_Sorcery_Curse/fx/flask_3.png",
+"PvP_Artifacts_07-12/09_Sorcery_Curse/fx/flask_4.png",
+"PvP_Artifacts_07-12/09_Sorcery_Curse/fx/flask_5.png"
+],
+"grid": [
+4,
+3
+],
+"cell": [
+384,
+512
+],
+"pivot": [
+180,
+368
+],
+"frames": 54,
+"step": 2,
+"k": 0.625
+},
+{
+"id": "sorcery_curse",
+"name": "stream",
+"files": [
+"PvP_Artifacts_07-12/09_Sorcery_Curse/fx/stream_1.png",
+"PvP_Artifacts_07-12/09_Sorcery_Curse/fx/stream_2.png"
+],
+"grid": [
+4,
+3
+],
+"cell": [
+224,
+208
+],
+"pivot": [
+112,
+149
+],
+"frames": 24,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "sorcery_curse",
+"name": "splash",
+"files": [
+"PvP_Artifacts_07-12/09_Sorcery_Curse/fx/splash_1.png",
+"PvP_Artifacts_07-12/09_Sorcery_Curse/fx/splash_2.png"
+],
+"grid": [
+4,
+3
+],
+"cell": [
+288,
+288
+],
+"pivot": [
+144,
+122
+],
+"frames": 24,
+"step": 1,
+"k": 0.5
+},
+{
+"id": "sorcery_curse",
+"name": "sigil",
+"files": [
+"PvP_Artifacts_07-12/09_Sorcery_Curse/fx/sigil_1.png",
+"PvP_Artifacts_07-12/09_Sorcery_Curse/fx/sigil_2.png",
+"PvP_Artifacts_07-12/09_Sorcery_Curse/fx/sigil_3.png"
+],
+"grid": [
+4,
+3
+],
+"cell": [
+448,
+448
+],
+"pivot": [
+224,
+224
+],
+"frames": 32,
+"step": 2,
+"k": 0.5
+},
+{
+"id": "sorcery_curse",
+"name": "burst",
+"files": [
+"PvP_Artifacts_07-12/09_Sorcery_Curse/fx/burst_1.png"
+],
+"grid": [
+4,
+3
+],
+"cell": [
+384,
+384
+],
+"pivot": [
+192,
+192
+],
+"frames": 12,
+"step": 1,
+"k": 0.5
+},
+{
+"id": "sorcery_curse",
+"name": "mist_back",
+"files": [
+"PvP_Artifacts_07-12/09_Sorcery_Curse/fx/mist_back_1.png",
+"PvP_Artifacts_07-12/09_Sorcery_Curse/fx/mist_back_2.png"
+],
+"grid": [
+4,
+3
+],
+"cell": [
+320,
+176
+],
+"pivot": [
+160,
+119
+],
+"frames": 24,
+"step": 1,
+"k": 0.5
+},
+{
+"id": "sorcery_curse",
+"name": "mist_front",
+"files": [
+"PvP_Artifacts_07-12/09_Sorcery_Curse/fx/mist_front_1.png",
+"PvP_Artifacts_07-12/09_Sorcery_Curse/fx/mist_front_2.png"
+],
+"grid": [
+4,
+3
+],
+"cell": [
+320,
+176
+],
+"pivot": [
+160,
+119
+],
+"frames": 24,
+"step": 1,
+"k": 0.5
+},
+{
+"id": "sorcery_curse",
+"name": "pulse",
+"files": [
+"PvP_Artifacts_07-12/09_Sorcery_Curse/fx/pulse_1.png"
+],
+"grid": [
+4,
+3
+],
+"cell": [
+288,
+168
+],
+"pivot": [
+144,
+98
+],
+"frames": 12,
+"step": 1,
+"k": 0.5
+},
+{
+"id": "dream_scepter",
+"name": "blades",
+"files": [
+"PvP_Artifacts_07-12/10_Scepter_of_Dreams/fx/blades.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+800,
+800
+],
+"pivot": [
+400.0,
+400.0
+],
+"frames": 1,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "dream_scepter",
+"name": "core",
+"files": [
+"PvP_Artifacts_07-12/10_Scepter_of_Dreams/fx/core.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+800,
+800
+],
+"pivot": [
+400.0,
+400.0
+],
+"frames": 1,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "dream_scepter",
+"name": "crescents",
+"files": [
+"PvP_Artifacts_07-12/10_Scepter_of_Dreams/fx/crescents.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+800,
+800
+],
+"pivot": [
+400.0,
+400.0
+],
+"frames": 1,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "dream_scepter",
+"name": "diamonds",
+"files": [
+"PvP_Artifacts_07-12/10_Scepter_of_Dreams/fx/diamonds.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+800,
+800
+],
+"pivot": [
+400.0,
+400.0
+],
+"frames": 1,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "dream_scepter",
+"name": "disc",
+"files": [
+"PvP_Artifacts_07-12/10_Scepter_of_Dreams/fx/disc.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+800,
+800
+],
+"pivot": [
+400.0,
+400.0
+],
+"frames": 1,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "dream_scepter",
+"name": "rings",
+"files": [
+"PvP_Artifacts_07-12/10_Scepter_of_Dreams/fx/rings.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+800,
+800
+],
+"pivot": [
+400.0,
+400.0
+],
+"frames": 1,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "dream_scepter",
+"name": "glow",
+"files": [
+"PvP_Artifacts_07-12/10_Scepter_of_Dreams/fx/glow.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+800,
+800
+],
+"pivot": [
+400.0,
+400.0
+],
+"frames": 1,
+"step": 1,
+"k": 0.4
+},
+{
+"id": "dream_scepter",
+"name": "rays",
+"files": [
+"PvP_Artifacts_07-12/10_Scepter_of_Dreams/fx/rays.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+800,
+800
+],
+"pivot": [
+400.0,
+400.0
+],
+"frames": 1,
+"step": 1,
+"k": 0.4
+},
+{
+"id": "dream_scepter",
+"name": "scepter",
+"files": [
+"PvP_Artifacts_07-12/10_Scepter_of_Dreams/art/scepter.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+283,
+360
+],
+"pivot": [
+193,
+45
+],
+"frames": 1,
+"step": 1,
+"k": 1
+},
+{
+"id": "dream_scepter",
+"name": "cloud",
+"files": [
+"PvP_Artifacts_07-12/10_Scepter_of_Dreams/fx/cloud.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+1180,
+312
+],
+"pivot": [
+590.0,
+156.0
+],
+"frames": 1,
+"step": 1,
+"k": 0.5
+},
+{
+"id": "dream_scepter",
+"name": "sky",
+"files": [
+"PvP_Artifacts_07-12/10_Scepter_of_Dreams/fx/sky.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+1440,
+810
+],
+"pivot": [
+720.0,
+405.0
+],
+"frames": 1,
+"step": 1,
+"k": 0.5
+},
+{
+"id": "dream_scepter",
+"name": "shine",
+"files": [
+"PvP_Artifacts_07-12/10_Scepter_of_Dreams/fx/shine.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+256,
+256
+],
+"pivot": [
+128.0,
+128.0
+],
+"frames": 1,
+"step": 1,
+"k": 0.5
+},
+{
+"id": "dream_scepter",
+"name": "impact",
+"files": [
+"PvP_Artifacts_07-12/10_Scepter_of_Dreams/fx/impact_4x4.png"
+],
+"grid": [
+4,
+4
+],
+"cell": [
+384,
+384
+],
+"pivot": [
+192,
+192
+],
+"frames": 16,
+"step": 1,
+"k": 0.5
+},
+{
+"id": "dream_scepter",
+"name": "stars",
+"files": [
+"PvP_Artifacts_07-12/10_Scepter_of_Dreams/fx/Stun_Stars_6x5.png"
+],
+"grid": [
+6,
+5
+],
+"cell": [
+384,
+192
+],
+"pivot": [
+192,
+96
+],
+"frames": 30,
+"step": 2,
+"k": 0.5
+},
+{
+"id": "spellbook",
+"name": "art_book",
+"files": [
+"PvP_Artifacts_07-12/11_Spellbook/art/book.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+284,
+360
+],
+"pivot": [
+142,
+180
+],
+"frames": 1,
+"step": 1,
+"k": 0.75
+},
+{
+"id": "spellbook",
+"name": "art_right_base",
+"files": [
+"PvP_Artifacts_07-12/11_Spellbook/art/right_base.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+352,
+504
+],
+"pivot": [
+12,
+21
+],
+"frames": 1,
+"step": 1,
+"k": 0.75
+},
+{
+"id": "spellbook",
+"name": "art_left_base",
+"files": [
+"PvP_Artifacts_07-12/11_Spellbook/art/left_base.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+352,
+504
+],
+"pivot": [
+340,
+21
+],
+"frames": 1,
+"step": 1,
+"k": 0.75
+},
+{
+"id": "spellbook",
+"name": "art_left_page",
+"files": [
+"PvP_Artifacts_07-12/11_Spellbook/art/left_page.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+336,
+528
+],
+"pivot": [
+324,
+120
+],
+"frames": 1,
+"step": 1,
+"k": 0.75
+},
+{
+"id": "spellbook",
+"name": "art_page_1",
+"files": [
+"PvP_Artifacts_07-12/11_Spellbook/art/page_1.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+336,
+528
+],
+"pivot": [
+12,
+120
+],
+"frames": 1,
+"step": 1,
+"k": 0.75
+},
+{
+"id": "spellbook",
+"name": "flip_front_1",
+"files": [
+"PvP_Artifacts_07-12/11_Spellbook/flip/front_1.png"
+],
+"grid": [
+4,
+2
+],
+"cell": [
+336,
+528
+],
+"pivot": [
+12,
+120
+],
+"frames": 8,
+"step": 1,
+"k": 0.75
+},
+{
+"id": "spellbook",
+"name": "art_page_2",
+"files": [
+"PvP_Artifacts_07-12/11_Spellbook/art/page_2.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+336,
+528
+],
+"pivot": [
+12,
+120
+],
+"frames": 1,
+"step": 1,
+"k": 0.75
+},
+{
+"id": "spellbook",
+"name": "flip_front_2",
+"files": [
+"PvP_Artifacts_07-12/11_Spellbook/flip/front_2.png"
+],
+"grid": [
+4,
+2
+],
+"cell": [
+336,
+528
+],
+"pivot": [
+12,
+120
+],
+"frames": 8,
+"step": 1,
+"k": 0.75
+},
+{
+"id": "spellbook",
+"name": "art_page_3",
+"files": [
+"PvP_Artifacts_07-12/11_Spellbook/art/page_3.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+336,
+528
+],
+"pivot": [
+12,
+120
+],
+"frames": 1,
+"step": 1,
+"k": 0.75
+},
+{
+"id": "spellbook",
+"name": "flip_front_3",
+"files": [
+"PvP_Artifacts_07-12/11_Spellbook/flip/front_3.png"
+],
+"grid": [
+4,
+2
+],
+"cell": [
+336,
+528
+],
+"pivot": [
+12,
+120
+],
+"frames": 8,
+"step": 1,
+"k": 0.75
+},
+{
+"id": "spellbook",
+"name": "art_page_4",
+"files": [
+"PvP_Artifacts_07-12/11_Spellbook/art/page_4.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+336,
+528
+],
+"pivot": [
+12,
+120
+],
+"frames": 1,
+"step": 1,
+"k": 0.75
+},
+{
+"id": "spellbook",
+"name": "flip_front_4",
+"files": [
+"PvP_Artifacts_07-12/11_Spellbook/flip/front_4.png"
+],
+"grid": [
+4,
+2
+],
+"cell": [
+336,
+528
+],
+"pivot": [
+12,
+120
+],
+"frames": 8,
+"step": 1,
+"k": 0.75
+},
+{
+"id": "spellbook",
+"name": "art_page_5",
+"files": [
+"PvP_Artifacts_07-12/11_Spellbook/art/page_5.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+336,
+528
+],
+"pivot": [
+12,
+120
+],
+"frames": 1,
+"step": 1,
+"k": 0.75
+},
+{
+"id": "spellbook",
+"name": "flip_front_5",
+"files": [
+"PvP_Artifacts_07-12/11_Spellbook/flip/front_5.png"
+],
+"grid": [
+4,
+2
+],
+"cell": [
+336,
+528
+],
+"pivot": [
+12,
+120
+],
+"frames": 8,
+"step": 1,
+"k": 0.75
+},
+{
+"id": "spellbook",
+"name": "art_page_6",
+"files": [
+"PvP_Artifacts_07-12/11_Spellbook/art/page_6.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+336,
+528
+],
+"pivot": [
+12,
+120
+],
+"frames": 1,
+"step": 1,
+"k": 0.75
+},
+{
+"id": "spellbook",
+"name": "flip_front_6",
+"files": [
+"PvP_Artifacts_07-12/11_Spellbook/flip/front_6.png"
+],
+"grid": [
+4,
+2
+],
+"cell": [
+336,
+528
+],
+"pivot": [
+12,
+120
+],
+"frames": 8,
+"step": 1,
+"k": 0.75
+},
+{
+"id": "spellbook",
+"name": "flip_cover",
+"files": [
+"PvP_Artifacts_07-12/11_Spellbook/flip/cover.png"
+],
+"grid": [
+4,
+2
+],
+"cell": [
+336,
+528
+],
+"pivot": [
+12,
+120
+],
+"frames": 8,
+"step": 1,
+"k": 0.75
+},
+{
+"id": "spellbook",
+"name": "flip_back",
+"files": [
+"PvP_Artifacts_07-12/11_Spellbook/flip/back.png"
+],
+"grid": [
+4,
+2
+],
+"cell": [
+336,
+528
+],
+"pivot": [
+324,
+120
+],
+"frames": 8,
+"step": 1,
+"k": 0.75
+},
+{
+"id": "spellbook",
+"name": "art_gutter",
+"files": [
+"PvP_Artifacts_07-12/11_Spellbook/art/gutter.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+88,
+416
+],
+"pivot": [
+44,
+12
+],
+"frames": 1,
+"step": 1,
+"k": 0.75
+},
+{
+"id": "spellbook",
+"name": "fx_glow",
+"files": [
+"PvP_Artifacts_07-12/11_Spellbook/fx/glow.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+384,
+384
+],
+"pivot": [
+192,
+192
+],
+"frames": 1,
+"step": 1,
+"k": 0.75
+},
+{
+"id": "spellbook",
+"name": "fx_spark",
+"files": [
+"PvP_Artifacts_07-12/11_Spellbook/fx/spark.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+96,
+96
+],
+"pivot": [
+48,
+48
+],
+"frames": 1,
+"step": 1,
+"k": 0.75
+},
+{
+"id": "spellbook",
+"name": "fx_result_ring",
+"files": [
+"PvP_Artifacts_07-12/11_Spellbook/fx/result_ring.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+288,
+288
+],
+"pivot": [
+144,
+144
+],
+"frames": 1,
+"step": 1,
+"k": 0.75
+},
+{
+"id": "spellbook",
+"name": "fx_beam",
+"files": [
+"PvP_Artifacts_07-12/11_Spellbook/fx/beam.png"
+],
+"grid": [
+5,
+3
+],
+"cell": [
+288,
+448
+],
+"pivot": [
+208,
+46
+],
+"frames": 15,
+"step": 1,
+"k": 0.75
+},
+{
+"id": "spellbook",
+"name": "fx_landing",
+"files": [
+"PvP_Artifacts_07-12/11_Spellbook/fx/landing.png"
+],
+"grid": [
+3,
+4
+],
+"cell": [
+576,
+272
+],
+"pivot": [
+288,
+136
+],
+"frames": 12,
+"step": 1,
+"k": 0.75
+},
+{
+"id": "spellbook",
+"name": "dice_faces",
+"files": [
+"PvP_Artifacts_07-12/11_Spellbook/dice/faces.png"
+],
+"grid": [
+3,
+2
+],
+"cell": [
+256,
+256
+],
+"pivot": [
+128,
+128
+],
+"frames": 6,
+"step": 1,
+"k": 0.75
+},
+{
+"id": "chief_talisman",
+"name": "aura_back",
+"files": [
+"PvP_Artifacts_07-12/12_Chief_Talisman/fx/aura_back_1.png",
+"PvP_Artifacts_07-12/12_Chief_Talisman/fx/aura_back_2.png",
+"PvP_Artifacts_07-12/12_Chief_Talisman/fx/aura_back_3.png"
+],
+"grid": [
+4,
+3
+],
+"cell": [
+448,
+480
+],
+"pivot": [
+224,
+294
+],
+"frames": 36,
+"step": 3,
+"k": 0.5
+},
+{
+"id": "chief_talisman",
+"name": "aura_front",
+"files": [
+"PvP_Artifacts_07-12/12_Chief_Talisman/fx/aura_front_1.png",
+"PvP_Artifacts_07-12/12_Chief_Talisman/fx/aura_front_2.png",
+"PvP_Artifacts_07-12/12_Chief_Talisman/fx/aura_front_3.png"
+],
+"grid": [
+4,
+3
+],
+"cell": [
+320,
+160
+],
+"pivot": [
+160,
+58
+],
+"frames": 36,
+"step": 3,
+"k": 0.625
+},
+{
+"id": "chief_talisman",
+"name": "ignite",
+"files": [
+"PvP_Artifacts_07-12/12_Chief_Talisman/fx/ignite_1.png"
+],
+"grid": [
+4,
+3
+],
+"cell": [
+512,
+512
+],
+"pivot": [
+256,
+256
+],
+"frames": 12,
+"step": 1,
+"k": 0.5
+},
+{
+"id": "chief_talisman",
+"name": "impact",
+"files": [
+"PvP_Artifacts_07-12/12_Chief_Talisman/fx/impact_1.png"
+],
+"grid": [
+4,
+3
+],
+"cell": [
+512,
+512
+],
+"pivot": [
+256,
+256
+],
+"frames": 12,
+"step": 1,
+"k": 0.5
+},
+{
+"id": "chief_talisman",
+"name": "eyes",
+"files": [
+"PvP_Artifacts_07-12/12_Chief_Talisman/fx/eyes_1.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+288,
+224
+],
+"pivot": [
+144,
+142
+],
+"frames": 1,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "chief_talisman",
+"name": "dash",
+"files": [
+"PvP_Artifacts_07-12/12_Chief_Talisman/fx/dash_1.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+256,
+224
+],
+"pivot": [
+224,
+112
+],
+"frames": 1,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "chief_talisman",
+"name": "glow",
+"files": [
+"PvP_Artifacts_07-12/12_Chief_Talisman/fx/glow_1.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+256,
+256
+],
+"pivot": [
+128,
+128
+],
+"frames": 1,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "chief_talisman",
+"name": "spark",
+"files": [
+"PvP_Artifacts_07-12/12_Chief_Talisman/fx/spark_1.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+96,
+96
+],
+"pivot": [
+48,
+48
+],
+"frames": 1,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "chief_talisman",
+"name": "cell_ring",
+"files": [
+"PvP_Artifacts_07-12/12_Chief_Talisman/fx/cell_ring_1.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+256,
+256
+],
+"pivot": [
+128,
+128
+],
+"frames": 1,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "chief_talisman",
+"name": "talisman",
+"files": [
+"PvP_Artifacts_07-12/12_Chief_Talisman/art/talisman.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+316,
+360
+],
+"pivot": [
+158.0,
+180.0
+],
+"frames": 1,
+"step": 1,
+"k": 0.8
+},
+{
+"id": "void_lasso",
+"name": "helmet",
+"files": [
+"PvP_Artifacts_13_16/13_Helm_of_Doubt/fx/helmet_1.png",
+"PvP_Artifacts_13_16/13_Helm_of_Doubt/fx/helmet_2.png",
+"PvP_Artifacts_13_16/13_Helm_of_Doubt/fx/helmet_3.png"
+],
+"grid": [
+4,
+3
+],
+"cell": [
+448,
+448
+],
+"pivot": [
+224,
+224
+],
+"frames": 36,
+"step": 2,
+"k": 0.625
+},
+{
+"id": "void_lasso",
+"name": "impact",
+"files": [
+"PvP_Artifacts_13_16/13_Helm_of_Doubt/fx/impact_1.png"
+],
+"grid": [
+4,
+3
+],
+"cell": [
+512,
+512
+],
+"pivot": [
+256,
+256
+],
+"frames": 12,
+"step": 1,
+"k": 0.5
+},
+{
+"id": "void_lasso",
+"name": "target",
+"files": [
+"PvP_Artifacts_13_16/13_Helm_of_Doubt/fx/target_1.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+224,
+224
+],
+"pivot": [
+112,
+112
+],
+"frames": 1,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "void_lasso",
+"name": "ruby",
+"files": [
+"PvP_Artifacts_13_16/13_Helm_of_Doubt/fx/ruby_1.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+208,
+208
+],
+"pivot": [
+104,
+104
+],
+"frames": 1,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "void_lasso",
+"name": "trail",
+"files": [
+"PvP_Artifacts_13_16/13_Helm_of_Doubt/fx/trail_1.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+96,
+96
+],
+"pivot": [
+48,
+48
+],
+"frames": 1,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "void_lasso",
+"name": "lock",
+"files": [
+"PvP_Artifacts_13_16/13_Helm_of_Doubt/fx/lock_1.png"
+],
+"grid": [
+4,
+3
+],
+"cell": [
+288,
+288
+],
+"pivot": [
+144,
+144
+],
+"frames": 12,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "void_lasso",
+"name": "turn",
+"files": [
+"PvP_Artifacts_13_16/13_Helm_of_Doubt/fx/turn_1.png",
+"PvP_Artifacts_13_16/13_Helm_of_Doubt/fx/turn_2.png"
+],
+"grid": [
+4,
+3
+],
+"cell": [
+384,
+384
+],
+"pivot": [
+192,
+192
+],
+"frames": 24,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "black_king_rod",
+"name": "staff",
+"files": [
+"PvP_Artifacts_13_16/14_Black_Kings_Rod/fx/staff_1.png",
+"PvP_Artifacts_13_16/14_Black_Kings_Rod/fx/staff_2.png",
+"PvP_Artifacts_13_16/14_Black_Kings_Rod/fx/staff_3.png",
+"PvP_Artifacts_13_16/14_Black_Kings_Rod/fx/staff_4.png"
+],
+"grid": [
+4,
+3
+],
+"cell": [
+384,
+576
+],
+"pivot": [
+192,
+526
+],
+"frames": 48,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "black_king_rod",
+"name": "cracks",
+"files": [
+"PvP_Artifacts_13_16/14_Black_Kings_Rod/fx/cracks_1.png",
+"PvP_Artifacts_13_16/14_Black_Kings_Rod/fx/cracks_2.png"
+],
+"grid": [
+3,
+4
+],
+"cell": [
+640,
+216
+],
+"pivot": [
+320,
+108
+],
+"frames": 24,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "black_king_rod",
+"name": "impact",
+"files": [
+"PvP_Artifacts_13_16/14_Black_Kings_Rod/fx/impact_1.png",
+"PvP_Artifacts_13_16/14_Black_Kings_Rod/fx/impact_2.png"
+],
+"grid": [
+2,
+5
+],
+"cell": [
+960,
+384
+],
+"pivot": [
+480,
+192
+],
+"frames": 20,
+"step": 1,
+"k": 0.5
+},
+{
+"id": "black_king_rod",
+"name": "rays",
+"files": [
+"PvP_Artifacts_13_16/14_Black_Kings_Rod/fx/rays_1.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+512,
+512
+],
+"pivot": [
+256,
+256
+],
+"frames": 1,
+"step": 1,
+"k": 0.5
+},
+{
+"id": "black_king_rod",
+"name": "flash",
+"files": [
+"PvP_Artifacts_13_16/14_Black_Kings_Rod/fx/flash_1.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+512,
+512
+],
+"pivot": [
+256,
+256
+],
+"frames": 1,
+"step": 1,
+"k": 0.25
+},
+{
+"id": "black_king_rod",
+"name": "wave",
+"files": [
+"PvP_Artifacts_13_16/14_Black_Kings_Rod/fx/wave_1.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+1024,
+256
+],
+"pivot": [
+512,
+128
+],
+"frames": 1,
+"step": 1,
+"k": 1
+},
+{
+"id": "silence_sphere",
+"name": "orb",
+"files": [
+"PvP_Artifacts_13_16/15_Sphere_of_Silence/fx/orb_1.png",
+"PvP_Artifacts_13_16/15_Sphere_of_Silence/fx/orb_2.png",
+"PvP_Artifacts_13_16/15_Sphere_of_Silence/fx/orb_3.png",
+"PvP_Artifacts_13_16/15_Sphere_of_Silence/fx/orb_4.png"
+],
+"grid": [
+4,
+4
+],
+"cell": [
+512,
+512
+],
+"pivot": [
+256,
+263
+],
+"frames": 64,
+"step": 2,
+"k": 0.5
+},
+{
+"id": "silence_sphere",
+"name": "pointer",
+"files": [
+"PvP_Artifacts_13_16/15_Sphere_of_Silence/fx/pointer_1.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+192,
+192
+],
+"pivot": [
+96,
+96
+],
+"frames": 1,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "silence_sphere",
+"name": "trail",
+"files": [
+"PvP_Artifacts_13_16/15_Sphere_of_Silence/fx/trail_1.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+64,
+64
+],
+"pivot": [
+32,
+32
+],
+"frames": 1,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "silence_sphere",
+"name": "cell",
+"files": [
+"PvP_Artifacts_13_16/15_Sphere_of_Silence/fx/cell_1.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+320,
+304
+],
+"pivot": [
+160,
+174
+],
+"frames": 1,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "silence_sphere",
+"name": "wave",
+"files": [
+"PvP_Artifacts_13_16/15_Sphere_of_Silence/fx/wave_1.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+1024,
+1024
+],
+"pivot": [
+512,
+512
+],
+"frames": 1,
+"step": 1,
+"k": 0.5
+},
+{
+"id": "silence_sphere",
+"name": "paper",
+"files": [
+"PvP_Artifacts_13_16/15_Sphere_of_Silence/fx/paper.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+1440,
+810
+],
+"pivot": [
+720.0,
+405.0
+],
+"frames": 1,
+"step": 1,
+"k": 1
+},
+{
+"id": "joker_trap",
+"name": "cast",
+"files": [
+"PvP_Artifacts_13_16/16_Joker_Trap/fx/cast_1.png",
+"PvP_Artifacts_13_16/16_Joker_Trap/fx/cast_2.png"
+],
+"grid": [
+4,
+4
+],
+"cell": [
+512,
+512
+],
+"pivot": [
+256,
+422
+],
+"frames": 30,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "joker_trap",
+"name": "punch",
+"files": [
+"PvP_Artifacts_13_16/16_Joker_Trap/fx/punch_1.png",
+"PvP_Artifacts_13_16/16_Joker_Trap/fx/punch_2.png",
+"PvP_Artifacts_13_16/16_Joker_Trap/fx/punch_3.png",
+"PvP_Artifacts_13_16/16_Joker_Trap/fx/punch_4.png"
+],
+"grid": [
+4,
+4
+],
+"cell": [
+512,
+512
+],
+"pivot": [
+96,
+394
+],
+"frames": 51,
+"step": 2,
+"k": 0.625
+},
+{
+"id": "joker_trap",
+"name": "impact",
+"files": [
+"PvP_Artifacts_13_16/16_Joker_Trap/fx/impact_1.png"
+],
+"grid": [
+4,
+2
+],
+"cell": [
+384,
+384
+],
+"pivot": [
+192,
+192
+],
+"frames": 8,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "joker_trap",
+"name": "scatter",
+"files": [
+"PvP_Artifacts_13_16/16_Joker_Trap/fx/scatter_1.png"
+],
+"grid": [
+4,
+2
+],
+"cell": [
+256,
+256
+],
+"pivot": [
+128,
+128
+],
+"frames": 8,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "joker_trap",
+"name": "token",
+"files": [
+"PvP_Artifacts_13_16/16_Joker_Trap/fx/token.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+224,
+224
+],
+"pivot": [
+112,
+112
+],
+"frames": 1,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "joker_trap",
+"name": "ring",
+"files": [
+"PvP_Artifacts_13_16/16_Joker_Trap/fx/ring.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+304,
+304
+],
+"pivot": [
+152,
+152
+],
+"frames": 1,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "double_dragon",
+"name": "dragons",
+"files": [
+"PvP_Artifacts_17_20/17_Double_Dragon/fx/dragons_1.png",
+"PvP_Artifacts_17_20/17_Double_Dragon/fx/dragons_2.png",
+"PvP_Artifacts_17_20/17_Double_Dragon/fx/dragons_3.png"
+],
+"grid": [
+2,
+5
+],
+"cell": [
+1008,
+400
+],
+"pivot": [
+504,
+200
+],
+"frames": 30,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "double_dragon",
+"name": "impact",
+"files": [
+"PvP_Artifacts_17_20/17_Double_Dragon/fx/impact_1.png",
+"PvP_Artifacts_17_20/17_Double_Dragon/fx/impact_2.png"
+],
+"grid": [
+4,
+5
+],
+"cell": [
+512,
+336
+],
+"pivot": [
+256,
+168
+],
+"frames": 34,
+"step": 1,
+"k": 0.5
+},
+{
+"id": "double_dragon",
+"name": "number",
+"files": [
+"PvP_Artifacts_17_20/17_Double_Dragon/fx/number_1.png"
+],
+"grid": [
+3,
+2
+],
+"cell": [
+600,
+448
+],
+"pivot": [
+300,
+224
+],
+"frames": 6,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "double_dragon",
+"name": "banner",
+"files": [
+"PvP_Artifacts_17_20/17_Double_Dragon/fx/banner_1.png"
+],
+"grid": [
+1,
+8
+],
+"cell": [
+672,
+124
+],
+"pivot": [
+336,
+62
+],
+"frames": 8,
+"step": 1,
+"k": 0.8
+},
+{
+"id": "double_dragon",
+"name": "dice",
+"files": [
+"PvP_Artifacts_17_20/17_Double_Dragon/fx/dice.png"
+],
+"grid": [
+3,
+2
+],
+"cell": [
+512,
+512
+],
+"pivot": [
+256,
+256
+],
+"frames": 6,
+"step": 1,
+"k": 0.5
+},
+{
+"id": "double_dragon",
+"name": "halo",
+"files": [
+"PvP_Artifacts_17_20/17_Double_Dragon/fx/halo_1.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+480,
+480
+],
+"pivot": [
+240,
+240
+],
+"frames": 1,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "crown_of_power",
+"name": "crown_large",
+"files": [
+"PvP_Artifacts_17_20/18_Crown_of_Power_Demo/18_Crown_of_Power/fx/crown_large_1.png"
+],
+"grid": [
+4,
+4
+],
+"cell": [
+512,
+512
+],
+"pivot": [
+256,
+256
+],
+"frames": 16,
+"step": 2,
+"k": 0.625
+},
+{
+"id": "crown_of_power",
+"name": "crown_small",
+"files": [
+"PvP_Artifacts_17_20/18_Crown_of_Power_Demo/18_Crown_of_Power/fx/crown_small_1.png"
+],
+"grid": [
+8,
+4
+],
+"cell": [
+256,
+256
+],
+"pivot": [
+128,
+128
+],
+"frames": 32,
+"step": 2,
+"k": 0.625
+},
+{
+"id": "crown_of_power",
+"name": "chain_back",
+"files": [
+"PvP_Artifacts_17_20/18_Crown_of_Power_Demo/18_Crown_of_Power/fx/chain_back_1.png"
+],
+"grid": [
+8,
+6
+],
+"cell": [
+256,
+336
+],
+"pivot": [
+128,
+265
+],
+"frames": 48,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "crown_of_power",
+"name": "chain_front",
+"files": [
+"PvP_Artifacts_17_20/18_Crown_of_Power_Demo/18_Crown_of_Power/fx/chain_front_1.png"
+],
+"grid": [
+8,
+6
+],
+"cell": [
+256,
+336
+],
+"pivot": [
+128,
+265
+],
+"frames": 48,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "crown_of_power",
+"name": "lock",
+"files": [
+"PvP_Artifacts_17_20/18_Crown_of_Power_Demo/18_Crown_of_Power/fx/lock_1.png"
+],
+"grid": [
+6,
+4
+],
+"cell": [
+216,
+216
+],
+"pivot": [
+108,
+108
+],
+"frames": 24,
+"step": 2,
+"k": 0.625
+},
+{
+"id": "crown_of_power",
+"name": "foot_light",
+"files": [
+"PvP_Artifacts_17_20/18_Crown_of_Power_Demo/18_Crown_of_Power/fx/foot_light_1.png"
+],
+"grid": [
+4,
+3
+],
+"cell": [
+396,
+158
+],
+"pivot": [
+198,
+85
+],
+"frames": 12,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "crown_of_power",
+"name": "click",
+"files": [
+"PvP_Artifacts_17_20/18_Crown_of_Power_Demo/18_Crown_of_Power/fx/click_1.png"
+],
+"grid": [
+6,
+3
+],
+"cell": [
+336,
+336
+],
+"pivot": [
+168,
+168
+],
+"frames": 18,
+"step": 1,
+"k": 0.5
+},
+{
+"id": "crown_of_power",
+"name": "aura",
+"files": [
+"PvP_Artifacts_17_20/18_Crown_of_Power_Demo/18_Crown_of_Power/fx/aura.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+480,
+500
+],
+"pivot": [
+240,
+433
+],
+"frames": 1,
+"step": 1,
+"k": 0.5
+},
+{
+"id": "crown_of_power",
+"name": "seal",
+"files": [
+"PvP_Artifacts_17_20/18_Crown_of_Power_Demo/18_Crown_of_Power/fx/seal.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+480,
+500
+],
+"pivot": [
+240,
+433
+],
+"frames": 1,
+"step": 1,
+"k": 0.5
+},
+{
+"id": "crown_of_power",
+"name": "ring",
+"files": [
+"PvP_Artifacts_17_20/18_Crown_of_Power_Demo/18_Crown_of_Power/fx/ring.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+202,
+202
+],
+"pivot": [
+101,
+101
+],
+"frames": 1,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "voodoo_doll",
+"name": "doll",
+"files": [
+"PvP_Artifacts_17_20/19_Voodoo_Doll_Demo/19_Voodoo_Doll/fx/doll.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+896,
+912
+],
+"pivot": [
+448,
+456
+],
+"frames": 1,
+"step": 1,
+"k": 0.7
+},
+{
+"id": "voodoo_doll",
+"name": "pin",
+"files": [
+"PvP_Artifacts_17_20/19_Voodoo_Doll_Demo/19_Voodoo_Doll/fx/pin.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+240,
+112
+],
+"pivot": [
+44,
+56
+],
+"frames": 1,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "voodoo_doll",
+"name": "aura",
+"files": [
+"PvP_Artifacts_17_20/19_Voodoo_Doll_Demo/19_Voodoo_Doll/fx/aura.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+512,
+512
+],
+"pivot": [
+256.0,
+256.0
+],
+"frames": 1,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "voodoo_doll",
+"name": "glow",
+"files": [
+"PvP_Artifacts_17_20/19_Voodoo_Doll_Demo/19_Voodoo_Doll/fx/glow.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+320,
+320
+],
+"pivot": [
+160.0,
+160.0
+],
+"frames": 1,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "voodoo_doll",
+"name": "star",
+"files": [
+"PvP_Artifacts_17_20/19_Voodoo_Doll_Demo/19_Voodoo_Doll/fx/star.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+64,
+64
+],
+"pivot": [
+32.0,
+32.0
+],
+"frames": 1,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "voodoo_doll",
+"name": "ground",
+"files": [
+"PvP_Artifacts_17_20/19_Voodoo_Doll_Demo/19_Voodoo_Doll/fx/ground.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+384,
+128
+],
+"pivot": [
+192.0,
+64.0
+],
+"frames": 1,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "voodoo_doll",
+"name": "ban",
+"files": [
+"PvP_Artifacts_17_20/19_Voodoo_Doll_Demo/19_Voodoo_Doll/fx/ban.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+256,
+256
+],
+"pivot": [
+128.0,
+128.0
+],
+"frames": 1,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "voodoo_doll",
+"name": "flash",
+"files": [
+"PvP_Artifacts_17_20/19_Voodoo_Doll_Demo/19_Voodoo_Doll/fx/flash.png"
+],
+"grid": [
+4,
+3
+],
+"cell": [
+256,
+256
+],
+"pivot": [
+128,
+128
+],
+"frames": 12,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "clan_harpoon",
+"name": "harpoon",
+"files": [
+"PvP_Artifacts_17_20/20_Clan_Harpoon_Demo/20_Clan_Harpoon/fx/harpoon.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+896,
+896
+],
+"pivot": [
+307,
+338
+],
+"frames": 1,
+"step": 1,
+"k": 0.5
+},
+{
+"id": "clan_harpoon",
+"name": "barrel",
+"files": [
+"PvP_Artifacts_17_20/20_Clan_Harpoon_Demo/20_Clan_Harpoon/fx/barrel.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+704,
+672
+],
+"pivot": [
+139,
+138
+],
+"frames": 1,
+"step": 1,
+"k": 0.5
+},
+{
+"id": "clan_harpoon",
+"name": "point",
+"files": [
+"PvP_Artifacts_17_20/20_Clan_Harpoon_Demo/20_Clan_Harpoon/fx/point.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+384,
+288
+],
+"pivot": [
+307,
+202
+],
+"frames": 1,
+"step": 1,
+"k": 0.5
+},
+{
+"id": "clan_harpoon",
+"name": "glow",
+"files": [
+"PvP_Artifacts_17_20/20_Clan_Harpoon_Demo/20_Clan_Harpoon/fx/glow.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+256,
+256
+],
+"pivot": [
+128.0,
+128.0
+],
+"frames": 1,
+"step": 1,
+"k": 0.5
+},
+{
+"id": "clan_harpoon",
+"name": "star",
+"files": [
+"PvP_Artifacts_17_20/20_Clan_Harpoon_Demo/20_Clan_Harpoon/fx/star.png"
+],
+"grid": [
+1,
+1
+],
+"cell": [
+64,
+64
+],
+"pivot": [
+32.0,
+32.0
+],
+"frames": 1,
+"step": 1,
+"k": 0.5
+},
+{
+"id": "clan_harpoon",
+"name": "vine",
+"files": [
+"PvP_Artifacts_17_20/20_Clan_Harpoon_Demo/20_Clan_Harpoon/fx/vine.png"
+],
+"grid": [
+5,
+4
+],
+"cell": [
+384,
+160
+],
+"pivot": [
+24,
+80
+],
+"frames": 20,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "clan_harpoon",
+"name": "wrap_back",
+"files": [
+"PvP_Artifacts_17_20/20_Clan_Harpoon_Demo/20_Clan_Harpoon/fx/wrap_back.png"
+],
+"grid": [
+5,
+4
+],
+"cell": [
+352,
+192
+],
+"pivot": [
+176,
+96
+],
+"frames": 18,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "clan_harpoon",
+"name": "wrap_front",
+"files": [
+"PvP_Artifacts_17_20/20_Clan_Harpoon_Demo/20_Clan_Harpoon/fx/wrap_front.png"
+],
+"grid": [
+5,
+4
+],
+"cell": [
+352,
+192
+],
+"pivot": [
+176,
+96
+],
+"frames": 18,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "clan_harpoon",
+"name": "flash",
+"files": [
+"PvP_Artifacts_17_20/20_Clan_Harpoon_Demo/20_Clan_Harpoon/fx/flash.png"
+],
+"grid": [
+4,
+4
+],
+"cell": [
+320,
+320
+],
+"pivot": [
+160,
+160
+],
+"frames": 16,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "clan_harpoon",
+"name": "leaves",
+"files": [
+"PvP_Artifacts_17_20/20_Clan_Harpoon_Demo/20_Clan_Harpoon/fx/leaves.png"
+],
+"grid": [
+4,
+4
+],
+"cell": [
+384,
+224
+],
+"pivot": [
+192,
+110
+],
+"frames": 16,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "clan_harpoon",
+"name": "gold_streak",
+"files": [
+"PvP_Artifacts_17_20/20_Clan_Harpoon_Demo/20_Clan_Harpoon/fx/gold_streak.png"
+],
+"grid": [
+5,
+5
+],
+"cell": [
+384,
+256
+],
+"pivot": [
+362,
+121.5
+],
+"frames": 24,
+"step": 1,
+"k": 0.625
+},
+{
+"id": "clan_harpoon",
+"name": "green_streak",
+"files": [
+"PvP_Artifacts_17_20/20_Clan_Harpoon_Demo/20_Clan_Harpoon/fx/green_streak.png"
+],
+"grid": [
+5,
+5
+],
+"cell": [
+384,
+256
+],
+"pivot": [
+362,
+121.5
+],
+"frames": 24,
+"step": 1,
+"k": 0.625
+}
+]

@@ -84,17 +84,6 @@ func fx_ring(idx: int, step: int, color: Color, size: float, duration: float) ->
 	if not board._fast_mode():
 		board.fx.ring(board.players[idx].route[step], color, size, duration)
 
-func fx_bolt(from_idx: int, to_idx: int, color: Color) -> void:
-	_log("fx_bolt", [from_idx, to_idx, color.to_html()])
-	if not board._fast_mode():
-		var a = board.players[from_idx]
-		var b = board.players[to_idx]
-		board.fx.bolt(a.route[a.step], b.route[b.step], color)
-
-func fx_projectile(from_idx: int, to_idx: int, color: Color) -> void:
-	_log("fx_projectile", [from_idx, to_idx, color.to_html()])
-	board._fx_projectile(from_idx, to_idx, color)
-
 func cell_shot(idx: int, opp_idx: int) -> void:
 	_log("cell_shot", [idx, opp_idx])
 	if board.world_animator != null:
@@ -105,6 +94,10 @@ func cell_shot(idx: int, opp_idx: int) -> void:
 func mantle(value: int) -> void:
 	_log("mantle", [value])
 	await board._play_mantle(value)
+
+func relic(id: String, idx: int, data: Dictionary = {}) -> void:
+	_log("relic", [id, idx, data])
+	await board._play_relic(id, idx, data)
 
 func shield(victim_idx: int, source_idx: int, with_arrow: bool) -> void:
 	_log("shield", [victim_idx, source_idx, with_arrow])
@@ -181,7 +174,9 @@ func swap_jumps(idx: int, step_a: int, step_b: int) -> void:
 	_log("swap_jumps", [idx, step_a, step_b])
 	var p = board.players[idx]
 	var opp = board.players[1 - idx]
-	board._fx_projectile(idx, 1 - idx, Color("#7FC36B"))
+	if not board._fast_mode():
+		await board._play_relic("clan_harpoon", idx, {"a": step_a, "b": step_b})
+		return
 	# оба переходят одновременно: сначала свои движения, потом общее ожидание
 	var pending: Array = [2]
 	var done := func(): pending[0] -= 1
@@ -202,12 +197,6 @@ func show_turn_roll(idx: int, shown_rolls: Array, chosen_raw: int, doubled: bool
 	if board.dice_overlay != null:
 		var p = board.players[idx]
 		await board.dice_overlay.show_turn_roll(p.display_name(), board._token_color(p), shown_rolls, chosen_raw, doubled, p.dice_modifier, result)
-
-func show_double(idx: int, raw: int, result: int) -> void:
-	_log("show_double", [idx, raw, result])
-	if board.dice_overlay != null:
-		var p = board.players[idx]
-		await board.dice_overlay.show_double(p.display_name(), board._token_color(p), raw, p.dice_modifier, result)
 
 func show_duel(a_idx: int, roll_a: int, b_idx: int, roll_b: int, title: String) -> void:
 	_log("show_duel", [a_idx, roll_a, b_idx, roll_b, title])

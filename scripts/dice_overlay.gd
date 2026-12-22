@@ -189,27 +189,6 @@ func show_turn_roll(player_name: String, accent_color: Color, rolls: Array, raw:
 	await _hold(HOLD_TURN)
 	await _fade_out(stage)
 
-# «Двойной дракон»: выпавшая грань посреди поля вздрагивает и удваивается
-func show_double(player_name: String, accent_color: Color, raw: int, modifier: int, final_val: int) -> void:
-	if fast_mode or not is_inside_tree():
-		return
-	_live += 1
-	var stage: Control = _make_stage(player_name, accent_color)
-	var d: DieView = _make_die(stage, raw)
-	if d.sprite is AnimatedSprite2D:
-		(d.sprite as AnimatedSprite2D).frame = FRAMES - 1
-	else:
-		(d.sprite as FallbackDie).set_value(d.value)
-	d.root.position = arena_rect().get_center()
-	d.root.visible = true
-	d.glow.strength = 1.0
-	var tw := d.root.create_tween()
-	tw.tween_property(d.root, "scale", Vector2.ONE * 1.3, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.tween_property(d.root, "scale", Vector2.ONE, 0.2)
-	_show_result(stage, "×2%s = %d" % ["  (%+d)" % modifier if modifier != 0 else "", final_val], GOLD)
-	await _hold(HOLD_TURN)
-	await _fade_out(stage)
-
 # Поединок: два кубика вылетают навстречу, сталкиваются, у каждого — бирка игрока
 func show_duel_roll(name_a: String, color_a: Color, roll_a: int, name_b: String, color_b: Color, roll_b: int, is_tie: bool, title: String = "") -> void:
 	if title.is_empty():

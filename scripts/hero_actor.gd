@@ -33,6 +33,7 @@ var facing_left: bool = false
 var is_active: bool = false
 var has_shield: bool = false
 var is_stunned: bool = false
+var quiet: bool = false # идёт показ артефакта: стрелка хода не спорит с ним
 var has_guard: bool = false
 var has_shadow: bool = false
 var state: int = State.IDLE
@@ -49,6 +50,8 @@ var _medal: Sprite2D
 var _anim: AnimatedSprite2D
 var _highlight: HeroHighlight # кольцо и контур цвета игрока
 var _over: Node2D # ауры и вспышки поверх героя
+var _marks_back: RelicStatus # долгие следы артефактов: кольцо, дымка, звёзды, запрет
+var _marks_front: RelicStatus
 var _time: float = 0.0
 var _pair_scale: float = 1.0
 var _pair_scale_target: float = 1.0
@@ -101,11 +104,16 @@ func _init() -> void:
 	_highlight.name = "Highlight"
 	_highlight.position = Vector2(0, GROUND_Y)
 	add_child(_highlight) # под телом героя
+	_marks_back = RelicStatus.new()
+	_marks_back.behind = true
+	add_child(_marks_back)
 	add_child(_body)
 	_over = Over.new()
 	(_over as Over).actor = self
 	_over.name = "Over"
 	add_child(_over)
+	_marks_front = RelicStatus.new()
+	add_child(_marks_front)
 
 # hero_id пуст — герой ещё не выбран (драфт): рисуется фишка игрока
 func configure(p_hero_id: String, p_color: Color, fallback_token: Texture2D) -> void:
@@ -238,6 +246,11 @@ func set_statuses(shield: bool, stunned: bool, guard: bool, shadow: bool, active
 			play_idle()
 	queue_redraw()
 	_over.queue_redraw()
+
+# Следы артефактов: модификатор броска, пропуск хода, запрет артефактов
+func set_marks(die_mod: int, stunned: bool, banned: bool) -> void:
+	_marks_back.set_marks(die_mod, stunned, banned)
+	_marks_front.set_marks(die_mod, stunned, banned)
 
 # Двое на одной клетке: сдвиг, множитель размера; instant — без плавного перехода
 func set_pair_offset(shift: Vector2, scale_mul: float, instant: bool) -> void:
@@ -524,7 +537,7 @@ func _draw_ellipse(c: Vector2, r: Vector2, color: Color, filled: bool, width: fl
 func _draw_over(o: Node2D) -> void:
 	var tall: bool = uses_sprites()
 	var c := Vector2(0, -42.0 if tall else MEDAL_Y)
-	if is_active and visible: # стрелка над героем, чей сейчас ход
+	if is_active and visible and not quiet: # стрелка над героем, чей сейчас ход
 		_draw_turn_arrow(o, Vector2(0, (-96.0 if tall else -52.0) - (12.0 if is_stunned else 0.0) + 4.0 * sin(_time * 4.0)))
 	var shield_r: float = 40.0 if tall else 34.0
 	var guard_r: float = 44.0 if tall else 38.0
@@ -540,11 +553,6 @@ func _draw_over(o: Node2D) -> void:
 		for k in 3:
 			var ang: float = deg_to_rad(-140 + k * 50)
 			o.draw_line(c + Vector2(cos(ang), sin(ang)) * (guard_r - 4.0), c + Vector2(cos(ang), sin(ang)) * (guard_r + 5.0), Color(GOLD, 0.95), 3.0)
-	if is_stunned:
-		var top := Vector2(0, c.y - (46.0 if tall else 36.0))
-		for i in 3:
-			var a: float = _time * 3.0 + i * TAU / 3.0
-			_draw_star(o, top + Vector2(cos(a) * 18.0, sin(a) * 5.0), 8.0, GOLD)
 	if _flash_a > 0.0:
 		o.draw_circle(c, _flash_r, Color(_flash_color, _flash_a * 0.5))
 		o.draw_arc(c, _flash_r, 0.0, TAU, 40, Color(_flash_color, _flash_a), 3.0, true)
@@ -557,11 +565,3 @@ func _draw_turn_arrow(o: Node2D, at: Vector2) -> void:
 	o.draw_colored_polygon(pts, _highlight.team)
 	pts.append(pts[0])
 	o.draw_polyline(pts, Color(0.02, 0.03, 0.08), 3.0, true)
-
-func _draw_star(o: Node2D, at: Vector2, r: float, color: Color) -> void:
-	var pts := PackedVector2Array()
-	for i in 8:
-		var rr: float = r if i % 2 == 0 else r * 0.4
-		var a: float = -PI / 2.0 + i * PI / 4.0
-		pts.append(at + Vector2(cos(a), sin(a)) * rr)
-	o.draw_colored_polygon(pts, color)

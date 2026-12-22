@@ -63,7 +63,9 @@ static func artifact_negated(ctx: RulesContext, actor_idx: int, aid: String) -> 
 		ctx.view.event(I18n.t("log.cancelled") % [GameData.artifact_name(ans), aname])
 		if ans == "hero_shield":
 			await ctx.view.shield(victim_idx, actor_idx, aid == "diamond_arrow")
-		await ctx.view.pause(0.8)
+			await ctx.view.pause(0.8)
+		else:
+			await ctx.view.relic("black_king_rod", victim_idx)
 		return true
 	return false
 

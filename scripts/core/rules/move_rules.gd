@@ -162,14 +162,14 @@ static func arrive_at_cell(ctx: RulesContext, player_idx: int, chain_depth: int 
 		if trap["cell"] == p.step and trap["owner"] != player_idx:
 			TrapRules.remove(ctx, trap)
 			ctx.state.count_stat("traps_triggered", player_idx)
-			ctx.view.fx_flash(player_idx, p.step, Color("#FF7A59") if trap["kind"] == "skeleton" else Color("#C58CFF"), 40.0, 0.4)
-			ctx.view.hero_hit(player_idx, trap["kind"] == "joker")
 			if trap["kind"] == "joker":
 				p.skip_turns += 2
 				ctx.view.event(I18n.t("log.joker") % [p.step, p.display_name()])
 				print("Ловушка Джокера на %d: %s +2 пропуска" % [p.step, p.display_name()])
-				await ctx.view.pause(0.8)
+				await ctx.view.relic("joker_hit", player_idx)
 				break # герой остаётся на клетке: эффекты клетки и чудища ниже тоже срабатывают
+			ctx.view.fx_flash(player_idx, p.step, Color("#FF7A59"), 40.0, 0.4)
+			ctx.view.hero_hit(player_idx)
 			ctx.view.event(I18n.t("log.skeleton") % [p.step, p.display_name()])
 			print("Скелет-ловушка на %d отбросил %s на -2" % [p.step, p.display_name()])
 			await ctx.view.pause(0.75)
@@ -207,7 +207,7 @@ static func swap_places(ctx: RulesContext, player_idx: int) -> void:
 	var a: int = p.step # клетка того, кто играет
 	var b: int = opp.step # клетка соперника
 	await ctx.view.zoom_begin(player_idx)
-	await ctx.view.swap_jumps(player_idx, a, b) # снаряд и одновременный прыжок обоих
+	await ctx.view.swap_jumps(player_idx, a, b) # гарпун: оба героя меняются местами одновременно
 	p.step = b
 	opp.step = a
 	ctx.view.event(I18n.t("log.moved") % [p.display_name(), a, b])

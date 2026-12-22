@@ -21,19 +21,6 @@ class Shape extends Node2D:
 				draw_circle(Vector2.ZERO, radius * (0.4 + 0.9 * p), Color(color, 0.55 * fade))
 			"ring":
 				draw_arc(Vector2.ZERO, radius * (0.3 + 1.2 * p), 0.0, TAU, 48, Color(color, fade), 5.0 * fade + 1.0, true)
-			"beam":
-				var tip: Vector2 = target * minf(p * 1.6, 1.0)
-				var tail: Vector2 = target * maxf(p * 1.6 - 0.35, 0.0)
-				draw_line(tail, tip, Color(color, 0.9), 6.0 * (1.0 - p * 0.5), true)
-				draw_circle(tip, 7.0, Color(1, 1, 1, 0.9))
-			"bolt": # зигзаг-молния
-				var pts := PackedVector2Array([Vector2.ZERO])
-				var normal: Vector2 = target.orthogonal().normalized()
-				for i in range(1, 7):
-					var t: float = i / 6.0
-					pts.append(target * t + normal * (sin(i * 12.9 + p * 30.0) * 14.0 if i < 6 else 0.0))
-				draw_polyline(pts, Color(color, fade + 0.15), 5.0, true)
-				draw_polyline(pts, Color(1, 1, 1, fade), 2.0, true)
 			"dust":
 				for i in 3:
 					var a: float = PI + i * PI / 2.0 - PI / 4.0
@@ -71,12 +58,6 @@ func flash(at: Vector2, color: Color, radius: float = 36.0, duration: float = 0.
 
 func ring(at: Vector2, color: Color, radius: float = 60.0, duration: float = 0.5) -> void:
 	_spawn("ring", at, color, radius, duration)
-
-func beam(from: Vector2, to: Vector2, color: Color, duration: float = 0.35) -> void:
-	_spawn("beam", from, color, 0.0, duration, to - from)
-
-func bolt(from: Vector2, to: Vector2, color: Color, duration: float = 0.4) -> void:
-	_spawn("bolt", from, color, 0.0, duration, to - from)
 
 func dust(at: Vector2) -> void:
 	_spawn("dust", at, Color("#E9D9B0"), 0.0, 0.3)

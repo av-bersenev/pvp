@@ -59,7 +59,8 @@ static func _offer_spellbook(ctx: RulesContext, player_idx: int, raw: int) -> in
 		if ctx.state.roll_artifact != "spellbook":
 			continue # соперник отменил Книгу
 		var old: int = raw
-		raw = await _throw(ctx, player_idx, true)
+		raw = ctx.base_roll()
+		await ctx.view.relic("spellbook", player_idx, {"from": old, "to": raw, "total": total(p, raw), "mod": p.dice_modifier})
 		ctx.view.event(I18n.t("log.spellbook") % [p.display_name(), old, raw])
 		print("Книга заклинаний: %s перебросил %d -> %d" % [p.display_name(), old, raw])
 	return raw
@@ -75,7 +76,7 @@ static func _offer_double_dragon(ctx: RulesContext, player_idx: int, raw: int) -
 		return raw
 	ctx.view.event(I18n.t("log.double") % [p.display_name(), raw * 2])
 	print("Двойной дракон: %s удвоил бросок до %d" % [p.display_name(), raw * 2])
-	await ctx.view.show_double(player_idx, raw, total(p, raw * 2))
+	await ctx.view.relic("double_dragon", player_idx, {"raw": raw, "total": total(p, raw * 2), "mod": p.dice_modifier})
 	return raw * 2
 
 # Реактивная способность Фатиха у противника бросающего. true — бросок надо повторить

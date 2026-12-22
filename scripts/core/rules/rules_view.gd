@@ -56,16 +56,14 @@ func fx_flash(_idx: int, _step: int, _color: Color, _size: float, _duration: flo
 func fx_ring(_idx: int, _step: int, _color: Color, _size: float, _duration: float) -> void:
 	pass
 
-func fx_bolt(_from_idx: int, _to_idx: int, _color: Color) -> void:
-	pass
-
-func fx_projectile(_from_idx: int, _to_idx: int, _color: Color) -> void:
-	pass
-
 func cell_shot(_idx: int, _opp_idx: int) -> void: # катапульта на клетке 53 и баллиста на 75
 	pass
 
 func mantle(_value: int) -> void: # async
+	pass
+
+# async: показ артефакта 07–20 целиком, с ударом по герою. idx — кто сыграл (у "joker_hit" — кто наступил на ловушку)
+func relic(_id: String, _idx: int, _data: Dictionary = {}) -> void:
 	pass
 
 func shield(_victim_idx: int, _source_idx: int, _with_arrow: bool) -> void: # async
@@ -114,9 +112,6 @@ func swap_jumps(_idx: int, _step_a: int, _step_b: int) -> void: # async: оба 
 
 # --- кубики и итоги ---
 func show_turn_roll(_idx: int, _shown_rolls: Array, _chosen_raw: int, _doubled: bool, _result: int) -> void: # async
-	pass
-
-func show_double(_idx: int, _raw: int, _result: int) -> void: # async: «Двойной дракон» удвоил выпавшее
 	pass
 
 func show_duel(_a_idx: int, _roll_a: int, _b_idx: int, _roll_b: int, _title: String) -> void: # async
