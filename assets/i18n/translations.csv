@@ -434,7 +434,7 @@ artifact.silence_sphere.desc,"После броска противника: от
 artifact.hero_shield.name,Щит героя,Hero's Shield
 artifact.hero_shield.desc,"Отражает атаку чудища, направленное действие артефакта или способность героя противника. В свой ход включает защиту заранее, в чужой — играется в ответ.","Blocks a monster attack, a targeted artifact or the opponent's hero ability. On your turn it raises protection in advance, on theirs it is played in reply."
 artifact.void_lasso.name,Шлем сомнений,Helm of Doubt
-artifact.void_lasso.desc,"В ответ на атаку чудища: атака уходит на противника, он пропускает 2 или 3 хода на своей клетке.","In reply to a monster attack: it hits the opponent instead, who skips 2 or 3 turns on their cell."
+artifact.void_lasso.desc,"В ответ на атаку чудища: атака уходит на противника, он пропускает 2 хода на своей клетке.","In reply to a monster attack: it hits the opponent instead, who skips 2 turns on their cell."
 artifact.black_king_rod.name,Жезл чёрного короля,Black King's Rod
 artifact.black_king_rod.desc,В ответ на артефакт противника: отмени его действие.,In reply to the opponent's artifact: cancel its effect.
 hero.charlie.name,"Чарли, Рассекающий Ветер (пёс)","Charlie, Wind Cleaver (Hound)"

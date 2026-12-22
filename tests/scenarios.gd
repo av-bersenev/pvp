@@ -894,7 +894,7 @@ func _t_stage4_reactions() -> void:
 	_choices(["void_lasso"])
 	await board._move_player_to(0, 83)
 	await board._end_turn()
-	_check(p0.skip_turns == 0 and p1.skip_turns == 3, "Король Бездны: противник пропускает 3 хода")
+	_check(p0.skip_turns == 0 and p1.skip_turns == 2, "Король Бездны через Шлем: противник пропускает 2 хода, а не 3")
 	_setup(40, 50)
 	_give(0, "void_lasso")
 	_choices(["void_lasso"])

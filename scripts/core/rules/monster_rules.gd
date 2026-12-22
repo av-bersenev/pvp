@@ -25,6 +25,7 @@ static func attack(ctx: RulesContext, player_idx: int, monster_id: String) -> vo
 		return
 	if reaction == "redirected":
 		ctx.state.count_stat("monster_hits", 1 - player_idx)
+		skip = GameData.HELM_SKIP # не зависит от чудища
 		opp.skip_turns += skip
 		ctx.impact(1 - player_idx, "skip", skip)
 		ctx.view.event(I18n.t("log.lasso") % [GameData.monster_name(monster_id), opp.display_name(), skip])
