@@ -465,6 +465,9 @@ monster.spider.name,Паук-Сапиенс,Spider-Sapiens
 monster.ash_born.name,Рождённый в пепле,Ash-Born
 monster.abyss_king.name,Король Бездны,King of the Abyss
 pause.summary,Итоги матча,Match Summary
+hud.opponent,Соперник,Opponent
+hud.inventory,Инвентарь,Inventory
+hud.artifacts,Артефакты,Artifacts
 hud.results,Итоги,Results
 cell.start_short,СТАРТ,START
 hud.map_view,Карта,Map

@@ -135,6 +135,8 @@ class DieView extends RefCounted:
 	var tilt: float = 0.0
 	var tag: Control = null
 
+var free_field: Callable = Callable() # даёт игра: видимая часть поля между плашками HUD
+
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -218,6 +220,8 @@ func show_duel_roll(name_a: String, color_a: Color, roll_a: int, name_b: String,
 # Видимая область поля: соседний SubViewportContainer карты (HUD отодвигает его от карточек игроков сверху
 # и ленты событий снизу); без него — весь оверлей. Оверлей растянут на весь родитель, координаты совпадают.
 func field_rect() -> Rect2:
+	if free_field.is_valid():
+		return free_field.call()
 	var parent: Node = get_parent()
 	if parent != null:
 		for c in parent.get_children():

@@ -31,27 +31,27 @@ func _init() -> void:
 	_label(theme, "HudTitle", bold, 44, CREAM, SHADOW)
 	_label(theme, "HudRollText", bold, 42, INK, Color(1, 0.93, 0.65, 0.55))
 
-	# Круглые кнопки: золотая рамка поверх тёмного контура (контур — тенью без смещения)
-	_buttons(theme, "HudRoundButton", NAVY, GOLD, 5, 64)
-	# Главная кнопка: заливку-градиент и фаску рисует hud_button.gd
-	_buttons(theme, "HudRollButton", Color("#E5A838"), GOLD_DARK, 4, 64)
-
-	var banner := _box(NAVY, GOLD, 3, 20)
-	banner.corner_detail = 1 # скошенные углы
-	theme.set_type_variation("HudBanner", "Panel")
-	theme.set_stylebox("panel", "HudBanner", banner)
-
-	var avatar := _box(NAVY, GOLD, 6, 64)
-	theme.set_type_variation("HudMedallion", "Panel")
-	theme.set_stylebox("panel", "HudMedallion", avatar)
-
-	var parchment := _box(PARCHMENT, OUTLINE, 3, 14)
-	parchment.draw_center = false
-	parchment.set_border_width_all(14)
-	parchment.border_color = PARCHMENT
-	parchment.shadow_size = 0
-	theme.set_type_variation("HudParchment", "Panel")
-	theme.set_stylebox("panel", "HudParchment", parchment)
+	# Верхние кнопки: рамка дизайнера (tools/cut_hud_art.gd), надпись рисует игра
+	theme.set_type_variation("HudPlateButton", "Button")
+	for state in ["normal", "hover", "pressed", "disabled"]:
+		var st := StyleBoxTexture.new()
+		st.texture = load("res://assets/art/ui/hud/plate.png")
+		st.set_texture_margin(SIDE_LEFT, 50)
+		st.set_texture_margin(SIDE_RIGHT, 50)
+		st.set_texture_margin(SIDE_TOP, 44)
+		st.set_texture_margin(SIDE_BOTTOM, 44)
+		st.content_margin_left = 26
+		st.content_margin_right = 24
+		st.content_margin_top = 8
+		st.content_margin_bottom = 8
+		st.modulate_color = {"hover": Color(1.2, 1.2, 1.2), "pressed": Color(0.75, 0.75, 0.75)}.get(state, Color.WHITE)
+		theme.set_stylebox(state, "HudPlateButton", st)
+	theme.set_stylebox("focus", "HudPlateButton", StyleBoxEmpty.new())
+	theme.set_font("font", "HudPlateButton", bold)
+	theme.set_font_size("font_size", "HudPlateButton", 34)
+	theme.set_constant("h_separation", "HudPlateButton", 10)
+	for state in ["font_color", "font_hover_color", "font_pressed_color"]:
+		theme.set_color(state, "HudPlateButton", CREAM)
 
 	var err := ResourceSaver.save(theme, "res://assets/ui/hud_theme.tres")
 	print("hud_theme.tres: ", error_string(err))

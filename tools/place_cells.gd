@@ -133,7 +133,7 @@ func _snap(seed: Array, circles: Array, used: Dictionary) -> Vector2:
 	used[best] = true
 	return circles[best]
 
-# Центры кружков: заливка яркая, насыщенная и непрозрачная (контур и цифры тёмные). Кружок, рассечённый
+# Центры кружков (с 22.12.2026 — овалов; старт вытянут сильнее остальных): заливка яркая, насыщенная и непрозрачная (контур и цифры тёмные). Кружок, рассечённый
 # цифрой, распадается на куски — склеиваем пересекающиеся рамки.
 func _find_circles(img: Image) -> Array:
 	var w: int = img.get_width()
@@ -148,7 +148,7 @@ func _find_circles(img: Image) -> Array:
 		var b: int = data[o + 2]
 		var mx: int = maxi(r, maxi(g, b))
 		var mn: int = mini(r, mini(g, b))
-		if data[o + 3] > 200 and mx > 120 and mx - mn > 50:
+		if data[o + 3] > 130 and mx > 120 and mx - mn > 50:
 			mask[i] = 1
 	var boxes: Array = []
 	var stack: Array = []
@@ -198,7 +198,7 @@ func _find_circles(img: Image) -> Array:
 	for bx in boxes:
 		var bw: int = bx[2] - bx[0]
 		var bh: int = bx[3] - bx[1]
-		if bw * bh < 600 or bh > 1.6 * bw or bw > 1.6 * bh:
+		if bw * bh < 600 or bh > 1.6 * bw or bw > 4.2 * bh:
 			continue
 		out.append(Vector2((bx[0] + bx[2]) / 2.0, (bx[1] + bx[3]) / 2.0))
 	return out

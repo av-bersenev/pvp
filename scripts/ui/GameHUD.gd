@@ -1,167 +1,247 @@
 class_name GameHUD
 extends CanvasLayer
-# Игровой HUD матча: верхняя панель, статус хода, окно поля и панель действий.
+# Игровой HUD матча по макету PvP_iPhone_HUD_v2 (22.12.2026): верхние кнопки, строка хода, карта во всю ширину и нижняя панель.
 # Правил игры не знает: наружу отдаёт сигналы, внутрь принимает состояние.
+# Картинки без надписей и портретов режет tools/cut_hud_art.gd; слова и героев рисует игра.
 
 signal menu_pressed
 signal settings_pressed
-signal left_hero_pressed # герой левой ветки
+signal artifacts_pressed
+signal opponent_pressed # левый портрет
+signal inventory_pressed # правый портрет: свой герой
 signal roll_pressed
-signal right_hero_pressed # герой правой ветки
 signal zoom_in_pressed
 signal zoom_out_pressed
-signal hero_pressed # тап по медальону в плашке хода
+signal hero_pressed # тап по строке хода
+signal fullscreen_changed(on: bool)
 
-const SIDE_BOTTOM := 24
+const ART: String = "res://assets/art/ui/hud/"
+const MAX_W: float = 1400.0 # широкое окно на компьютере: экран матча стоит колонкой по центру, кнопки не разъезжаются
+const TOP_PAD: float = 10.0
+const WING_Y: float = 134.0 # верхняя панель: ниже этой высоты под крыльями строки хода уже видна карта
+const TOP_H: float = 193.0
+const BOTTOM_H: float = 264.0
+const BOTTOM_CURVE: float = 44.0 # скруглённые углы нижней панели: карта заходит под них
+const CARDS_H: float = 96.0 # карточки игроков поверх карты
+const FEED_H: float = 92.0 # лента событий поверх карты
+const SIDE_W: float = 292.0 # кнопки масштаба и «весь экран» справа в строке ленты: поле они не закрывают
+const ROLL_FONT: int = 64
+const TURN_FONT: int = 44
 
-## Текстура пергаментной рамки (NinePatch, прозрачный центр). Пусто — процедурный край.
-@export var parchment_texture: Texture2D:
-	set(value):
-		parchment_texture = value
-		if is_node_ready():
-			_apply_parchment()
-
-@onready var _safe_area: MarginContainer = %SafeArea
-@onready var _turn_label: Label = %TurnLabel
-@onready var _turn_number: Label = %TurnNumber
-@onready var _avatar: TextureRect = %Avatar
-@onready var _roll_button: Button = %RollButton
+var fullscreen: bool = false
 var _hero_button: Button
-var _timer_label: Label
-var _timer_bar: ColorRect
+var _fullscreen_button: TextureButton
+var _side_buttons: HBoxContainer
 var _glow_tween: Tween
 var _slots: Dictionary = {} # is_left -> {portrait, fill, initial, ring, badge}
-var _avatar_fill: Panel
-var _avatar_initial: Label
-@onready var _parchment: NinePatchRect = %Parchment
-@onready var _parchment_fallback: Control = %ParchmentFallback
-@onready var _board_viewport: SubViewport = %BoardSubViewport
+@onready var _root: Control = %Root
+@onready var _turn_label: Label = %TurnLabel
+@onready var _roll_button: Button = %RollButton
+@onready var _timer_label: Label = %TimerLabel
+@onready var _timer_bar: ColorRect = %TimerBar
 
 func _ready() -> void:
 	%MenuButton.pressed.connect(menu_pressed.emit)
 	%SettingsButton.pressed.connect(settings_pressed.emit)
-	%LeftHeroButton.pressed.connect(left_hero_pressed.emit)
+	%ArtifactsButton.pressed.connect(artifacts_pressed.emit)
+	%LeftHeroButton.pressed.connect(opponent_pressed.emit)
+	%RightHeroButton.pressed.connect(inventory_pressed.emit)
 	_roll_button.pressed.connect(roll_pressed.emit)
-	%RightHeroButton.pressed.connect(right_hero_pressed.emit)
-	%ZoomInButton.pressed.connect(zoom_in_pressed.emit)
-	%ZoomOutButton.pressed.connect(zoom_out_pressed.emit)
 	_hero_button = Button.new()
 	_hero_button.flat = true
 	_hero_button.focus_mode = Control.FOCUS_NONE
-	_hero_button.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-	_hero_button.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_hero_button.pressed.connect(hero_pressed.emit)
-	%Avatar.get_parent().add_child(_hero_button)
-	var medallion: Control = %Avatar.get_parent()
-	_avatar_fill = _make_circle(medallion, 9.0)
-	_avatar_initial = _make_initial(_avatar_fill, 54)
-	medallion.move_child(_avatar_fill, %Avatar.get_index())
-	_avatar_fill.visible = false
+	_turn_label.add_child(_hero_button)
+	_hero_button.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_slots = {true: _build_hero_slot(%LeftHeroButton), false: _build_hero_slot(%RightHeroButton)}
-	_build_turn_timer()
+	_build_side_buttons()
 	add_to_group("safe_area")
-	get_viewport().size_changed.connect(_apply_safe_area)
-	_apply_safe_area()
-	_apply_parchment()
+	_root.resized.connect(_layout)
+	_layout()
 	apply_language()
 
 # Статичные подписи сцены; остальные тексты задаёт game_board.gd
 func apply_language() -> void:
 	%Title.text = I18n.t("hud.title")
+	%SettingsButton.text = I18n.t("menu.settings")
+	%ArtifactsButton.text = I18n.t("hud.artifacts")
+	_slots[true]["caption"].text = I18n.t("hud.opponent")
+	_slots[false]["caption"].text = I18n.t("hud.inventory")
 	set_turn_status(I18n.t("hud.your_turn"), 1)
 	set_roll_text(I18n.t("hud.roll"))
 
 func set_turn_status(text: String, turn_number: int) -> void:
 	_turn_label.text = text
-	_turn_number.text = I18n.t("hud.turn_n") % turn_number
+	_fit_font(_turn_label, TURN_FONT, 560.0)
+	%TurnNumber.text = I18n.t("hud.turn_n") % turn_number
 
-## Медальон хода: портрет героя, а пока его нет — круг цвета фишки с инициалом
-func set_avatar(texture: Texture2D, initial: String = "", accent_color: Color = Color.WHITE) -> void:
-	_avatar.texture = texture
-	_avatar_fill.visible = texture == null and not initial.is_empty()
-	_avatar_fill.add_theme_stylebox_override("panel", _circle_style(accent_color.darkened(0.35)))
-	_avatar_initial.text = initial
-	%AvatarPlaceholder.visible = texture == null and initial.is_empty()
+# Самый крупный шрифт, при котором строка помещается в ширину
+func _fit_font(label: Label, biggest: int, width: float) -> void:
+	var font_size: int = biggest
+	while font_size > 22 and UITheme.bold_font().get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > width:
+		font_size -= 1
+	label.add_theme_font_size_override("font_size", font_size)
 
-## Нижняя кнопка героя: портрет или заглушка, число артефактов (0 — без бейджа), рамка ходящего
+# --- РАСКЛАДКА ---
+# Отступы под вырезы и «домашнюю полоску» и место карты между панелями. На весь экран карта занимает всё, панелей нет.
+func _layout() -> void:
+	var safe: Vector4 = UITheme.safe_insets(self)
+	var full: Vector2 = _root.size
+	var wide: float = minf(full.x - safe.x - safe.z, MAX_W)
+	var left: float = safe.x + (full.x - safe.x - safe.z - wide) / 2.0
+	%TopPanel.position = Vector2(left, safe.y + TOP_PAD)
+	%TopPanel.size = Vector2(wide, TOP_H)
+	var bottom_y: float = full.y - safe.w - BOTTOM_H
+	%BottomPanel.position = Vector2(left, bottom_y)
+	%BottomPanel.size = Vector2(wide, BOTTOM_H + safe.w)
+	%TopPanel.visible = not fullscreen
+	%BottomPanel.visible = not fullscreen
+	var board: Control = %BoardViewport
+	var map: Control = %MapContainer
+	if fullscreen:
+		board.position = Vector2(safe.x, safe.y)
+		board.size = Vector2(full.x - safe.x - safe.z, full.y - safe.y - safe.w)
+		map.offset_top = 0.0
+		map.offset_bottom = 0.0
+	else: # плашки игры лежат между панелями, а сама карта заходит под крылья и под скругления
+		var top: float = %TopPanel.position.y + TOP_H
+		board.position = Vector2(left, top)
+		board.size = Vector2(wide, bottom_y - top)
+		map.offset_top = WING_Y - TOP_H
+		map.offset_bottom = BOTTOM_CURVE
+
+## Сколько пикселей карты сверху и снизу закрыто панелями и плашками: камера держит поле между ними
+func view_insets() -> Vector2:
+	if fullscreen:
+		return Vector2.ZERO
+	return Vector2(TOP_H - WING_Y + CARDS_H, BOTTOM_CURVE + FEED_H)
+
+func set_fullscreen(on: bool) -> void:
+	if on == fullscreen:
+		return
+	fullscreen = on
+	_layout()
+	fullscreen_changed.emit(on)
+
+# Для общей группы "safe_area"
+func refresh() -> void:
+	_layout()
+
+func _build_side_buttons() -> void:
+	_side_buttons = HBoxContainer.new()
+	_side_buttons.add_theme_constant_override("separation", 4)
+	_side_buttons.alignment = BoxContainer.ALIGNMENT_END
+	_side_buttons.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	%BoardViewport.add_child(_side_buttons)
+	_side_buttons.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	_side_buttons.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_side_buttons.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_side_buttons.offset_left = -SIDE_W
+	_side_buttons.offset_right = -8.0
+	_side_buttons.offset_top = -86.0
+	_side_buttons.offset_bottom = -6.0
+	_side_button("ZoomInButton", "btn_blank", "+").pressed.connect(zoom_in_pressed.emit)
+	_side_button("ZoomOutButton", "btn_blank", "−").pressed.connect(zoom_out_pressed.emit)
+	_fullscreen_button = _side_button("FullscreenButton", "btn_fullscreen", "")
+	_fullscreen_button.pressed.connect(func(): set_fullscreen(not fullscreen))
+
+func _side_button(id: String, art: String, sign_text: String) -> TextureButton:
+	var b := TextureButton.new()
+	b.name = id
+	b.texture_normal = load(ART + art + ".png")
+	b.ignore_texture_size = true
+	b.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
+	b.custom_minimum_size = Vector2(90, 80)
+	b.focus_mode = Control.FOCUS_NONE
+	_side_buttons.add_child(b)
+	b.owner = self
+	b.unique_name_in_owner = true
+	if not sign_text.is_empty():
+		var l := _make_text(b, 60)
+		l.text = sign_text
+		l.offset_bottom = -6.0
+	b.button_down.connect(func(): b.self_modulate = Color(0.75, 0.75, 0.75))
+	b.button_up.connect(func(): b.self_modulate = Color.WHITE)
+	return b
+
+# --- ПОРТРЕТЫ ---
+## Портрет героя: картинка или инициал, кольцо цвета игрока, число артефактов на сумке (0 — без числа), яркий — кто ходит
 func set_hero_slot(is_left: bool, texture: Texture2D, initial: String, accent_color: Color, artifact_count: int, is_active: bool) -> void:
 	var slot: Dictionary = _slots[is_left]
 	slot["portrait"].texture = texture
-	slot["fill"].visible = texture == null
-	slot["fill"].add_theme_stylebox_override("panel", _circle_style(accent_color.darkened(0.35)))
-	slot["initial"].text = initial
-	var ring := _circle_style(Color.TRANSPARENT)
-	ring.draw_center = false
-	ring.border_color = Color("#F9D87E") if is_active else accent_color.darkened(0.2)
-	ring.set_border_width_all(7 if is_active else 3)
-	if is_active:
-		ring.shadow_color = Color(1.0, 0.82, 0.3, 0.55)
-		ring.shadow_size = 10
-	slot["ring"].add_theme_stylebox_override("panel", ring)
+	slot["fill"].add_theme_stylebox_override("panel", UITheme.box(accent_color.darkened(0.55), Color.TRANSPARENT, 0, 90, Vector4.ZERO))
+	slot["initial"].text = initial if texture == null else ""
+	slot["ring"].texture = load(ART + ("ring_blue" if accent_color.b > accent_color.r else "ring_red") + ".png")
+	slot["face"].modulate = Color.WHITE if is_active else Color(0.62, 0.62, 0.68)
 	slot["badge"].text = str(artifact_count)
 	slot["badge"].visible = artifact_count > 0
 
 func _build_hero_slot(button: Button) -> Dictionary:
-	var fill := _make_circle(button, 9.0)
-	var initial := _make_initial(fill, 52)
+	# размеры сняты с макета: кольцо 192×192 с центром (94, 94) и внутренним радиусом 71,5
+	const K: float = 1.12
+	var plate := NinePatchRect.new()
+	plate.texture = load(ART + "plate_name.png")
+	plate.patch_margin_left = 25
+	plate.patch_margin_right = 25
+	plate.patch_margin_top = 25
+	plate.patch_margin_bottom = 25
+	_put(button, plate, Rect2(2, 186, 242, 66))
+	var caption := _make_text(plate, 32)
+	var face := Control.new()
+	_put(button, face, Rect2(18, 0, 192 * K, 192 * K))
+	var disc := Rect2(Vector2.ONE * 21.0 * K, Vector2.ONE * 146.0 * K)
+	var fill := Panel.new()
+	_put(face, fill, disc)
+	var initial := _make_text(fill, 72)
 	var portrait := TextureRect.new()
 	portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	portrait.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	portrait.material = UITheme.art_material(0.5)
-	_fill_parent(button, portrait, 9.0)
-	var ring := _make_circle(button, 6.0)
-	# бейдж — в правом верхнем углу, за пределами лица
-	var badge := _make_badge(button)
-	badge.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	badge.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	badge.offset_left = -36
-	badge.offset_right = 8
-	badge.offset_top = -8
+	_put(face, portrait, disc)
+	var ring := TextureRect.new()
+	ring.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_put(face, ring, Rect2(0, 0, 192 * K, 192 * K))
+	var badge := Label.new()
+	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	badge.add_theme_font_override("font", UITheme.bold_font())
+	badge.add_theme_font_size_override("font_size", 26)
+	badge.add_theme_stylebox_override("normal", UITheme.box(Color("#0B2547"), Color("#F9D87E"), 2, 20, Vector4(11, 0, 11, 2)))
 	badge.visible = false
-	return {"portrait": portrait, "fill": fill, "initial": initial, "ring": ring, "badge": badge}
+	_put(button, badge, Rect2(204, 112, 38, 36))
+	return {"portrait": portrait, "fill": fill, "initial": initial, "ring": ring, "badge": badge, "caption": caption, "face": face}
 
-func _make_circle(parent: Control, inset: float) -> Panel:
-	var panel := Panel.new()
-	_fill_parent(parent, panel, inset)
-	return panel
-
-func _fill_parent(parent: Control, child: Control, inset: float) -> void:
+func _put(parent: Control, child: Control, rect: Rect2) -> void:
 	child.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(child)
-	child.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	child.offset_left = inset
-	child.offset_top = inset
-	child.offset_right = -inset
-	child.offset_bottom = -inset
+	child.position = rect.position
+	child.size = rect.size
 
-func _make_initial(parent: Control, font_size: int) -> Label:
+func _make_text(parent: Control, font_size: int) -> Label:
 	var label := Label.new()
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	label.add_theme_font_override("font", UITheme.bold_font())
 	label.add_theme_font_size_override("font_size", font_size)
 	label.add_theme_color_override("font_color", Color("#F7E5BC"))
-	_fill_parent(parent, label, 0.0)
+	parent.add_child(label)
+	label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	return label
 
-func _circle_style(color: Color) -> StyleBoxFlat:
-	return UITheme.box(color, Color.TRANSPARENT, 0, 60, Vector4.ZERO)
-
+# --- ГЛАВНАЯ КНОПКА ---
 func set_roll_enabled(enabled: bool) -> void:
 	_roll_button.disabled = not enabled
 
 func set_roll_text(text: String) -> void:
-	%RollContent.get_node("Text").text = text
+	var label: Label = %RollContent.get_node("Text")
+	label.text = text
+	_fit_font(label, ROLL_FONT, 336.0 if %RollContent.get_node("DieIcon").visible else 450.0)
 
-## Режим главной кнопки: «завершить ход» прячет кубик и уменьшает подпись
+## Режим главной кнопки: «завершить ход» прячет кубик
 func set_roll_mode(is_end_turn: bool) -> void:
 	%RollContent.get_node("DieIcon").visible = not is_end_turn
-	var text: Label = %RollContent.get_node("Text")
-	if is_end_turn:
-		text.add_theme_font_size_override("font_size", 40)
-	else:
-		text.remove_theme_font_size_override("font_size")
+	set_roll_text(%RollContent.get_node("Text").text)
 
 ## Яркое выделение главной кнопки; animate = false — ровное свечение без пульсации
 func set_end_turn_highlight(on: bool, animate: bool = true) -> void:
@@ -174,82 +254,41 @@ func set_end_turn_highlight(on: bool, animate: bool = true) -> void:
 		_glow_tween.tween_property(_roll_button, "glow", 0.35, 0.7).set_trans(Tween.TRANS_SINE)
 		_glow_tween.tween_property(_roll_button, "glow", 1.0, 0.7).set_trans(Tween.TRANS_SINE)
 
-## Остаток времени хода в плашке и тонкая полоса по её нижнему краю
+# --- ТАЙМЕР ---
+## Остаток времени хода и тонкая полоса под ним; когда отсчёта нет, часы бледные
 func set_turn_timer(seconds_left: float, total: float, visible: bool) -> void:
 	_timer_label.visible = visible
 	_timer_bar.visible = visible
+	%Hourglass.modulate.a = 1.0 if visible else 0.4
 	if not visible or total <= 0.0:
 		return
 	var secs := ceili(maxf(seconds_left, 0.0))
 	var alarm := secs <= 10
 	_timer_label.text = "%d:%02d" % [secs / 60, secs % 60]
-	_timer_label.add_theme_color_override("font_color", Color("#FF5040") if alarm else Color("#F9D87E"))
+	_timer_label.add_theme_color_override("font_color", Color("#FF5040") if alarm else Color("#FFF1CE"))
 	_timer_bar.color = Color("#E5372A") if alarm else Color("#E6B34A")
-	var banner: Control = _timer_bar.get_parent()
-	_timer_bar.position = Vector2(24, banner.size.y - 10)
-	_timer_bar.size = Vector2((banner.size.x - 48) * clampf(seconds_left / total, 0.0, 1.0), 6)
+	var plate: Control = _timer_bar.get_parent()
+	_timer_bar.position = Vector2(46, plate.size.y - 18)
+	_timer_bar.size = Vector2((plate.size.x - 92) * clampf(seconds_left / total, 0.0, 1.0), 4)
 
-func _build_turn_timer() -> void:
-	var banner: Control = _turn_label.get_parent()
-	_timer_label = Label.new()
-	_timer_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_timer_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_timer_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_timer_label.visible = false
-	banner.add_child(_timer_label)
-	_timer_label.set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
-	_timer_label.offset_left = -234
-	_timer_label.offset_right = -150
-	_timer_bar = ColorRect.new()
-	_timer_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_timer_bar.visible = false
-	banner.add_child(_timer_bar)
-
-func get_hero_button() -> Button:
-	return _hero_button
-
-## Область поверх поля: сюда игра кладёт свои плашки
+# --- ДОСТУП ДЛЯ ИГРЫ ---
+## Область между панелями: сюда игра кладёт свои плашки
 func get_board_overlay() -> Control:
-	return %MapContainer.get_parent()
+	return %BoardViewport
 
 func get_map_container() -> SubViewportContainer:
 	return %MapContainer
 
-## Полосы над и под картой внутри рамки, чтобы плашки не закрывали клетки
-func set_board_insets(top: float, bottom: float) -> void:
-	%MapContainer.offset_top = top
-	%MapContainer.offset_bottom = -bottom
-
-func _make_badge(parent: Control) -> Label:
-	var badge := Label.new()
-	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	badge.add_theme_font_size_override("font_size", 24)
-	badge.add_theme_stylebox_override("normal", UITheme.box(Color("#0B2547"), Color("#E6B34A"), 2, 20, Vector4(10, 0, 10, 2)))
-	parent.add_child(badge)
-	badge.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	badge.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	badge.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	return badge
+## Часть поля, не закрытая карточками и лентой (в координатах get_board_overlay()): здесь летает кубик
+func free_field() -> Rect2:
+	var size: Vector2 = %BoardViewport.size
+	return Rect2(Vector2.ZERO, size) if fullscreen else Rect2(0.0, CARDS_H, size.x, size.y - CARDS_H - FEED_H)
 
 ## Viewport карты: сюда добавляют сцену поля (вместо картинки-заглушки BoardPreview)
 func get_board_viewport() -> SubViewport:
-	return _board_viewport
+	return %BoardSubViewport
 
-func _apply_parchment() -> void:
-	_parchment.texture = parchment_texture
-	_parchment.visible = parchment_texture != null
-	_parchment_fallback.visible = parchment_texture == null
-
-# Отступы под вырезы и «домашнюю полоску». На десктопе безопасная зона — это рабочий стол, её не учитываем.
-func _apply_safe_area() -> void:
-	UITheme.apply_safe_margins(_safe_area, self, Vector4(0, 12, 0, SIDE_BOTTOM))
-
-# Для общей группы "safe_area"
-func refresh() -> void:
-	_apply_safe_area()
-
-## Кнопки «+» / «−» нужны только на карте; на диораме они спрятаны
+## Кнопки «+» / «−» спрятаны, пока камерой управляет ход
 func set_zoom_visible(on: bool) -> void:
 	%ZoomInButton.visible = on
 	%ZoomOutButton.visible = on

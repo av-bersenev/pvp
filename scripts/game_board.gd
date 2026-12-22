@@ -12,6 +12,7 @@ const CHOICES_SEED_SALT: int = 0x2545F4914F6CDD1D # разводит два по
 const WORLD_W: float = 1080.0
 const TOTAL_H: float = 2979.0 * WORLD_W / 2048.0 # 1570.96 — высота единой карты PvP_Map.png в мире
 const MOUNTAIN_H: float = 1692.0 * WORLD_W / 2048.0 # 892.27 — Y стыка Горы и Подземелья
+const HUD_NAVY := Color(0.008, 0.055, 0.125) # фон интерфейса матча
 const HEAD_ROOM: float = 95.0 # запас над картой (рисунок полей MapMargin): герой и стрелка на верхней клетке 19 справа видны целиком
 const DUNGEON_H: float = TOTAL_H - MOUNTAIN_H # 678.69
 const START_OVERHANG: float = 24.0 # «СТАРТ» слегка нависает над стыком: зона «Гора» захватывает его целиком
@@ -88,7 +89,7 @@ var victory_portrait: TextureRect
 var victory_stats_grid: GridContainer
 var ai_difficulty: String = "experienced" # сложность бота: "novice" | "experienced" (GameSession.AI_*)
 var player_chip_boxes: Array[HFlowContainer] = []
-var pause_button: Button
+var pause_button: BaseButton
 var results_button: Button # «Итоги»: снова открыть статистику законченной партии
 var _move_effect: String: # артефакт, чей эффект заменяет обычный шаг в ближайшем перемещении
 	get: return state.move_effect
@@ -128,6 +129,7 @@ var hud_layer: CanvasLayer # поверх модального окна, что�
 var view_buttons: Dictionary = {} # зона -> Button
 var player_cards: Array[Label] = []
 var player_card_panels: Array[PanelContainer] = []
+var player_cards_row: HBoxContainer
 var peek_back_button: Button
 var intro_overlay: ColorRect
 var intro_cards: Array[Label] = []
@@ -291,12 +293,14 @@ func _ready() -> void:
 	auto_test_button.text = I18n.t("dev.autotest")
 	if _session() != null:
 		_session().language_changed.connect(_on_language_changed)
-	_camera_to(_zone_rect(ZONE_ALL).get_center(), _fit_zoom(), 0.0)
+	_camera_to(_whole_center(), _fit_zoom(), 0.0)
 	
 	roll_button.pressed.connect(_on_roll_button_pressed)
 	auto_test_button.pressed.connect(_on_auto_test_button_pressed)
-	hud.left_hero_pressed.connect(_on_side_hero_pressed.bind("left"))
-	hud.right_hero_pressed.connect(_on_side_hero_pressed.bind("right"))
+	hud.opponent_pressed.connect(func(): _on_player_panel_pressed(1 - _viewer_idx()))
+	hud.inventory_pressed.connect(func(): _on_player_panel_pressed(_viewer_idx()))
+	hud.artifacts_pressed.connect(func(): _on_player_panel_pressed(_viewer_idx(), true))
+	hud.fullscreen_changed.connect(_on_fullscreen_changed)
 	hud.hero_pressed.connect(func(): _on_player_panel_pressed(current_turn))
 	pause_button.pressed.connect(_on_pause_pressed)
 	hud.settings_pressed.connect(_on_settings_pressed)
@@ -323,8 +327,8 @@ func _ready() -> void:
 
 # Подпись «СТАРТ / START» на кружке клетки 0: в картинке клеток её нет
 class StartMark extends Node2D:
-	const MAX_SIZE: int = 22
-	const MAX_WIDTH: float = 52.0 # внутренняя ширина кружка в мировых единицах
+	const MAX_SIZE: int = 24
+	const MAX_WIDTH: float = 82.0 # внутренняя ширина кружка в мировых единицах
 	var text: String = ""
 
 	func refresh() -> void:
@@ -339,7 +343,6 @@ class StartMark extends Node2D:
 			size -= 1
 			width = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 		var pos := Vector2(-width / 2.0, (font.get_ascent(size) - font.get_descent(size)) / 2.0)
-		draw_string_outline(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 4, Color("#D9BD75"))
 		draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color("#181A1F"))
 
 func _build_start_mark() -> void:
@@ -385,16 +388,15 @@ func _build_game_hud() -> void:
 	add_child(hud)
 	roll_button = hud.get_node("%RollButton")
 	pause_button = hud.get_node("%MenuButton")
-	hud.set_board_insets(124.0, 100.0)
 	var overlay: Control = hud.get_board_overlay()
 	
 	status_label.reparent(overlay, false)
 	status_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	status_label.offset_left = 36
-	status_label.offset_right = -36
-	status_label.offset_top = -104
-	status_label.custom_minimum_size = Vector2(0, 84)
-	status_label.offset_bottom = -20
+	status_label.offset_left = 10
+	status_label.offset_right = -GameHUD.SIDE_W - 6.0
+	status_label.offset_top = -86
+	status_label.custom_minimum_size = Vector2(0, 80)
+	status_label.offset_bottom = -6
 	status_label.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	status_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	status_label.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -402,15 +404,15 @@ func _build_game_hud() -> void:
 	status_label.clip_text = false
 	status_label.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 	status_label.gui_input.connect(_on_status_input)
-	status_label.add_theme_font_size_override("font_size", 32)
-	status_label.add_theme_stylebox_override("normal", UITheme.box(Color("#0B2547"), Color("#E6B34A"), 3, 12, Vector4(18, 8, 110, 8)))
+	status_label.add_theme_font_size_override("font_size", 30)
+	status_label.add_theme_stylebox_override("normal", UITheme.box(Color(0.008, 0.055, 0.125, 0.94), Color("#E6B34A"), 3, 14, Vector4(16, 6, 78, 6)))
 	
 	auto_test_button.reparent(overlay, false)
-	auto_test_button.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	auto_test_button.offset_left = -204
-	auto_test_button.offset_right = -36
-	auto_test_button.offset_top = -134
-	auto_test_button.offset_bottom = -100
+	auto_test_button.set_anchors_preset(Control.PRESET_BOTTOM_LEFT) # справа — кнопки масштаба
+	auto_test_button.offset_left = 10
+	auto_test_button.offset_right = 178
+	auto_test_button.offset_top = -128
+	auto_test_button.offset_bottom = -94
 	auto_test_button.focus_mode = Control.FOCUS_NONE
 	UITheme.style_button(auto_test_button, "stone", 18)
 	for st in ["normal", "hover", "pressed", "disabled"]:
@@ -420,7 +422,7 @@ func _build_game_hud() -> void:
 		auto_test_button.add_theme_stylebox_override(st, sb)
 	auto_test_button.visible = _dev_tools_enabled()
 
-	results_button = UITheme.make_button(I18n.t("hud.results"), "gold", 20)
+	results_button = UITheme.make_button(I18n.t("hud.results"), "gold", 28)
 	results_button.set_meta("i18n_key", "hud.results")
 	results_button.focus_mode = Control.FOCUS_NONE
 	results_button.visible = false
@@ -432,10 +434,10 @@ func _build_game_hud() -> void:
 	overlay.add_child(results_button)
 	results_button.custom_minimum_size = Vector2.ZERO
 	results_button.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	results_button.offset_left = 36
-	results_button.offset_right = 204
-	results_button.offset_top = -134
-	results_button.offset_bottom = -100
+	results_button.offset_left = 10
+	results_button.offset_right = 210
+	results_button.offset_top = -202
+	results_button.offset_bottom = -138
 	results_button.pressed.connect(_on_results_pressed)
 
 # Поле переезжает в SubViewport внутри рамки HUD. Пути узлов в сцене остаются прежними.
@@ -552,7 +554,7 @@ func _on_board_resized() -> void:
 	elif players.size() == 2:
 		_view_zone(view_mode, Vector2.INF, 0.0)
 	else:
-		_camera_to(_zone_rect(ZONE_ALL).get_center(), _fit_zoom(), 0.0)
+		_camera_to(_whole_center(), _fit_zoom(), 0.0)
 
 func _zoom_by(factor: float) -> void:
 	if _intro_active or _turn_zoom_active:
@@ -584,6 +586,21 @@ func _build_dynamic_ui() -> void:
 		margin.position = -Vector2(MAP_MARGIN_PX) * margin.scale
 		add_child(margin)
 		move_child(margin, $WorldMap.get_index()) # под картой
+		# выше полей — тёмный фон интерфейса: верх рисунка плавно в него уходит
+		var sky := Polygon2D.new()
+		sky.name = "SkyFade"
+		var top: float = margin.position.y
+		var side: float = -margin.position.x
+		sky.polygon = PackedVector2Array([Vector2(-side, top - 2.0), Vector2(WORLD_W + side, top - 2.0), Vector2(WORLD_W + side, top * 0.35), Vector2(-side, top * 0.35)])
+		sky.vertex_colors = PackedColorArray([HUD_NAVY, HUD_NAVY, Color(HUD_NAVY, 0.0), Color(HUD_NAVY, 0.0)])
+		add_child(sky)
+		move_child(sky, $WorldMap.get_index())
+		var ground: Polygon2D = sky.duplicate() # то же внизу: карта на весь экран выше поля
+		ground.name = "GroundFade"
+		ground.scale.y = -1.0
+		ground.position.y = TOTAL_H
+		add_child(ground)
+		move_child(ground, $WorldMap.get_index())
 	# трещины и кости: сразу над картой и ПОД клетками, иначе они перечёркивают номера
 	if ResourceLoader.exists(PATTERNS_PATH):
 		var patterns := Sprite2D.new()
@@ -603,11 +620,11 @@ func _build_dynamic_ui() -> void:
 	symbols_overlay.texture = load(SYMBOLS_PATH) if ResourceLoader.exists(SYMBOLS_PATH) else null
 	symbols_overlay.visible = symbols_overlay.texture != null
 	add_child(symbols_overlay)
-	move_child(symbols_overlay, cells_layer.get_index() + 1)
+	move_child(symbols_overlay, cells_layer.get_index()) # стрелки под клетками
 	highlight_layer = BoardHighlights.new()
 	highlight_layer.name = "HighlightLayer"
 	add_child(highlight_layer)
-	move_child(highlight_layer, symbols_overlay.get_index() + 1) # над кружками и символами клеток, под значками и фишками
+	move_child(highlight_layer, cells_layer.get_index() + 1) # над кружками и символами клеток, под значками и фишками
 	skeleton_markers_root = Node2D.new()
 	skeleton_markers_root.name = "SkeletonMarkers"
 	add_child(skeleton_markers_root)
@@ -1513,6 +1530,8 @@ func _prepare_turn_ui() -> void:
 	if _follow_enabled():
 		_view_zone(_zone_of(p.step))
 	_autosave()
+	if hud.fullscreen and not post and not p.is_ai and not remote:
+		hud.set_fullscreen(false) # начался ход игрока: ему нужны кнопки
 	_sync_turn_timer()
 	
 	_refresh_hero_slots()
@@ -1538,7 +1557,7 @@ func _prepare_turn_ui() -> void:
 func _refresh_turn_texts() -> void:
 	var p: PlayerState = players[current_turn]
 	var post: bool = turn_phase == TurnPhase.POST_MOVE
-	var turn_title: String = I18n.t("hud.turn_of") % p.display_name()
+	var turn_title: String = I18n.t("hud.turn_of") % (GameData.hero_short(p.hero_id) if not p.hero_id.is_empty() else p.display_name())
 	if game_mode == "ai":
 		turn_title = I18n.t("hud.ai_turn") if p.is_ai else I18n.t("hud.your_turn")
 	elif net != null:
@@ -1807,18 +1826,25 @@ func _stop_auto_test() -> void:
 		_prepare_turn_ui()
 
 # --- КНОПКИ ГЕРОЕВ И ОКНО ГЕРОЯ ---
-# Индекс игрока, идущего по ветке side ("left" / "right")
-func _player_on_side(side: String) -> int:
-	for i in players.size():
-		if players[i].side == side:
-			return i
-	return -1
+# Чей герой в правом нижнем углу («Инвентарь»): против ИИ и по сети — всегда свой, вдвоём на одном устройстве — ходящего
+func _viewer_idx() -> int:
+	if net != null:
+		return net.player
+	if game_mode == "ai" and players.size() == 2:
+		return 1 if players[0].is_ai else 0
+	return current_turn
 
-func _on_side_hero_pressed(side: String) -> void:
-	_on_player_panel_pressed(_player_on_side(side))
+# Карта на весь экран: панели, карточки и лента спрятаны, камера заново вписывает поле
+func _on_fullscreen_changed(on: bool) -> void:
+	player_cards_row.visible = not on
+	status_label.visible = not on
+	auto_test_button.visible = not on and _dev_tools_enabled()
+	if on and _events_open:
+		_toggle_event_feed()
+	_on_board_resized()
 
 # Свой ход человека — окно с действиями; соперник, ИИ, анимация или автопропуск — только просмотр
-func _on_player_panel_pressed(player_idx: int) -> void:
+func _on_player_panel_pressed(player_idx: int, only_artifacts: bool = false) -> void:
 	if player_idx < 0 or players.size() < 2 or players[player_idx].hero_id.is_empty():
 		return
 	if _intro_active or is_modal_open or victory_overlay.visible:
@@ -1826,12 +1852,12 @@ func _on_player_panel_pressed(player_idx: int) -> void:
 	var can_act: bool = player_idx == current_turn and not players[player_idx].is_ai and not _is_remote(player_idx) \
 		and not (is_busy or game_over or is_auto_test or replay != null or _auto_skip_running)
 	if can_act:
-		_open_hero_panel(player_idx)
+		_open_hero_panel(player_idx, only_artifacts)
 	else:
 		_show_player_info(player_idx)
 
 # Единое окно ходящего героя: способность сверху, под ней артефакты на руках
-func _open_hero_panel(player_idx: int) -> void:
+func _open_hero_panel(player_idx: int, only_artifacts: bool = false) -> void:
 	var p: PlayerState = players[player_idx]
 	var power_note: String = _hero_power_block_reason(player_idx)
 	var power: Dictionary = {
@@ -1846,6 +1872,8 @@ func _open_hero_panel(player_idx: int) -> void:
 		"value": "__hero__", "disabled": not power_note.is_empty(), "card": power, "wide": true,
 		"caption": I18n.t("hero.no_artifacts") if p.artifacts.is_empty() else I18n.t("hero.artifacts") % p.artifacts.size(),
 	}]
+	if only_artifacts: # верхняя кнопка «Артефакты»: те же карточки без силы героя
+		opts.clear()
 	for aid in p.artifacts:
 		var title: String = _artifact_title(player_idx, aid)
 		var note: String = _artifact_block_reason(player_idx, aid)
@@ -1857,7 +1885,10 @@ func _open_hero_panel(player_idx: int) -> void:
 	opts.append({"label": I18n.t("ui.close"), "value": "__cancel__"})
 
 	# use_grid = false: это не выбор клетки, кнопки обзора поля здесь не нужны
-	var chosen = await _ask_modal(p.display_name(), I18n.t("hero.window_desc"), opts, false, player_idx)
+	var about_text: String = I18n.t("hero.no_artifacts") if p.artifacts.is_empty() else ""
+	if not only_artifacts:
+		about_text = I18n.t("hero.window_desc")
+	var chosen = await _ask_modal(I18n.t("hud.artifacts") if only_artifacts else p.display_name(), about_text, opts, false, player_idx)
 	if _is_cancel(chosen):
 		_prepare_turn_ui()
 		return
@@ -1874,7 +1905,7 @@ func _open_hero_panel(player_idx: int) -> void:
 	is_busy = false
 	_prepare_turn_ui()
 
-# Нижние кнопки героев и верхний медальон хода
+# Нижние портреты: слева соперник, справа свой герой
 func _refresh_hero_slots() -> void:
 	if players.size() < 2:
 		return
@@ -1892,9 +1923,7 @@ func _refresh_hero_slots() -> void:
 			texture = ArtAssets.hero_portrait(p.hero_id)
 			initial = String(GameData.hero_short(p.hero_id)).left(1)
 		var active: bool = i == current_turn and not game_over
-		hud.set_hero_slot(p.side == "left", texture, initial, _token_color(p), p.artifacts.size(), active)
-		if i == current_turn:
-			hud.set_avatar(texture, initial, _token_color(p))
+		hud.set_hero_slot(i != _viewer_idx(), texture, initial, _token_color(p), p.artifacts.size(), active)
 
 
 # Ход: бросок идёт на обычном виде карты, камера приближается к герою уже при движении (_move_player_to)
@@ -2674,18 +2703,28 @@ func _zone_rect(zone: String) -> Rect2:
 func _fit_zoom() -> float:
 	var vs: Vector2 = Vector2(board_viewport.size) if board_viewport != null else get_viewport_rect().size
 	var all_rect: Rect2 = _zone_rect(ZONE_ALL)
-	return minf(vs.x / all_rect.size.x, vs.y / all_rect.size.y)
+	var pad: Vector2 = hud.view_insets()
+	return minf(vs.x / all_rect.size.x, (vs.y - pad.x - pad.y) / all_rect.size.y)
+
+# Середина поля «Весь стол» между верхними и нижними плашками
+func _whole_center() -> Vector2:
+	return _clamped_center(_zone_rect(ZONE_ALL).get_center(), _zone_rect(ZONE_ALL), _fit_zoom())
 
 # Центр камеры: следуем за точкой, но не выходим за границы зоны
 func _clamped_center(target: Vector2, rect: Rect2, zoom: float) -> Vector2:
 	var half: Vector2 = Vector2(board_viewport.size) / zoom / 2.0
+	var pad: Vector2 = hud.view_insets() / zoom # закрыто плашками сверху (x) и снизу (y): край поля встаёт под них, а не за них
 	var c := Vector2.ZERO
 	c.x = rect.get_center().x if rect.size.x <= half.x * 2.0 else clampf(target.x, rect.position.x + half.x, rect.end.x - half.x)
-	c.y = rect.get_center().y if rect.size.y <= half.y * 2.0 else clampf(target.y, rect.position.y + half.y, rect.end.y - half.y)
-	# зона ниже окна: не показывать пустоту за краем поля
 	var world: Rect2 = _zone_rect(ZONE_ALL)
-	if world.size.y > half.y * 2.0:
-		c.y = clampf(c.y, world.position.y + half.y, world.end.y - half.y)
+	# зона ниже окна — по центру; потом не показывать пустоту за краем поля
+	for r in [rect, world]:
+		var from: float = r.position.y + half.y - pad.x
+		var to: float = r.end.y - half.y + pad.y
+		if r == rect:
+			c.y = (from + to) / 2.0 if from >= to else clampf(target.y, from, to)
+		elif from < to:
+			c.y = clampf(c.y, from, to)
 	return c
 
 func _camera_to(pos: Vector2, zoom: float, duration: float = 0.9) -> void:
@@ -2706,7 +2745,7 @@ func _view_zone(zone: String, focus: Vector2 = Vector2.INF, duration: float = 0.
 	view_mode = zone
 	_update_view_buttons()
 	if zone == ZONE_ALL:
-		_camera_to(_zone_rect(ZONE_ALL).get_center(), _fit_zoom(), duration)
+		_camera_to(_whole_center(), _fit_zoom(), duration)
 		return
 	if focus == Vector2.INF:
 		focus = _zone_rect(zone).get_center()
@@ -2869,15 +2908,16 @@ func _build_hud() -> void:
 	
 	var cards_row := HBoxContainer.new()
 	cards_row.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	cards_row.offset_left = 36
-	cards_row.offset_top = 22
-	cards_row.offset_right = -118 # справа кнопки масштаба
+	cards_row.offset_left = 8
+	cards_row.offset_top = 6
+	cards_row.offset_right = -8
 	cards_row.add_theme_constant_override("separation", 10)
 	cards_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.get_board_overlay().add_child(cards_row)
+	player_cards_row = cards_row
 	for i in 2:
 		var panel := PanelContainer.new()
-		panel.custom_minimum_size = Vector2(0, 104)
+		panel.custom_minimum_size = Vector2(0, 84)
 		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		panel.mouse_filter = Control.MOUSE_FILTER_STOP
 		panel.gui_input.connect(_on_player_card_input.bind(i))
@@ -2906,6 +2946,7 @@ func _build_hud() -> void:
 	for zone in [ZONE_MOUNTAIN, ZONE_DUNGEON, ZONE_ALL]:
 		var b := Button.new()
 		b.text = titles[zone]
+		b.set_meta("i18n_key", "zone." + zone)
 		b.toggle_mode = true
 		b.focus_mode = Control.FOCUS_NONE # Tab не должен переключать фокус кнопок
 		b.custom_minimum_size = Vector2(0, VIEW_HEIGHT)
@@ -2989,7 +3030,7 @@ func _player_card_style(i: int, active: bool) -> StyleBoxFlat:
 	var col: Color = UITheme.P1_COLOR if i == 0 else UITheme.P2_COLOR
 	if players.size() == 2:
 		col = _token_color(players[i])
-	var st := UITheme.box(Color(UITheme.SLATE, 0.92), UITheme.GOLD if active else col.darkened(0.2), 3 if active else 2, 12, Vector4(18, 6, 12, 6))
+	var st := UITheme.box(Color(UITheme.SLATE, 0.95), UITheme.GOLD if active else col.darkened(0.2), 3 if active else 2, 12, Vector4(18, 6, 12, 6))
 	st.border_width_left = 12
 	if active:
 		st.shadow_color = Color(UITheme.GOLD, 0.45)
@@ -3142,7 +3183,7 @@ func _process(delta: float) -> void:
 		if _card_active[i] != st_key:
 			_card_active[i] = st_key
 			player_card_panels[i].add_theme_stylebox_override("panel", _player_card_style(i, active))
-		player_card_panels[i].modulate = Color.WHITE if active else Color(1, 1, 1, 0.7)
+		player_card_panels[i].modulate = Color.WHITE if active else Color(0.78, 0.78, 0.82)
 
 # Позиция фишки всегда «клетка + offset игрока». Пока на клетке она одна, картинка сдвигается
 # обратно в центр; когда фишки на одной клетке — стоят рядом и чуть уменьшаются.
@@ -3583,7 +3624,7 @@ func _show_onboarding(step_id: String, title: String, body: String) -> void:
 func _layout_onboarding() -> void:
 	if _onboarding_popup == null:
 		return
-	var map: Rect2 = hud.get_map_container().get_global_rect()
+	var map: Rect2 = hud.get_board_overlay().get_global_rect()
 	_onboarding_popup.position = map.position + Vector2(20, 0)
 	_onboarding_popup.size = map.size - Vector2(40, 0)
 	_onboarding_popup.visible = not is_modal_open and not victory_overlay.visible
@@ -4153,6 +4194,7 @@ func _build_event_feed() -> void:
 	dice_overlay = DiceOverlay.new()
 	dice_overlay.name = "DiceOverlay"
 	hud.get_board_overlay().add_child(dice_overlay)
+	dice_overlay.free_field = hud.free_field
 
 	phrases = PhraseOverlay.new()
 	hud.get_board_overlay().add_child(phrases)
@@ -4163,10 +4205,10 @@ func _build_event_feed() -> void:
 	_event_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	hud.get_board_overlay().add_child(_event_panel)
 	_event_panel.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	_event_panel.offset_left = 22
-	_event_panel.offset_right = -22
-	_event_panel.offset_top = -100
-	_event_panel.offset_bottom = -100
+	_event_panel.offset_left = 10
+	_event_panel.offset_right = -10
+	_event_panel.offset_top = -92
+	_event_panel.offset_bottom = -92
 	_event_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_event_rows = VBoxContainer.new()
 	_event_panel.add_child(_event_rows)

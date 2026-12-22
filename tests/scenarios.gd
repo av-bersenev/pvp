@@ -2854,7 +2854,7 @@ func _t_hero_panel() -> void:
 	_give(0, "pathfinder_boots")
 	_give(1, "spellbook")
 	board._prepare_turn_ui()
-	board.hud.left_hero_pressed.emit()
+	board.hud.inventory_pressed.emit()
 	_check(board.is_modal_open and _panel_values() == ["__hero__", "pathfinder_boots", "__cancel__"] and not board.view_menu.visible,
 		"своя кнопка: способность, артефакты и «Закрыть» в одном окне")
 	_check(board.last_modal_options[1]["card"]["icon"] != null, "в карточке артефакта есть иллюстрация")
@@ -2865,37 +2865,70 @@ func _t_hero_panel() -> void:
 
 	# артефакт из того же окна
 	board.hud.hero_pressed.emit()
-	_check(board.is_modal_open and board.last_modal_options[0]["disabled"], "медальон открывает то же окно; израсходованная сила недоступна")
+	_check(board.is_modal_open and board.last_modal_options[0]["disabled"], "строка хода открывает то же окно; израсходованная сила недоступна")
 	board._modal_selected.emit("pathfinder_boots")
 	await _wait_idle(0)
 	_check(not ("pathfinder_boots" in p0.artifacts) and p0.dice_modifier != 0, "артефакт разыгран из окна героя")
 
 	# соперник: только просмотр
-	board.hud.right_hero_pressed.emit()
+	board.hud.opponent_pressed.emit()
 	_check(not board.is_modal_open and board._info_popup != null and "spellbook" in p1.artifacts and p1.hero_uses == 1,
 		"кнопка соперника открывает просмотр без действий")
 	board._close_player_info()
 	p0.is_ai = true
-	board.hud.left_hero_pressed.emit()
+	board.hud.inventory_pressed.emit()
 	_check(not board.is_modal_open and board._info_popup != null, "в ход ИИ — только просмотр")
 	board._close_player_info()
 	p0.is_ai = false
 
-	# привязка к ветке, а не к номеру игрока
-	p0.side = "right"
-	p1.side = "left"
-	_check(board._player_on_side("left") == 1 and board._player_on_side("right") == 0, "кнопки привязаны к ветке")
+	# кто где: справа свой герой, слева соперник
 	board._refresh_hero_slots()
-	_check(board.hud._slots[true]["badge"].text == "1" and board.hud._slots[true]["badge"].visible and not board.hud._slots[false]["badge"].visible,
-		"бейдж артефактов следует за веткой, при нуле скрыт")
-	board.hud.right_hero_pressed.emit()
-	_check(board.is_modal_open and board._modal_who == 0, "правая кнопка — игрок правой ветки")
+	_check(board._viewer_idx() == 0 and board.hud._slots[true]["badge"].text == "1" and board.hud._slots[true]["badge"].visible and not board.hud._slots[false]["badge"].visible,
+		"вдвоём: справа ходящий, слева соперник; при нуле артефактов числа нет")
+	board.current_turn = 1
+	board._refresh_hero_slots()
+	_check(board._viewer_idx() == 1 and board.hud._slots[false]["badge"].text == "1" and not board.hud._slots[true]["badge"].visible, "вдвоём: со сменой хода портреты меняются местами")
+	board.hud.inventory_pressed.emit()
+	_check(board.is_modal_open and board._modal_who == 1, "правая кнопка — окно ходящего")
 	board._modal_selected.emit("__cancel__")
-	board.hud.left_hero_pressed.emit()
-	_check(not board.is_modal_open and board._info_popup != null, "левая кнопка — игрок левой ветки")
-	board._close_player_info()
-	p0.side = "left"
-	p1.side = "right"
+	board.game_mode = "ai"
+	p1.is_ai = true
+	_check(board._viewer_idx() == 0, "против ИИ справа всегда человек, даже в ход ИИ")
+	p1.is_ai = false
+	board.game_mode = "hotseat"
+
+	# верхняя кнопка «Артефакты»: те же карточки без силы героя
+	board.hud.artifacts_pressed.emit()
+	_check(board.is_modal_open and _panel_values() == ["spellbook", "__cancel__"], "«Артефакты»: только артефакты (%s)" % str(_panel_values()))
+	board._modal_selected.emit("__cancel__")
+	p1.artifacts.clear()
+	board.hud.artifacts_pressed.emit()
+	_check(_panel_values() == ["__cancel__"] and board.modal_desc.text == "Артефактов на руках нет", "«Артефакты» без артефактов: так и написано")
+	board._modal_selected.emit("__cancel__")
+	board.current_turn = 0
+
+	# карта на весь экран
+	var small: Vector2 = board.hud.get_map_container().size
+	board.hud.set_fullscreen(true)
+	await _frames()
+	_check(not board.hud.get_node("%BottomPanel").visible and not board.player_cards_row.visible and not board.status_label.visible
+		and board.hud.get_map_container().size.y > small.y + 200.0, "весь экран: панелей нет, карта выше")
+	board._prepare_turn_ui()
+	await _frames()
+	_check(not board.hud.fullscreen and board.hud.get_node("%BottomPanel").visible and board.status_label.visible and board.hud.get_map_container().size.is_equal_approx(small),
+		"начался ход игрока: панели вернулись сами")
+
+	# кубик и его плашки — между карточками игроков и лентой
+	var dice_field: Rect2 = board.dice_overlay.field_rect()
+	_check(dice_field.position.y >= board.player_cards_row.get_rect().end.y and dice_field.end.y <= board.status_label.get_rect().position.y,
+		"кубик летает между карточками и лентой (%s)" % str(dice_field))
+
+	# камера держит поле между плашками
+	var fit: float = board._fit_zoom()
+	var top_y: float = (board._zone_rect(board.ZONE_ALL).position.y - board._whole_center().y) * fit + small.y / 2.0
+	var end_y: float = (board._zone_rect(board.ZONE_ALL).end.y - board._whole_center().y) * fit + small.y / 2.0
+	var pad: Vector2 = board.hud.view_insets()
+	_check(top_y >= pad.x - 1.0 and end_y <= small.y - pad.y + 1.0, "«Весь стол»: поле не под плашками (%.0f…%.0f из %.0f)" % [top_y, end_y, small.y])
 
 	board._clear_traps()
 	board._assign_hero(p0, "false_richard")
@@ -3677,7 +3710,7 @@ func _t_ui_v2() -> void:
 	_check(board.modal_title.get_theme_font_size("font_size") >= 38 and board.modal_desc.get_theme_font_size("font_size") >= 30, "заголовок и описание окна крупные")
 	var sl: Label = board.status_label
 	_check(sl.autowrap_mode == TextServer.AUTOWRAP_WORD_SMART and not sl.clip_text and sl.text_overrun_behavior == TextServer.OVERRUN_NO_TRIMMING
-		and sl.get_theme_font_size("font_size") == 32, "плашка события: перенос строк, без многоточия, 32 px")
+		and sl.get_theme_font_size("font_size") == 30, "плашка события: перенос строк, без многоточия, 30 px")
 	_check(is_equal_approx(DiceOverlay.DIE_SCALE * ArtAssets.DICE_FRAME, 281.6) and is_equal_approx(DiceOverlay.HOLD_TURN, 0.8) and is_equal_approx(DiceOverlay.HOLD_DUEL, 1.2) and DiceOverlay.MAX_ROLL_TIME <= 1.55, "кубик ≈282 px, бросок не дольше 1.55 с, удержание 0.8 / 1.2 с")
 
 	# в быстром режиме паузы мгновенны
@@ -4164,8 +4197,8 @@ func _t_wave_all() -> void:
 	_check(sym != null and sym.texture != null and sym.texture.get_size() == Vector2(2048, 2979) and sym.visible
 		and sym.position == cells.position and sym.scale == cells.scale and sym.centered == cells.centered,
 		"SymbolsOverlay: PvP_Symbols.png 2048×2979 ложится 1:1 на PvP_Cells.png")
-	_check(sym.get_parent() == vp and cells.get_index() < sym.get_index() and sym.get_index() < vp.get_node("HighlightLayer").get_index()
-		and sym.get_index() < vp.get_node("Players").get_index(), "символы над кружками клеток, под подсветкой и героями")
+	_check(sym.get_parent() == vp and sym.get_index() < cells.get_index() and cells.get_index() < vp.get_node("HighlightLayer").get_index()
+		and sym.get_index() < vp.get_node("Players").get_index(), "стрелки под клетками, всё под подсветкой и героями")
 	_setup(0, 0)
 
 # ---------------------------------------------------------------- ТЗ 2: живой кубик dice_ink и Белый маг
