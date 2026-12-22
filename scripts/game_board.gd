@@ -89,6 +89,7 @@ var victory_portrait: TextureRect
 var victory_stats_grid: GridContainer
 var ai_difficulty: String = "experienced" # сложность бота: "novice" | "experienced" (GameSession.AI_*)
 var player_chip_boxes: Array[HFlowContainer] = []
+var player_note_boxes: Array[HBoxContainer] = [] # справа от имени: метка ИИ и накопитель
 var pause_button: BaseButton
 var results_button: Button # «Итоги»: снова открыть статистику законченной партии
 var _move_effect: String: # артефакт, чей эффект заменяет обычный шаг в ближайшем перемещении
@@ -2929,7 +2930,17 @@ func _build_hud() -> void:
 		lbl.add_theme_font_size_override("font_size", 26)
 		lbl.clip_text = true
 		lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		vb.add_child(lbl)
+		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var head := HBoxContainer.new()
+		head.add_theme_constant_override("separation", 6)
+		head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		head.add_child(lbl)
+		var notes := HBoxContainer.new()
+		notes.add_theme_constant_override("separation", 6)
+		notes.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		head.add_child(notes)
+		vb.add_child(head)
+		player_note_boxes.append(notes)
 		var chips := HFlowContainer.new()
 		chips.add_theme_constant_override("h_separation", 6)
 		chips.add_theme_constant_override("v_separation", 4)
@@ -3196,17 +3207,29 @@ func _layout_tokens(delta: float) -> void:
 		var shift: Vector2 = Vector2.ZERO if shared else -p.offset
 		p.sprite.offset = p.sprite.offset.lerp(shift / p.sprite.scale, weight)
 
+# Где летает кубик: поле между плашками; если меток много и карточка выросла — ниже неё
+func _dice_field() -> Rect2:
+	var field: Rect2 = hud.free_field()
+	if player_cards_row != null and player_cards_row.visible:
+		var extra: float = player_cards_row.get_rect().end.y - field.position.y
+		if extra > 0.0:
+			field.position.y += extra
+			field.size.y -= extra
+	return field
+
 func _ai_label() -> String:
 	return I18n.t("chip.ai_novice") if ai_difficulty == "novice" else I18n.t("chip.ai_experienced")
 
 # Плашки статуса: зона и клетка, заряды силы, модификатор кубика, пропуски хода, щит
 func _rebuild_chips(i: int, p: PlayerState) -> void:
 	var box: HFlowContainer = player_chip_boxes[i]
-	for c in box.get_children():
-		box.remove_child(c)
-		c.queue_free()
+	var notes: HBoxContainer = player_note_boxes[i] # метка ИИ и накопитель стоят у имени, чтобы метки не уходили на вторую строку
+	for row in [box, notes]:
+		for c in row.get_children():
+			row.remove_child(c)
+			c.queue_free()
 	if p.is_ai:
-		box.add_child(UITheme.make_chip(_ai_label(), UITheme.TAGS["passive"][1], 20))
+		notes.add_child(UITheme.make_chip(_ai_label(), UITheme.TAGS["passive"][1], 20))
 	box.add_child(UITheme.make_chip(I18n.t("chip.zone") % [_zone_title(p.step), p.step], UITheme.SLATE_LIGHT, 20, UITheme.PARCHMENT))
 	if not p.hero_id.is_empty():
 		box.add_child(UITheme.make_chip(I18n.t("chip.power") % p.hero_uses, UITheme.GOLD_DARK if p.hero_uses > 0 else Color("#4A4636"), 20))
@@ -3221,7 +3244,7 @@ func _rebuild_chips(i: int, p: PlayerState) -> void:
 	var good: int = state.fate["good"][i]
 	var bad: int = state.fate["bad"][i]
 	if good + bad > 0: # накопитель партии: хорошее и плохое
-		box.add_child(UITheme.make_chip("▲ %d  ▼ %d" % [good, bad], UITheme.NAVY_LIGHT, 20, UITheme.GOLD_LIGHT))
+		notes.add_child(UITheme.make_chip("▲ %d  ▼ %d" % [good, bad], UITheme.NAVY_LIGHT, 20, UITheme.GOLD_LIGHT))
 
 # Вступление: крупный план старта + VS-оверлей, затем общий план и наезд на Гору
 func _play_intro() -> void:
@@ -4194,7 +4217,7 @@ func _build_event_feed() -> void:
 	dice_overlay = DiceOverlay.new()
 	dice_overlay.name = "DiceOverlay"
 	hud.get_board_overlay().add_child(dice_overlay)
-	dice_overlay.free_field = hud.free_field
+	dice_overlay.free_field = _dice_field
 
 	phrases = PhraseOverlay.new()
 	hud.get_board_overlay().add_child(phrases)

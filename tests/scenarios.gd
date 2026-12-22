@@ -1662,7 +1662,7 @@ func _t_stage2_ai() -> void:
 	_check(p0.dice_modifier == 0 and p1.artifacts.is_empty() and not board.is_modal_open, "реакция бота: Жезл отменил артефакт человека без окна")
 	board._rebuild_chips(1, p1)
 	var tagged: bool = false
-	for chip in board.player_chip_boxes[1].get_children():
+	for chip in board.player_note_boxes[1].get_children():
 		for lbl in chip.get_children():
 			if lbl is Label and lbl.text == "ИИ · Опытный":
 				tagged = true
@@ -2923,6 +2923,27 @@ func _t_hero_panel() -> void:
 	_check(dice_field.position.y >= board.player_cards_row.get_rect().end.y and dice_field.end.y <= board.status_label.get_rect().position.y,
 		"кубик летает между карточками и лентой (%s)" % str(dice_field))
 
+	# много меток: карточка остаётся в одну строку, а если выросла — кубик летает ниже неё
+	p0.step = 47
+	p0.dice_modifier = -1
+	p0.skip_turns = 2
+	board.state.fate["good"][0] = 6
+	board.state.fate["bad"][0] = 8
+	board._rebuild_chips(0, p0)
+	await process_frame
+	await process_frame
+	_check(board.player_chip_boxes[0].get_line_count() == 1, "обычный набор меток помещается в одну строку")
+	p0.shield_active = true
+	p0.voodoo = true
+	board._rebuild_chips(0, p0)
+	await process_frame
+	await process_frame
+	_check(board.dice_overlay.field_rect().position.y >= board.player_cards_row.get_rect().end.y, "кубик не заходит под выросшую карточку")
+	p0.shield_active = false
+	p0.voodoo = false
+	p0.skip_turns = 0
+	p0.dice_modifier = 0
+
 	# камера держит поле между плашками
 	var fit: float = board._fit_zoom()
 	var top_y: float = (board._zone_rect(board.ZONE_ALL).position.y - board._whole_center().y) * fit + small.y / 2.0
@@ -3195,7 +3216,7 @@ func _t_ai_difficulty() -> void:
 		board.ai_difficulty = level[0]
 		board._rebuild_chips(1, p1)
 		var texts: Array = []
-		for chip in board.player_chip_boxes[1].get_children():
+		for chip in board.player_note_boxes[1].get_children():
 			if not chip.is_queued_for_deletion():
 				texts.append_array(chip.find_children("*", "Label", true, false).map(func(l): return l.text))
 		_check(level[1] in texts, "чип «%s»" % level[1])
