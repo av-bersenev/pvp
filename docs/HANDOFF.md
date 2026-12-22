@@ -7,7 +7,7 @@
 ## 2026-12-22 — Шлем сомнений: всегда 2 пропуска
 
 - **ID задачи:** `2026-12-22-11`
-- **Статус git:** коммит «Helm of Doubt always costs 2 turns» в ветке `refactor/core`
+- **Статус git:** коммит «Helm of Doubt always costs 2 turns» в ветке `refactor/core`; отправлено на GitHub; на сервере версия `20261222-232456`
 - **Изменённые файлы:**
   - `scripts/core/rules/monster_rules.gd`, `scripts/game_data.gd` — число пропусков `HELM_SKIP = 2` для любого чудища.
   - `assets/i18n/translations.csv`, `docs/ARTIFACTS.md` — описание на русском и английском.
