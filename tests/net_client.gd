@@ -158,7 +158,7 @@ func _play(board: Node) -> int:
 
 func _act(board: Node) -> void:
 	if rng.randf() < 0.35:
-		board._on_player_panel_pressed(board.current_turn)
+		board.hero_panel.on_portrait_pressed(board.current_turn)
 	elif rng.randf() < 0.05:
 		timeouts += 1
 		board._on_turn_timeout()
@@ -166,7 +166,7 @@ func _act(board: Node) -> void:
 		board._on_roll_button_pressed()
 
 func _answer(board: Node) -> void:
-	var values: Array = board.last_modal_options.filter(func(o): return not o.get("disabled", false)).map(func(o): return o["value"])
+	var values: Array = board.picker.last_modal_options.filter(func(o): return not o.get("disabled", false)).map(func(o): return o["value"])
 	if values.any(func(v): return v is String and v == "resume"):
 		await create_timer(0.1, true, false, true).timeout
 		board._modal_selected.emit("resume")

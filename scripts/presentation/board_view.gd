@@ -258,33 +258,33 @@ func ask_board(about: Dictionary, title: String, desc: String, options: Array, m
 
 func pick_trap_cell(idx: int, title: String, desc: String, from_cell: int, picked: Array[int]) -> Variant:
 	_log("pick_trap_cell", [idx, from_cell, picked])
-	return await board._pick_trap_cell(idx, title, desc, from_cell, picked)
+	return await board.picker.pick_trap_cell(idx, title, desc, from_cell, picked)
 
 func artifact_pick_begin(idx: int, starter: bool) -> String:
 	_log("artifact_pick_begin", [idx, starter])
 	var desc: String = I18n.t("draft.pick_one")
-	board._starter_choice = starter and not board.is_auto_test and not board._is_ai_player(idx) and not board._is_remote(idx)
-	if board._starter_choice:
+	board.modal.starter_choice = starter and not board.is_auto_test and not board._is_ai_player(idx) and not board._is_remote(idx)
+	if board.modal.starter_choice:
 		var hero: String = board.players[idx].hero_id
-		board._starter_line = I18n.t("draft.player_line") % [idx + 1, GameData.hero_short(hero).get_slice(" (", 0)]
-		board._starter_portrait = ArtAssets.hero_portrait(hero)
-	if board._starter_choice and board.onboarding.enabled():
+		board.modal.starter_line = I18n.t("draft.player_line") % [idx + 1, GameData.hero_short(hero).get_slice(" (", 0)]
+		board.modal.starter_portrait = ArtAssets.hero_portrait(hero)
+	if board.modal.starter_choice and board.onboarding.enabled():
 		desc = I18n.t("draft.pick_start")
 	return desc
 
 func artifact_pick_end() -> void:
 	_log("artifact_pick_end", [])
-	board._starter_choice = false
-	board.draft_recommend_button.visible = false
+	board.modal.starter_choice = false
+	board.modal.draft_recommend_button.visible = false
 
 func artifact_option(aid: String) -> Dictionary:
 	_log("artifact_option", [aid])
 	return {"label": "%s\n%s" % [GameData.artifact_name(aid), GameData.artifact_desc(aid)], "value": aid,
-		"card": board._artifact_card(aid, GameData.artifact_name(aid))}
+		"card": board.modal.artifact_card(aid, GameData.artifact_name(aid))}
 
 func move_marks(idx: int, moves: Array, kind: String) -> Array:
 	_log("move_marks", [idx, kind, _values(moves)])
-	return board._move_highlights(idx, moves, kind)
+	return board.picker.move_highlights(idx, moves, kind)
 
 func monster_art(monster_id: String) -> Texture2D:
 	_log("monster_art", [monster_id])

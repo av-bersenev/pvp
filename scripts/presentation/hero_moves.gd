@@ -179,7 +179,7 @@ func blink(p: PlayerState, to_step: int) -> void:
 		p.actor.set_facing(to.x < p.sprite.global_position.x)
 	await p.actor.play_blink_out()
 	p.sprite.global_position = to
-	board._sync_actors() # актёр скрыт и переезжает вместе с якорем; дым сразу вспыхивает на новой клетке
+	board.map_layers.sync_actors() # актёр скрыт и переезжает вместе с якорем; дым сразу вспыхивает на новой клетке
 	await p.actor.play_blink_in()
 
 # Один шаг: поворот по горизонтали, прыжок и облачко пыли под ногами

@@ -238,7 +238,7 @@ func view_zone(zone: String, focus: Vector2 = Vector2.INF, duration: float = 0.5
 			if zone_of(q.step) == zone:
 				focus = q.route[q.step]
 				break
-	var zoom: float = fit_zoom() * board.ZONE_ZOOM
+	var zoom: float = fit_zoom() * board.picker.ZONE_ZOOM
 	move_to(clamped_center(focus, zone_rect(zone), zoom), zoom, duration)
 
 # Камера едет за ходящим героем, если игрок не выбрал «Весь стол»
@@ -255,31 +255,31 @@ func update_view_buttons() -> void:
 
 # Кнопки обзора видны только в окне выбора клетки; в обычной игре — «+»/«−», перетаскивание и Tab
 func refresh_view_ui() -> void:
-	view_menu.visible = board.is_modal_open and board.modal_picks_cells
+	view_menu.visible = board.is_modal_open and board.picker.modal_picks_cells
 	place_view_ui()
 
 # Кнопки обзора стоят наверху, под вырезом экрана
 func place_view_ui() -> void:
-	if view_menu == null or board.peek_back_button == null:
+	if view_menu == null or board.modal.peek_back_button == null:
 		return
 	var screen: Vector2 = board.get_viewport_rect().size
 	var safe: Vector4 = UITheme.safe_insets(board)
 	view_menu.position = Vector2(safe.x + 20.0, safe.y + VIEW_GAP)
 	view_menu.size = Vector2(screen.x - safe.x - safe.z - 40.0, board.VIEW_HEIGHT)
-	board.peek_back_button.position = Vector2((screen.x - 600.0) / 2.0, safe.y + board.VIEW_HEIGHT + VIEW_GAP * 4.0)
+	board.modal.peek_back_button.position = Vector2((screen.x - 600.0) / 2.0, safe.y + board.VIEW_HEIGHT + VIEW_GAP * 4.0)
 
 func on_view_button_pressed(zone: String) -> void:
-	if board.is_modal_open and not board.modal_picks_cells:
+	if board.is_modal_open and not board.picker.modal_picks_cells:
 		return
 	view_zone(zone)
-	board._peek_modal()
+	board.modal.peek()
 
 func cycle_view() -> void:
-	if board.is_modal_open and not board.modal_picks_cells:
+	if board.is_modal_open and not board.picker.modal_picks_cells:
 		return
 	var order: Array = [ZONE_ALL, ZONE_MOUNTAIN, ZONE_DUNGEON]
 	view_zone(order[(order.find(view_mode) + 1) % order.size()])
-	board._peek_modal()
+	board.modal.peek()
 
 # Свободное перетаскивание камеры мышкой/пальцем в пределах поля
 func on_map_input(event: InputEvent) -> void:
@@ -307,10 +307,10 @@ func on_map_input(event: InputEvent) -> void:
 			_press_pos = event.position
 			_press_moved = false
 		elif not _press_moved and event.position.distance_to(_press_pos) < TAP_SLOP:
-			if board._board_choice.is_empty():
+			if board.picker.choice.is_empty():
 				board.cell_hints.try_tap(event.position)
 			else:
-				board._try_board_pick(event.position)
+				board.picker.try_pick(event.position)
 		_dragging = event.pressed
 	elif event is InputEventMouseMotion and _dragging and (event.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
 		if event.position.distance_to(_press_pos) >= TAP_SLOP:

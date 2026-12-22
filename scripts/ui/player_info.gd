@@ -98,7 +98,7 @@ func show(player_idx: int) -> void:
 	tags.add_child(UITheme.make_chip(I18n.t("info.branch") % info["side"], UITheme.GOLD_DARK, 24))
 	tags.add_child(UITheme.make_chip(I18n.t("info.zone") % [info["zone"], info["step"]], Color("#3C6EA5"), 24))
 	if info["is_ai"]:
-		tags.add_child(UITheme.make_chip(board._ai_label(), UITheme.TAGS["passive"][1], 24))
+		tags.add_child(UITheme.make_chip(board.cards.ai_label(), UITheme.TAGS["passive"][1], 24))
 	if info["distance"] >= 0:
 		tags.add_child(UITheme.make_chip(I18n.t("info.distance") % info["distance"], UITheme.NAVY_LIGHT, 24))
 	head.add_child(tags)

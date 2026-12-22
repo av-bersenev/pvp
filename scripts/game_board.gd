@@ -11,10 +11,7 @@ const CHOICES_SEED_SALT: int = 0x2545F4914F6CDD1D # разводит два по
 # --- Камера и зоны поля ---
 const WORLD_W: float = BoardCamera.WORLD_W
 const TOTAL_H: float = BoardCamera.TOTAL_H
-const HUD_NAVY := Color(0.008, 0.055, 0.125) # фон интерфейса матча
-const ZONE_ZOOM: float = 1.6 # крупность камеры на зоне
 const PAUSE_K: float = 0.6 # темп пауз после событий: доля от времени, которое просят правила
-const INTRO_SECONDS: float = 1.5
 
 signal _modal_selected(value: Variant)
 signal _intro_done
@@ -28,7 +25,6 @@ const DRAFT_PICK_PAUSE: float = 0.4 # между выборами людей; н
 const DRAFT_AI_PAUSE: float = 1.2 # чтобы успеть прочитать, что взял ИИ
 const RECENT_SAVED: int = 10
 const TOKEN_SPREAD: float = 15.0 # разведение фишек в стороны, когда они на одной клетке
-const TOKEN_PAIR_SCALE: float = 0.85 # на одной клетке фишки чуть меньше, чтобы не лезть на соседние
 
 @onready var path_p1_node: Node2D = $Cells/Patch_P1
 @onready var path_p2_node: Node2D = $Cells/Patch_P2
@@ -49,63 +45,39 @@ var hud: GameHUD
 var board_viewport: SubViewport
 var roll_button: Button
 const VIEW_HEIGHT: float = 84.0
-var _slot_sig: String = "" # состояние кнопок героев в HUD, чтобы не перерисовывать каждый кадр
-var modal_overlay: ColorRect
-var modal_title: Label
-var modal_desc: Label
-var modal_art: TextureRect # картинка в шапке окна (атакующее чудище), обычно скрыта
-var modal_list_container: VBoxContainer
-var modal_grid_container: GridContainer
-var modal_card_grid: GridContainer # 1 колонка карточек (артефакты, герои)
-var modal_footer: VBoxContainer # кнопки под карточками («Закрыть», «Пропустить»), вне прокрутки
 var ai_difficulty: String = "experienced" # сложность бота: "novice" | "experienced" (GameSession.AI_*)
-var player_chip_boxes: Array[HFlowContainer] = []
-var player_note_boxes: Array[HBoxContainer] = [] # справа от имени: метка ИИ и накопитель
 var pause_button: BaseButton
 var results_button: Button # «Итоги»: снова открыть статистику законченной партии
 var _move_effect: String: # артефакт, чей эффект заменяет обычный шаг в ближайшем перемещении
 	get: return state.move_effect
 	set(value): state.move_effect = value
-var hero_select: HeroSelect # экран выбора героя внутри modal_overlay
-var artifact_select: ArtifactSelect # экран выбора стартового артефакта внутри modal_overlay
-var _starter_line: String = "" # «Игрок 1 · Чарли» и портрет героя для экрана стартового артефакта
-var _starter_portrait: Texture2D
-var draft_menu_button: Button # «← В главное меню» на экранах драфта (не входит в варианты выбора)
 var _in_draft: bool = false
-var draft_recommend_button: Button # «Рекомендуемый для новичка» на выборе стартового артефакта (тоже вне options)
-var _starter_choice: bool = false # открыт выбор стартового артефакта
-const NEWBIE_ARTIFACTS: Array[String] = ["sword_of_honor", "hero_shield", "double_dragon", "spellbook"]
 # --- подсказки первой партии ---
 var game_mode: String = "hotseat" # "hotseat" | "ai": режим текущей партии
 var _ai_turn_running: bool = false
 var overlay_layer: CanvasLayer # энциклопедия, памятка, настройки и подтверждения поверх всего
 var _game_started: bool = false # драфт и вступление завершены: состояние можно сохранять
-var _card_sig: Array[String] = ["", ""]
-var _card_active: Array[int] = [-1, -1]
 var skeleton_markers_root: Node2D
 var hud_layer: CanvasLayer # поверх модального окна, чтобы обзор работал и во время выбора
-var player_cards: Array[Label] = []
-var player_card_panels: Array[PanelContainer] = []
-var player_cards_row: HBoxContainer
-var peek_back_button: Button
-var intro_overlay: ColorRect
-var intro_cards: Array[Label] = []
-var intro_portraits: Array[TextureRect] = []
 var camera: Camera2D
 var fx: CombatFX # слой CombatVFXLayer поверх героев
 var world_animator: WorldAnimator # живая карта: атмосфера, чудища, объекты и миньоны Волны А3
 var dice_overlay: DiceOverlay # анимация кубика поверх области карты
 var _intro_active: bool = false
-var modal_picks_cells: bool = false # открыто окно выбора клетки на карте (обзор разрешён)
 var _tick_ms: int = 0 # часы таймера хода в партии по сети
 var _wait_skip: bool = false
 var phrases: PhraseOverlay = null # крупные фразы и комбо
 var _waiting_readable: bool = false
-var _intro_id: int = 0
 var force_cinematic: bool = false # тест анимаций камеры без окна: не пропускать их в headless
 
 # «Пульт» правил к экрану (scripts/core/rules/rules_view.gd; рабочая версия — scripts/presentation/board_view.gd)
 var view: RulesView = BoardView.new(self)
+var intro := MatchIntro.new(self) # вступление партии
+var cards := PlayerCards.new(self) # карточки игроков
+var hero_panel := HeroPanel.new(self) # окно героя и портреты
+var picker := BoardPicker.new(self) # выбор клетки на карте
+var modal := ModalWindow.new(self) # окно выбора
+var map_layers := MapLayers.new(self) # слои карты и фишки
 var marks := BoardMarks.new(self) # метки на карте
 var shows := BoardShows.new(self) # показ событий на поле
 var moves := HeroMoves.new(self) # движение героев по полю
@@ -135,11 +107,6 @@ var turn_phase: int:
 	set(value): state.turn_phase = value
 var highlight_layer: BoardHighlights
 var symbols_overlay: Sprite2D # SymbolsOverlay (assets/PvP_Symbols.png)
-const SYMBOLS_PATH: String = "res://assets/PvP_Symbols.png"
-const PATTERNS_PATH: String = "res://assets/PvP_Patterns.png" # трещины и кости на тропах Горы
-const MAP_MARGIN_PATH: String = "res://assets/art/world/map_margin.png" # продолжение рисунка за краями карты (tools/make_map_margin.gd)
-const MAP_MARGIN_PX := Vector2i(190, 142) # поля слева-справа и сверху-снизу в пикселях этой картинки; равно MARGIN_PX в инструменте
-var last_board_highlights: Array = [] # подсветка последнего выбора на карте (для тестов)
 var end_turn_highlighted: bool = false # кнопка «ЗАВЕРШИТЬ ХОД» выделена: действий нет
 var force_timer_in_tests: bool = false
 var _turn_executing: bool = false
@@ -162,9 +129,6 @@ var _reaction_timer_limit: float = 0.0
 var _modal_timer_box: VBoxContainer # остаток времени внутри модального окна
 var _modal_timer_label: Label
 var _modal_timer_bar: ColorRect
-var _board_choice: Array = [] # варианты выбора на карте; пусто — режим выключен
-var _board_hint: PanelContainer
-var _board_hint_top: bool = false
 
 var current_turn: int:
 	get: return state.current_turn
@@ -206,7 +170,6 @@ var _auto_draft: bool = false # был ли драфт случайным с с�
 # Тестовые подстановки (tests/scenarios.gd): значения кубика и ответы на модальные окна по порядку
 var test_rolls: Array[int] = []
 var test_choices: Array = []
-var last_modal_options: Array = [] # опции последнего окна (проверка, что в выборе все артефакты)
 var bot_smart: bool = false # осмысленные боты (tests/autorun.gd): силы, артефакты и реакции применяются всегда
 var event_log: Array: # журнал для статистики баланса: {kind: got|used|hero, player, id}
 	get: return state.event_log
@@ -221,7 +184,8 @@ var ctx := RulesContext.new(state, view, rng_rules, test_rolls, play_stats)
 func _ready() -> void:
 	camera = $Camera
 	_build_game_hud()
-	_build_dynamic_ui()
+	map_layers.build()
+	modal.build()
 	_build_hud()
 	victory.build()
 	_build_board_overlays()
@@ -231,7 +195,7 @@ func _ready() -> void:
 	add_child(overlay_layer)
 	marks.build_start()
 	_move_board_into_hud()
-	_mount_world_animator()
+	map_layers.mount_animator()
 	hud.apply_language()
 	auto_test_button.text = I18n.t("dev.autotest")
 	if _session() != null:
@@ -240,11 +204,11 @@ func _ready() -> void:
 	
 	roll_button.pressed.connect(_on_roll_button_pressed)
 	auto_test_button.pressed.connect(_on_auto_test_button_pressed)
-	hud.opponent_pressed.connect(func(): _on_player_panel_pressed(1 - _viewer_idx()))
-	hud.inventory_pressed.connect(func(): _on_player_panel_pressed(_viewer_idx()))
-	hud.artifacts_pressed.connect(func(): _on_player_panel_pressed(_viewer_idx(), true))
+	hud.opponent_pressed.connect(func(): hero_panel.on_portrait_pressed(1 - hero_panel.viewer_idx()))
+	hud.inventory_pressed.connect(func(): hero_panel.on_portrait_pressed(hero_panel.viewer_idx()))
+	hud.artifacts_pressed.connect(func(): hero_panel.on_portrait_pressed(hero_panel.viewer_idx(), true))
 	hud.fullscreen_changed.connect(_on_fullscreen_changed)
-	hud.hero_pressed.connect(func(): _on_player_panel_pressed(current_turn))
+	hud.hero_pressed.connect(func(): hero_panel.on_portrait_pressed(current_turn))
 	pause_button.pressed.connect(pause_menu.open)
 	hud.settings_pressed.connect(_on_settings_pressed)
 	hud.zoom_in_pressed.connect(cam.zoom_by.bind(ZOOM_STEP))
@@ -273,7 +237,7 @@ func _build_board_overlays() -> void:
 	dice_overlay = DiceOverlay.new()
 	dice_overlay.name = "DiceOverlay"
 	hud.get_board_overlay().add_child(dice_overlay)
-	dice_overlay.free_field = _dice_field
+	dice_overlay.free_field = cards.dice_field
 
 	phrases = PhraseOverlay.new()
 	hud.get_board_overlay().add_child(phrases)
@@ -380,17 +344,6 @@ func _move_board_into_hud() -> void:
 	hud.get_map_container().gui_input.connect(cam.on_map_input)
 
 # --- ЖИВАЯ КАРТА ---
-# Живая карта между WorldMap и WorldCellsLayer: MapAmbientFX под чудищами, MapProps над ними
-func _mount_world_animator() -> void:
-	var lairs: Node2D = board_viewport.get_node_or_null("DungeonMonsters")
-	if lairs == null:
-		return
-	world_animator = WorldAnimator.new()
-	world_animator.mount(board_viewport, lairs)
-	var shared: Array[Vector2] = []
-	for cell in path_shared_node.get_children():
-		shared.append(cell.global_position)
-	world_animator.set_routes(_build_route(path_p1_node).slice(0, 32), shared)
 
 func _on_settings_pressed() -> void:
 	if is_busy or is_modal_open or is_auto_test:
@@ -400,186 +353,6 @@ func _on_settings_pressed() -> void:
 	await pause_menu.show_overlay(sp)
 
 # --- СОЗДАНИЕ МОДАЛЬНОГО ОКНА ---
-func _build_dynamic_ui() -> void:
-	# слой символов клеток и стрелок телепортов: 1:1 поверх PvP_Cells.png, под подсветкой и героями
-	var cells_layer: Sprite2D = $WorldCellsLayer
-	# поля за краями карты: при «Весь стол» на высоком или широком экране вместо пустых полос продолжается рисунок
-	if ResourceLoader.exists(MAP_MARGIN_PATH):
-		var margin := Sprite2D.new()
-		margin.name = "MapMargin"
-		margin.centered = false
-		margin.texture = load(MAP_MARGIN_PATH)
-		var inner: Vector2 = margin.texture.get_size() - Vector2(MAP_MARGIN_PX) * 2.0
-		margin.scale = ($WorldMap.texture.get_size() * $WorldMap.scale) / inner
-		margin.position = -Vector2(MAP_MARGIN_PX) * margin.scale
-		add_child(margin)
-		move_child(margin, $WorldMap.get_index()) # под картой
-		# выше полей — тёмный фон интерфейса: верх рисунка плавно в него уходит
-		var sky := Polygon2D.new()
-		sky.name = "SkyFade"
-		var top: float = margin.position.y
-		var side: float = -margin.position.x
-		sky.polygon = PackedVector2Array([Vector2(-side, top - 2.0), Vector2(WORLD_W + side, top - 2.0), Vector2(WORLD_W + side, top * 0.35), Vector2(-side, top * 0.35)])
-		sky.vertex_colors = PackedColorArray([HUD_NAVY, HUD_NAVY, Color(HUD_NAVY, 0.0), Color(HUD_NAVY, 0.0)])
-		add_child(sky)
-		move_child(sky, $WorldMap.get_index())
-		var ground: Polygon2D = sky.duplicate() # то же внизу: карта на весь экран выше поля
-		ground.name = "GroundFade"
-		ground.scale.y = -1.0
-		ground.position.y = TOTAL_H
-		add_child(ground)
-		move_child(ground, $WorldMap.get_index())
-	# трещины и кости: сразу над картой и ПОД клетками, иначе они перечёркивают номера
-	if ResourceLoader.exists(PATTERNS_PATH):
-		var patterns := Sprite2D.new()
-		patterns.name = "PatternsOverlay"
-		patterns.centered = false
-		patterns.texture = load(PATTERNS_PATH)
-		# файл может быть меньше карты: растягиваем на всю ширину мира
-		var map_width: float = $WorldMap.texture.get_width() * $WorldMap.scale.x
-		patterns.scale = Vector2.ONE * (map_width / patterns.texture.get_width())
-		add_child(patterns)
-		move_child(patterns, $WorldMap.get_index() + 1)
-	symbols_overlay = Sprite2D.new()
-	symbols_overlay.name = "SymbolsOverlay"
-	symbols_overlay.centered = cells_layer.centered
-	symbols_overlay.position = cells_layer.position
-	symbols_overlay.scale = cells_layer.scale
-	symbols_overlay.texture = load(SYMBOLS_PATH) if ResourceLoader.exists(SYMBOLS_PATH) else null
-	symbols_overlay.visible = symbols_overlay.texture != null
-	add_child(symbols_overlay)
-	move_child(symbols_overlay, cells_layer.get_index()) # стрелки под клетками
-	highlight_layer = BoardHighlights.new()
-	highlight_layer.name = "HighlightLayer"
-	add_child(highlight_layer)
-	move_child(highlight_layer, cells_layer.get_index() + 1) # над кружками и символами клеток, под значками и фишками
-	skeleton_markers_root = Node2D.new()
-	skeleton_markers_root.name = "SkeletonMarkers"
-	add_child(skeleton_markers_root)
-	move_child(skeleton_markers_root, $Players.get_index()) # значки ловушек лежат под фишками
-	fx = CombatFX.new()
-	fx.name = "CombatVFXLayer"
-	add_child(fx)
-	move_child(fx, $Players.get_index() + 1) # эффекты поверх героев
-	
-	modal_overlay = ColorRect.new()
-	modal_overlay.color = UITheme.SHADE
-	modal_overlay.position = Vector2.ZERO
-	modal_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
-	modal_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
-	modal_overlay.visible = false
-	ui_layer.add_child(modal_overlay)
-	
-	var panel := UITheme.center_panel(modal_overlay, Vector2(1000, 1500), true)
-	panel.add_theme_stylebox_override("panel", UITheme.window_style())
-	
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 16)
-	panel.add_child(vbox)
-	
-	modal_title = Label.new()
-	modal_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	modal_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	modal_title.add_theme_font_size_override("font_size", 40)
-	modal_title.add_theme_color_override("font_color", UITheme.GOLD_LIGHT)
-	modal_title.add_theme_stylebox_override("normal", UITheme.title_style())
-	vbox.add_child(modal_title)
-	
-	# Таймер внутри окна: само окно перекрывает плашку хода с основным таймером
-	_modal_timer_box = VBoxContainer.new()
-	_modal_timer_box.add_theme_constant_override("separation", 4)
-	_modal_timer_box.visible = false
-	vbox.add_child(_modal_timer_box)
-	_modal_timer_label = Label.new()
-	_modal_timer_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_modal_timer_label.add_theme_font_size_override("font_size", 26)
-	_modal_timer_box.add_child(_modal_timer_label)
-	var timer_track := Control.new()
-	timer_track.custom_minimum_size = Vector2(0, 6)
-	_modal_timer_box.add_child(timer_track)
-	_modal_timer_bar = ColorRect.new()
-	_modal_timer_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	timer_track.add_child(_modal_timer_bar)
-	_modal_timer_bar.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	
-	modal_art = UITheme.make_art(null, 160.0, false, UITheme.PARCHMENT)
-	modal_art.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	modal_art.visible = false
-	vbox.add_child(modal_art)
-	
-	modal_desc = Label.new()
-	modal_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	modal_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	modal_desc.add_theme_font_size_override("font_size", 31)
-	modal_desc.add_theme_color_override("font_color", UITheme.PARCHMENT)
-	vbox.add_child(modal_desc)
-	
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	vbox.add_child(scroll)
-	
-	var content_holder := VBoxContainer.new()
-	content_holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	content_holder.add_theme_constant_override("separation", 14)
-	scroll.add_child(content_holder)
-	
-	modal_list_container = VBoxContainer.new()
-	modal_list_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	modal_list_container.add_theme_constant_override("separation", 14)
-	content_holder.add_child(modal_list_container)
-	
-	modal_card_grid = GridContainer.new()
-	modal_card_grid.columns = 1
-	modal_card_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	modal_card_grid.add_theme_constant_override("h_separation", 16)
-	modal_card_grid.add_theme_constant_override("v_separation", 16)
-	content_holder.add_child(modal_card_grid)
-	
-	modal_grid_container = GridContainer.new()
-	modal_grid_container.columns = 6
-	modal_grid_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	modal_grid_container.add_theme_constant_override("h_separation", 10)
-	modal_grid_container.add_theme_constant_override("v_separation", 10)
-	content_holder.add_child(modal_grid_container)
-	
-	modal_footer = VBoxContainer.new()
-	modal_footer.add_theme_constant_override("separation", 12)
-	vbox.add_child(modal_footer)
-	
-	hero_select = HeroSelect.new()
-	hero_select.name = "HeroSelect"
-	hero_select.visible = false
-	hero_select.chosen.connect(_on_modal_btn_pressed)
-	hero_select.back_pressed.connect(_on_draft_menu_pressed)
-	modal_overlay.add_child(hero_select) # последним: непрозрачный экран поверх обычного окна
-	artifact_select = ArtifactSelect.new()
-	artifact_select.name = "ArtifactSelect"
-	artifact_select.visible = false
-	artifact_select.chosen.connect(_on_modal_btn_pressed)
-	artifact_select.back_pressed.connect(_on_draft_menu_pressed)
-	modal_overlay.add_child(artifact_select)
-	
-	# Выход из драфта: отдельная кнопка вне options, чтобы не менять варианты выбора и test_choices
-	draft_recommend_button = UITheme.make_button(I18n.t("draft.recommended"), "gold", 30)
-	draft_recommend_button.set_meta("i18n_key", "draft.recommended")
-	draft_recommend_button.visible = false
-	draft_recommend_button.pressed.connect(_on_draft_recommend_pressed)
-	vbox.add_child(draft_recommend_button)
-	draft_menu_button = UITheme.make_button(I18n.t("draft.menu"), "stone", 28)
-	draft_menu_button.set_meta("i18n_key", "draft.menu")
-	draft_menu_button.visible = false
-	draft_menu_button.pressed.connect(_on_draft_menu_pressed)
-	vbox.add_child(draft_menu_button)
-
-# Данные карточки артефакта: иллюстрация, название, метки типа применения, описание, причина недоступности
-func _artifact_card(aid: String, title: String, note: String = "") -> Dictionary:
-	var a: Dictionary = GameData.ARTIFACTS[aid]
-	return {"title": title, "tags": UITheme.artifact_tags(a["use"], a.get("dungeon_only", false)), "desc": GameData.artifact_desc(aid), "note": note, "icon": ArtAssets.artifact_icon(aid)}
-
-func _hero_card(hid: String) -> Dictionary:
-	return {"title": GameData.hero_name(hid), "subtitle": "«%s»" % GameData.hero_ability(hid), "desc": GameData.hero_desc(hid),
-		"icon": ArtAssets.hero_portrait(hid), "icon_round": true, "icon_size": 144.0}
 
 # Ответ бота на окно выбора: сценарные ответы теста (test_choices), решение BotAI или случайный вариант.
 # who — индекс игрока, которому адресовано окно (-1 — не определён).
@@ -636,139 +409,8 @@ func _ai_announce_choice(title: String, options: Array, value: Variant) -> void:
 	else:
 		await _ai_pause()
 
-# Только показ вопроса и получение ответа. Решения игры идут через _decide, чтобы попасть в запись.
-func _ask_modal(title: String, desc: String, options: Array, use_grid: bool = false, who: int = -1, header_art: Texture2D = null, hero_line: String = "", about: Dictionary = {}) -> Variant:
-	last_modal_options = options
-	if is_auto_test:
-		await get_tree().create_timer(0.15).timeout
-		return _bot_answer(about, title, options, who)
-	# Окно адресовано ИИ: решение принимает BotAI, человеку окно не показывается
-	if _is_ai_player(who):
-		var ai_value: Variant = _bot_answer(about, title, options, who)
-		await _ai_announce_choice(title, options, ai_value)
-		return ai_value
-	# Время хода уже вышло: за текущего игрока отвечает игра, артефакты не тратятся
-	if _turn_timed_out and who == current_turn:
-		return _timeout_choice(options, use_grid)
-	
-	player_info.close()
-	cell_hints.close()
-	_modal_who = who
-	_modal_timeout_call = _draft_timeout_choice.bind(options, use_grid) if _in_draft else _timeout_choice.bind(options, use_grid)
-	_start_reaction_timer()
-	is_modal_open = true
-	_set_main_buttons_disabled(true)
-	
-	modal_title.text = title
-	modal_desc.text = desc
-	modal_desc.visible = not desc.is_empty()
-	modal_art.texture = header_art
-	modal_art.visible = header_art != null
-	
-	for box in [modal_list_container, modal_grid_container, modal_card_grid, modal_footer]:
-		for child in box.get_children():
-			box.remove_child(child)
-			child.queue_free()
-	
-	var has_cards: bool = options.any(func(o): return o.has("card"))
-	modal_list_container.visible = not use_grid
-	modal_grid_container.visible = use_grid
-	modal_card_grid.visible = has_cards
-	var seen_card: bool = false
-	
-	for opt in options:
-		var disabled: bool = opt.get("disabled", false)
-		if opt.has("card"):
-			seen_card = true
-			var card: PanelContainer = UITheme.make_card(opt["card"], disabled)
-			var cbtn: Button = card.get_child(card.get_child_count() - 1)
-			cbtn.pressed.connect(_on_modal_btn_pressed.bind(opt["value"]))
-			if opt.get("wide", false): # карточка во всю ширину над сеткой и подпись под ней
-				modal_list_container.add_child(card)
-				var caption := UITheme.make_label(opt.get("caption", ""), 28, UITheme.GOLD_LIGHT)
-				caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-				modal_list_container.add_child(caption)
-			else:
-				modal_card_grid.add_child(card)
-			continue
-		var btn := Button.new()
-		btn.text = opt["label"]
-		btn.disabled = disabled
-		btn.custom_minimum_size = Vector2(130, 90) if use_grid else Vector2(0, 100)
-		btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		var is_gold: bool = opt.get("gold", false) or (opt["value"] is String and opt["value"] == "__random_all__")
-		UITheme.style_button(btn, "gold" if is_gold else "stone", 26)
-		btn.pressed.connect(_on_modal_btn_pressed.bind(opt["value"]))
-		if has_cards and seen_card:
-			modal_footer.add_child(btn)
-		elif use_grid:
-			modal_grid_container.add_child(btn)
-		else:
-			modal_list_container.add_child(btn) # при карточках — кнопки над ними
-	
-	draft_menu_button.visible = _in_draft
-	draft_recommend_button.visible = _starter_choice
-	peek_back_button.visible = false
-	modal_picks_cells = use_grid
-	cam.refresh_view_ui()
-	_refresh_modal_timer()
-	# выбор героя показывается отдельным экраном; варианты и ответ — те же, что у обычного окна
-	if not hero_line.is_empty():
-		var free: Array = options.filter(func(o): return GameData.HEROES.has(str(o["value"]))).map(func(o): return o["value"])
-		hero_select.open(hero_line, free, options.any(func(o): return str(o["value"]) == "__random_all__"))
-	else:
-		hero_select.close()
-	# стартовый артефакт тоже отдельным экраном; варианты и ответ — те же, что у карточек
-	if _starter_choice:
-		var shown: Array = options.filter(func(o): return not o.get("disabled", false) and GameData.ARTIFACTS.has(str(o["value"]))).map(func(o): return str(o["value"]))
-		var recommended: String = ""
-		for aid in NEWBIE_ARTIFACTS:
-			if aid in shown:
-				recommended = aid
-				break
-		artifact_select.open(_starter_line, _starter_portrait, shown, recommended)
-	else:
-		artifact_select.close()
-	_refresh_modal_timer() # экраны выбора только что открылись: время на них
-	modal_overlay.visible = true
-	var chosen: Variant = await _modal_selected
-	modal_overlay.visible = false
-	hero_select.close()
-	artifact_select.close()
-	peek_back_button.visible = false
-	modal_picks_cells = false
-	is_modal_open = false
-	_modal_who = -1
-	cam.refresh_view_ui()
-	return chosen
-
 func _is_ai_player(who: int) -> bool:
 	return who >= 0 and who < players.size() and players[who].is_ai
-
-# Чем закрыть окно по истечении времени: оставить бросок, пропустить реакцию, отменить выбор,
-# а обязательный выбор награды — случайный доступный артефакт
-func _timeout_choice(options: Array, use_grid: bool) -> Variant:
-	var values: Array = []
-	for o in options:
-		if not o.get("disabled", false):
-			values.append(o["value"])
-	for key in ["__keep__", "__pass__", "__cancel__"]:
-		if values.has(key):
-			return key
-	if values.has(false):
-		return false
-	if use_grid or values.is_empty():
-		return "__cancel__"
-	return rng_choices.pick(values)
-
-# Время на выбор в драфте вышло: стартовый артефакт — рекомендуемый для новичка, иначе как обычно
-func _draft_timeout_choice(options: Array, use_grid: bool) -> Variant:
-	if _starter_choice:
-		var shown: Array = options.filter(func(o): return not o.get("disabled", false)).map(func(o): return o["value"])
-		for aid in NEWBIE_ARTIFACTS:
-			if aid in shown:
-				return aid
-	return _timeout_choice(options, use_grid)
 
 # Перед выходом в меню: законченную партию не оставляем в «Продолжить», идущую сохраняем
 func _save_before_menu() -> void:
@@ -792,9 +434,6 @@ func _on_draft_menu_pressed() -> void:
 		sess.go_to_menu()
 	else:
 		get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
-
-func _on_modal_btn_pressed(val: Variant) -> void:
-	_modal_selected.emit(val)
 
 func _set_main_buttons_disabled(disabled: bool) -> void:
 	roll_button.disabled = disabled
@@ -850,7 +489,7 @@ func _decide(about: Dictionary, title: String, desc: String, options: Array, who
 	var known: Array = _known_answer(about, who, options)
 	var value: Variant = null
 	if known.is_empty():
-		value = await _ask_modal(title, desc, options, false, who, header_art, hero_line, about)
+		value = await modal.ask(title, desc, options, false, who, header_art, hero_line, about)
 	else:
 		value = known[0]
 	if not net_error.is_empty(): # окно закрылось уже после остановки сетевой партии
@@ -869,7 +508,7 @@ func _decide_board(about: Dictionary, title: String, desc: String, options: Arra
 	var known: Array = _known_answer(about, who, options)
 	var value: Variant = null
 	if known.is_empty():
-		value = await _ask_board_choice(title, desc, options, highlights, who, about)
+		value = await picker.ask(title, desc, options, highlights, who, about)
 	else:
 		value = known[0]
 	if not net_error.is_empty(): # окно закрылось уже после остановки сетевой партии
@@ -1161,7 +800,7 @@ func _net_fail(log_text: String, message_key: String) -> void:
 	net_error = log_text
 	print("СЕТЬ: " + log_text)
 	_set_main_buttons_disabled(true)
-	await _ask_modal(I18n.t("online.stopped"), I18n.t(message_key), [{"label": I18n.t("victory.menu"), "value": "menu"}])
+	await modal.ask(I18n.t("online.stopped"), I18n.t(message_key), [{"label": I18n.t("victory.menu"), "value": "menu"}])
 	_on_draft_menu_pressed()
 
 # --- НОВАЯ ПАРТИЯ И ДРАФТ ---
@@ -1195,8 +834,8 @@ func start_new_game(auto_draft: bool = false) -> void:
 		right_route = left_route.duplicate()
 	
 	var candidates := [
-		{"name": "Синий", "sprite": _sprite_for_color("Синий")},
-		{"name": "Красный", "sprite": _sprite_for_color("Красный")}
+		{"name": "Синий", "sprite": map_layers.sprite_for_color("Синий")},
+		{"name": "Красный", "sprite": map_layers.sprite_for_color("Красный")}
 	]
 	_seed_game(next_seed if next_seed != 0 else _random_seed())
 	next_seed = 0
@@ -1209,7 +848,7 @@ func start_new_game(auto_draft: bool = false) -> void:
 	
 	for p in players:
 		p.sprite.global_position = p.route[0] + p.offset
-		_make_actor(p)
+		map_layers.make_actor(p)
 	players[1].is_ai = (game_mode == "ai") # человек — игрок 1, бот — игрок 2
 	
 	decision_log.clear()
@@ -1219,8 +858,8 @@ func start_new_game(auto_draft: bool = false) -> void:
 	_in_draft = true
 	await _run_draft(auto_draft)
 	_in_draft = false
-	draft_menu_button.visible = false
-	await _play_intro()
+	modal.draft_menu_button.visible = false
+	await intro.play()
 	
 	_game_started = true
 	is_busy = false
@@ -1248,7 +887,7 @@ func _run_draft(force_random: bool = false) -> void:
 			opts.append({
 				"label": "%s — «%s»\n%s" % [GameData.hero_name(hid), GameData.hero_ability(hid), GameData.hero_desc(hid)],
 				"value": hid,
-				"card": _hero_card(hid)
+				"card": modal.hero_card(hid)
 			})
 		
 		var chosen = await _decide({"kind": "hero"}, I18n.t("draft.hero_title") % I18n.player_name(players[i].base_name), I18n.t("draft.hero_desc"), opts, i,
@@ -1278,51 +917,6 @@ func _assign_hero(p: PlayerState, hid: String) -> void:
 	print("Герой: %s -> %s" % [p.base_name, GameData.HEROES[hid]["name"]])
 	if p.actor != null:
 		p.actor.configure(hid, _token_color(p), p.sprite.texture)
-
-# Живой герой на месте старой фишки: Sprite2D остаётся невидимым якорем позиции и раскладки пары
-func _make_actor(p: PlayerState) -> void:
-	if p.actor == null or not is_instance_valid(p.actor):
-		var existing: Node = p.sprite.get_parent().get_node_or_null("Hero_" + p.sprite.name) # партия перезапущена или восстановлена
-		if existing is HeroActor:
-			p.actor = existing
-		else:
-			p.actor = HeroActor.new()
-			p.actor.name = "Hero_" + p.sprite.name
-			p.sprite.get_parent().add_child(p.actor)
-	p.sprite.visible = false
-	p.actor.reset_pose()
-	p.actor.configure(p.hero_id, _token_color(p), p.sprite.texture)
-	p.actor.global_position = p.sprite.global_position + p.sprite.offset * p.sprite.scale
-
-# Каждый кадр: актёр стоит там, где визуальный центр фишки; статусы и режим быстрой игры
-func _sync_actors() -> void:
-	var fast: bool = _fast_mode()
-	if world_animator != null:
-		world_animator.fast_mode = fast
-	if fx != null:
-		fx.fast_mode = fast
-	if dice_overlay != null:
-		dice_overlay.fast_mode = fast
-	for i in players.size():
-		var p: PlayerState = players[i]
-		if p.actor == null or not is_instance_valid(p.actor):
-			continue
-		p.actor.fast_mode = fast
-		p.actor.show_ground_ring = true
-		p.actor.quiet = shows.current_relic != null
-		p.actor.global_position = p.sprite.global_position + p.sprite.offset * p.sprite.scale
-		p.actor.set_pair_offset(Vector2.ZERO, p.sprite.scale.x / _token_scale.x, true)
-		p.actor.set_statuses(p.shield_active, p.skip_turns > 0, p.guard_active, p.shadow_active,
-			i == current_turn and not game_over and not _in_draft)
-		if fast:
-			p.actor.set_marks(0, false, false)
-		elif not shows.marks_hold: # след появляется с ударом, а не раньше эффекта
-			p.actor.set_marks(p.dice_modifier, p.skip_turns > 0, p.voodoo)
-
-# Спрайт фишки по цвету игрока. В сцене Player1 окрашен красным, Player2 — синим:
-# цвет названия («Синий»/«Красный») всегда совпадает с цветом фишки.
-func _sprite_for_color(color_name: String) -> Sprite2D:
-	return player2_sprite if color_name.begins_with("Синий") else player1_sprite
 
 func _build_route(branch_node: Node2D) -> Array[Vector2]:
 	var route: Array[Vector2] = []
@@ -1360,11 +954,11 @@ func _prepare_turn_ui() -> void:
 		hud.set_fullscreen(false) # начался ход игрока: ему нужны кнопки
 	_sync_turn_timer()
 	
-	_refresh_hero_slots()
+	hero_panel.refresh_slots()
 	_refresh_turn_texts()
 	
 	_set_end_turn_highlight(post and not p.is_ai and not remote and not is_auto_test and not _has_post_move_actions(current_turn))
-	_refresh_passive_highlights()
+	picker.refresh_passive_highlights()
 	onboarding.update()
 	
 	if is_auto_test or replay != null: # ходы ведёт _run_auto_test или replay_record
@@ -1416,7 +1010,7 @@ func _on_language_changed(_lang: String) -> void:
 	cell_hints.close()
 	if players.size() < 2:
 		return
-	_refresh_hero_slots()
+	hero_panel.refresh_slots()
 	feed.refresh()
 	if game_over:
 		hud.set_roll_text(I18n.t("hud.again"))
@@ -1652,104 +1246,15 @@ func _stop_auto_test() -> void:
 		_prepare_turn_ui()
 
 # --- КНОПКИ ГЕРОЕВ И ОКНО ГЕРОЯ ---
-# Чей герой в правом нижнем углу («Инвентарь»): против ИИ и по сети — всегда свой, вдвоём на одном устройстве — ходящего
-func _viewer_idx() -> int:
-	if net != null:
-		return net.player
-	if game_mode == "ai" and players.size() == 2:
-		return 1 if players[0].is_ai else 0
-	return current_turn
 
 # Карта на весь экран: панели, карточки и лента спрятаны, камера заново вписывает поле
 func _on_fullscreen_changed(on: bool) -> void:
-	player_cards_row.visible = not on
+	cards.row_box.visible = not on
 	status_label.visible = not on
 	auto_test_button.visible = not on and _dev_tools_enabled()
 	if on and feed.is_open:
 		feed.toggle()
 	cam.on_board_resized()
-
-# Свой ход человека — окно с действиями; соперник, ИИ, анимация или автопропуск — только просмотр
-func _on_player_panel_pressed(player_idx: int, only_artifacts: bool = false) -> void:
-	if player_idx < 0 or players.size() < 2 or players[player_idx].hero_id.is_empty():
-		return
-	if _intro_active or is_modal_open or victory.overlay.visible:
-		return
-	var can_act: bool = player_idx == current_turn and not players[player_idx].is_ai and not _is_remote(player_idx) \
-		and not (is_busy or game_over or is_auto_test or replay != null or _auto_skip_running)
-	if can_act:
-		_open_hero_panel(player_idx, only_artifacts)
-	else:
-		player_info.show(player_idx)
-
-# Единое окно ходящего героя: способность сверху, под ней артефакты на руках
-func _open_hero_panel(player_idx: int, only_artifacts: bool = false) -> void:
-	var p: PlayerState = players[player_idx]
-	var power_note: String = _hero_power_block_reason(player_idx)
-	var power: Dictionary = {
-		"title": GameData.hero_ability(p.hero_id), "subtitle": I18n.t("hero.power_subtitle") % p.hero_uses,
-		"desc": GameData.hero_desc(p.hero_id), "note": power_note.strip_edges(),
-		"icon": ArtAssets.hero_portrait(p.hero_id), "icon_round": true, "icon_size": 144.0,
-	}
-	if power_note.is_empty():
-		power["hint"] = I18n.t("hero.tap_to_use")
-	var opts: Array = [{
-		"label": "%s%s\n%s" % [GameData.hero_ability(p.hero_id), power_note, GameData.hero_desc(p.hero_id)],
-		"value": "__hero__", "disabled": not power_note.is_empty(), "card": power, "wide": true,
-		"caption": I18n.t("hero.no_artifacts") if p.artifacts.is_empty() else I18n.t("hero.artifacts") % p.artifacts.size(),
-	}]
-	if only_artifacts: # верхняя кнопка «Артефакты»: те же карточки без силы героя
-		opts.clear()
-	for aid in p.artifacts:
-		var title: String = _artifact_title(player_idx, aid)
-		var note: String = _artifact_block_reason(player_idx, aid)
-		var card: Dictionary = _artifact_card(aid, title, note.strip_edges())
-		if note.is_empty():
-			card["hint"] = _artifact_hint(player_idx, aid)
-		opts.append({"label": "%s%s\n%s" % [title, note, GameData.artifact_desc(aid)],
-			"value": aid, "disabled": not note.is_empty(), "card": card})
-	opts.append({"label": I18n.t("ui.close"), "value": "__cancel__"})
-
-	# use_grid = false: это не выбор клетки, кнопки обзора поля здесь не нужны
-	var about_text: String = I18n.t("hero.no_artifacts") if p.artifacts.is_empty() else ""
-	if not only_artifacts:
-		about_text = I18n.t("hero.window_desc")
-	var chosen = await _ask_modal(I18n.t("hud.artifacts") if only_artifacts else p.display_name(), about_text, opts, false, player_idx)
-	if _is_cancel(chosen):
-		_prepare_turn_ui()
-		return
-
-	is_busy = true
-	if chosen == "__hero__":
-		await do_command({"c": "hero", "p": player_idx})
-	else:
-		await do_command({"c": "artifact", "p": player_idx, "id": chosen})
-		# «Мантия фортуны»: число назначено — герой идёт сразу, «БРОСИТЬ» нажимать не нужно
-		if p.fixed_roll > 0 and turn_phase == TurnPhase.PRE_ROLL and current_turn == player_idx and not game_over:
-			await do_command({"c": "turn"})
-			return
-	is_busy = false
-	_prepare_turn_ui()
-
-# Нижние портреты: слева соперник, справа свой герой
-func _refresh_hero_slots() -> void:
-	if players.size() < 2:
-		return
-	var sig: String = "%d|%s" % [current_turn, game_over]
-	for p in players:
-		sig += "|%s,%s,%s,%d,%s" % [p.side, p.base_name, p.hero_id, p.artifacts.size(), I18n.locale()]
-	if sig == _slot_sig:
-		return
-	_slot_sig = sig
-	for i in players.size():
-		var p: PlayerState = players[i]
-		var texture: Texture2D = null
-		var initial: String = ""
-		if not p.hero_id.is_empty():
-			texture = ArtAssets.hero_portrait(p.hero_id)
-			initial = String(GameData.hero_short(p.hero_id)).left(1)
-		var active: bool = i == current_turn and not game_over
-		hud.set_hero_slot(i != _viewer_idx(), texture, initial, _token_color(p), p.artifacts.size(), active)
 
 # Ход: бросок идёт на обычном виде карты, камера приближается к герою уже при движении (_move_player_to)
 func _execute_turn() -> void:
@@ -1949,17 +1454,6 @@ func _wait_readable(seconds: float, text: String = "") -> void:
 		_wait_skip = _wait_skip and t >= 0.2
 	_waiting_readable = false
 
-# Во время выбора в модальном окне обзор прячет окно, пока игрок не вернётся к выбору
-func _peek_modal() -> void:
-	if is_modal_open and modal_overlay.visible:
-		modal_overlay.visible = false
-		peek_back_button.visible = true
-
-func _on_peek_back_pressed() -> void:
-	if is_modal_open:
-		modal_overlay.visible = true
-	peek_back_button.visible = false
-
 func _input(event: InputEvent) -> void:
 	if (_waiting_readable or shows.current_relic != null) and ((event is InputEventMouseButton and event.pressed) or (event is InputEventScreenTouch and event.pressed) \
 			or (event is InputEventKey and event.pressed and event.keycode in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER])):
@@ -1982,50 +1476,16 @@ func _build_hud() -> void:
 	hud_layer = CanvasLayer.new()
 	hud_layer.layer = 5
 	add_child(hud_layer)
-	
-	var cards_row := HBoxContainer.new()
-	cards_row.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	cards_row.offset_left = 8
-	cards_row.offset_top = 6
-	cards_row.offset_right = -8
-	cards_row.add_theme_constant_override("separation", 10)
-	cards_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hud.get_board_overlay().add_child(cards_row)
-	player_cards_row = cards_row
-	for i in 2:
-		var panel := PanelContainer.new()
-		panel.custom_minimum_size = Vector2(0, 84)
-		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		panel.mouse_filter = Control.MOUSE_FILTER_STOP
-		panel.gui_input.connect(_on_player_card_input.bind(i))
-		panel.add_theme_stylebox_override("panel", _player_card_style(i, false))
-		var vb := VBoxContainer.new()
-		vb.add_theme_constant_override("separation", 4)
-		panel.add_child(vb)
-		var lbl := Label.new()
-		lbl.add_theme_font_size_override("font_size", 26)
-		lbl.clip_text = true
-		lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var head := HBoxContainer.new()
-		head.add_theme_constant_override("separation", 6)
-		head.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		head.add_child(lbl)
-		var notes := HBoxContainer.new()
-		notes.add_theme_constant_override("separation", 6)
-		notes.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		head.add_child(notes)
-		vb.add_child(head)
-		player_note_boxes.append(notes)
-		var chips := HFlowContainer.new()
-		chips.add_theme_constant_override("h_separation", 6)
-		chips.add_theme_constant_override("v_separation", 4)
-		vb.add_child(chips)
-		cards_row.add_child(panel)
-		player_card_panels.append(panel)
-		player_cards.append(lbl)
-		player_chip_boxes.append(chips)
-	
+	cards.build()
+	_build_view_menu()
+	marks.build_finish()
+	modal.build_peek_button()
+	get_viewport().size_changed.connect(func(): cam.place_view_ui.call_deferred())
+	cam.refresh_view_ui()
+	intro.build()
+
+# Кнопки обзора «Гора / Подземелье / Весь стол»: видны, пока выбирают клетку
+func _build_view_menu() -> void:
 	var titles := {cam.ZONE_MOUNTAIN: I18n.t("zone.mountain"), cam.ZONE_DUNGEON: I18n.t("zone.dungeon"), cam.ZONE_ALL: I18n.t("zone.all")}
 	cam.view_menu = HBoxContainer.new()
 	cam.view_menu.add_theme_constant_override("separation", 10)
@@ -2043,86 +1503,9 @@ func _build_hud() -> void:
 		cam.view_menu.add_child(b)
 		cam.view_buttons[zone] = b
 	cam.update_view_buttons()
-	marks.build_finish()
-	
-	peek_back_button = Button.new()
-	peek_back_button.text = I18n.t("hud.back_to_choice")
-	peek_back_button.set_meta("i18n_key", "hud.back_to_choice")
-	peek_back_button.size = Vector2(600, 90)
-	UITheme.style_button(peek_back_button, "gold", 30)
-	peek_back_button.visible = false
-	peek_back_button.pressed.connect(_on_peek_back_pressed)
-	hud_layer.add_child(peek_back_button)
-	get_viewport().size_changed.connect(func(): cam.place_view_ui.call_deferred())
-	cam.refresh_view_ui()
-	
-	intro_overlay = ColorRect.new()
-	intro_overlay.color = Color(UITheme.SLATE, 0.6)
-	intro_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
-	intro_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
-	intro_overlay.visible = false
-	hud_layer.add_child(intro_overlay)
-	var intro_margin := UITheme.SafeMargin.new(Vector4(20, 20, 20, 20))
-	intro_overlay.add_child(intro_margin)
-	var intro_col := VBoxContainer.new()
-	intro_col.alignment = BoxContainer.ALIGNMENT_CENTER
-	intro_col.add_theme_constant_override("separation", 30)
-	intro_margin.add_child(intro_col)
-	var row := HBoxContainer.new()
-	row.custom_minimum_size = Vector2(0, 600)
-	row.add_theme_constant_override("separation", 12)
-	intro_col.add_child(row)
-	for i in 2:
-		if i == 1:
-			var vs := Label.new()
-			vs.text = "VS"
-			vs.add_theme_font_size_override("font_size", 64)
-			vs.add_theme_color_override("font_color", UITheme.GOLD_LIGHT)
-			vs.add_theme_color_override("font_outline_color", UITheme.SLATE_DARK)
-			vs.add_theme_constant_override("outline_size", 14)
-			vs.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-			row.add_child(vs)
-		var panel := PanelContainer.new()
-		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		panel.add_theme_stylebox_override("panel", UITheme.card_style())
-		var column := VBoxContainer.new()
-		column.add_theme_constant_override("separation", 16)
-		panel.add_child(column)
-		var portrait: TextureRect = UITheme.make_art(null, 260.0, true)
-		portrait.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		column.add_child(portrait)
-		intro_portraits.append(portrait)
-		var lbl := Label.new()
-		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		lbl.add_theme_font_size_override("font_size", 27)
-		lbl.add_theme_color_override("font_color", UITheme.INK)
-		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		column.add_child(lbl)
-		row.add_child(panel)
-		intro_cards.append(lbl)
-	var hint := Label.new()
-	hint.text = I18n.t("intro.skip")
-	hint.set_meta("i18n_key", "intro.skip")
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hint.add_theme_font_size_override("font_size", 28)
-	hint.add_theme_color_override("font_color", UITheme.GOLD_LIGHT)
-	intro_col.add_child(hint)
 
 func _token_color(p: PlayerState) -> Color:
 	return UITheme.P1_COLOR if p.base_name.begins_with("Синий") else UITheme.P2_COLOR
-
-# Карточка игрока вверху: цветная полоса слева, золотая рамка у активного
-func _player_card_style(i: int, active: bool) -> StyleBoxFlat:
-	var col: Color = UITheme.P1_COLOR if i == 0 else UITheme.P2_COLOR
-	if players.size() == 2:
-		col = _token_color(players[i])
-	var st := UITheme.box(Color(UITheme.SLATE, 0.95), UITheme.GOLD if active else col.darkened(0.2), 3 if active else 2, 12, Vector4(18, 6, 12, 6))
-	st.border_width_left = 12
-	if active:
-		st.shadow_color = Color(UITheme.GOLD, 0.45)
-		st.shadow_size = 10
-	return st
 
 static func _turns_word(n: int) -> String:
 	return I18n.word("plural.turn", n)
@@ -2143,110 +1526,15 @@ func _process(delta: float) -> void:
 		results_button.visible = game_over and not victory.overlay.visible and not is_auto_test and not is_modal_open
 	if world_animator != null:
 		world_animator.fast_mode = _fast_mode()
-	if players.size() < 2 or player_cards.size() < 2:
+	if players.size() < 2 or cards.names.size() < 2:
 		return
 	if phrases != null:
 		phrases.held = shows.marks_hold # фраза появляется с ударом
-	_refresh_hero_slots()
-	_layout_tokens(delta)
-	_sync_actors()
+	hero_panel.refresh_slots()
+	map_layers.layout_tokens(delta)
+	map_layers.sync_actors()
 	cam.update_turn_follow(delta)
-	for i in 2:
-		var p: PlayerState = players[i]
-		var txt: String = p.display_name()
-		if player_cards[i].text != txt:
-			player_cards[i].text = txt
-		player_cards[i].add_theme_color_override("font_color", _token_color(p).lerp(Color.WHITE, 0.35))
-		var active: bool = i == current_turn and not game_over
-		var sig: String = "%d|%d|%d|%d|%d|%d|%d|%s|%s" % [p.step, p.hero_uses, p.dice_modifier, p.skip_turns, 1 if p.shield_active else 0, 1 if p.is_ai else 0, 1 if p.voodoo else 0, p.hero_id, p.base_name] + "%d/%d" % [state.fate["good"][i], state.fate["bad"][i]] + ai_difficulty + I18n.locale()
-		if sig != _card_sig[i]:
-			_card_sig[i] = sig
-			_rebuild_chips(i, p)
-		var st_key: int = (1 if active else 0) + (2 if p.base_name.begins_with("Синий") else 0)
-		if _card_active[i] != st_key:
-			_card_active[i] = st_key
-			player_card_panels[i].add_theme_stylebox_override("panel", _player_card_style(i, active))
-		player_card_panels[i].modulate = Color.WHITE if active else Color(0.78, 0.78, 0.82)
-
-# Позиция фишки всегда «клетка + offset игрока». Пока на клетке она одна, картинка сдвигается
-# обратно в центр; когда фишки на одной клетке — стоят рядом и чуть уменьшаются.
-func _layout_tokens(delta: float) -> void:
-	var shared: bool = players[0].route[players[0].step].distance_to(players[1].route[players[1].step]) < 1.0
-	var weight: float = 1.0 if _fast_mode() else minf(delta * 12.0, 1.0)
-	for p in players:
-		var size: Vector2 = _token_scale * (TOKEN_PAIR_SCALE if shared else 1.0)
-		p.sprite.scale = p.sprite.scale.lerp(size, weight)
-		var shift: Vector2 = Vector2.ZERO if shared else -p.offset
-		p.sprite.offset = p.sprite.offset.lerp(shift / p.sprite.scale, weight)
-
-# Где летает кубик: поле между плашками; если меток много и карточка выросла — ниже неё
-func _dice_field() -> Rect2:
-	var field: Rect2 = hud.free_field()
-	if player_cards_row != null and player_cards_row.visible:
-		var extra: float = player_cards_row.get_rect().end.y - field.position.y
-		if extra > 0.0:
-			field.position.y += extra
-			field.size.y -= extra
-	return field
-
-func _ai_label() -> String:
-	return I18n.t("chip.ai_novice") if ai_difficulty == "novice" else I18n.t("chip.ai_experienced")
-
-# Плашки статуса: зона и клетка, заряды силы, модификатор кубика, пропуски хода, щит
-func _rebuild_chips(i: int, p: PlayerState) -> void:
-	var box: HFlowContainer = player_chip_boxes[i]
-	var notes: HBoxContainer = player_note_boxes[i] # метка ИИ и накопитель стоят у имени, чтобы метки не уходили на вторую строку
-	for row in [box, notes]:
-		for c in row.get_children():
-			row.remove_child(c)
-			c.queue_free()
-	if p.is_ai:
-		notes.add_child(UITheme.make_chip(_ai_label(), UITheme.TAGS["passive"][1], 20))
-	box.add_child(UITheme.make_chip(I18n.t("chip.zone") % [cam.zone_title(p.step), p.step], UITheme.SLATE_LIGHT, 20, UITheme.PARCHMENT))
-	if not p.hero_id.is_empty():
-		box.add_child(UITheme.make_chip(I18n.t("chip.power") % p.hero_uses, UITheme.GOLD_DARK if p.hero_uses > 0 else Color("#4A4636"), 20))
-	if p.dice_modifier != 0:
-		box.add_child(UITheme.make_chip(I18n.t("chip.die") % p.dice_modifier, Color("#3F7D4E") if p.dice_modifier > 0 else Color("#8A3B3B"), 20))
-	if p.skip_turns > 0:
-		box.add_child(UITheme.make_chip(I18n.t("chip.skip") % p.skip_turns, Color("#8A3B3B"), 20))
-	if p.shield_active:
-		box.add_child(UITheme.make_chip(I18n.t("chip.shield"), Color("#3C6EA5"), 20))
-	if p.voodoo:
-		box.add_child(UITheme.make_chip(I18n.t("chip.voodoo"), Color("#7A3E8E"), 20))
-	var good: int = state.fate["good"][i]
-	var bad: int = state.fate["bad"][i]
-	if good + bad > 0: # накопитель партии: хорошее и плохое
-		notes.add_child(UITheme.make_chip("▲ %d  ▼ %d" % [good, bad], UITheme.NAVY_LIGHT, 20, UITheme.GOLD_LIGHT))
-
-# Вступление: крупный план старта + VS-оверлей, затем общий план и наезд на Гору
-func _play_intro() -> void:
-	var start_pos: Vector2 = players[0].route[0]
-	cam.view_mode = cam.ZONE_ALL
-	cam.update_view_buttons()
-	if _fast_mode():
-		cam.view_zone(cam.ZONE_MOUNTAIN)
-		return
-	cam.move_to(start_pos, cam.fit_zoom() * cam.START_ZOOM, 0.0)
-	for i in 2:
-		var p: PlayerState = players[i]
-		var art: String = "—"
-		if not p.artifacts.is_empty():
-			art = GameData.artifact_name(p.artifacts[0])
-		intro_portraits[i].texture = ArtAssets.hero_portrait(p.hero_id)
-		intro_cards[i].text = I18n.t("intro.card") % [I18n.player_name(p.base_name), GameData.hero_name(p.hero_id), GameData.hero_ability(p.hero_id), GameData.hero_desc(p.hero_id), art]
-		intro_cards[i].add_theme_color_override("font_color", _token_color(p))
-	intro_overlay.visible = true
-	_intro_active = true
-	_intro_id += 1
-	var my_id: int = _intro_id
-	get_tree().create_timer(INTRO_SECONDS).timeout.connect(func(): if _intro_active and _intro_id == my_id: _intro_done.emit())
-	await _intro_done
-	_intro_active = false
-	intro_overlay.visible = false
-	cam.view_zone(cam.ZONE_ALL, Vector2.INF, 1.0)
-	await get_tree().create_timer(1.1).timeout
-	cam.view_zone(cam.ZONE_MOUNTAIN, Vector2.INF, 1.0)
-	await get_tree().create_timer(1.0).timeout
+	cards.update()
 
 # --- АВТОСОХРАНЕНИЕ И ВОССТАНОВЛЕНИЕ ПАРТИИ ---
 # Файл user://autosave.json: см. scripts/save_manager.gd. В headless и в автотесте запись отключена.
@@ -2294,12 +1582,12 @@ func _restore_state(d: Dictionary) -> void:
 	players = []
 	for pd in d["players"]:
 		var base: String = str(pd.get("base_name", "Синий Л"))
-		var sprite: Sprite2D = _sprite_for_color(base)
+		var sprite: Sprite2D = map_layers.sprite_for_color(base)
 		var left: bool = str(pd["side"]) == "left"
 		var p := PlayerState.new(base, str(pd["side"]), sprite, left_route if left else right_route, Vector2(-TOKEN_SPREAD, 0) if left else Vector2(TOKEN_SPREAD, 0))
 		p.apply_dict(pd)
 		p.sprite.global_position = p.route[p.step] + p.offset
-		_make_actor(p)
+		map_layers.make_actor(p)
 		players.append(p)
 	for t in d["traps"]:
 		_spawn_trap(int(t["step"]), int(t["owner_idx"]), str(t["type"]))
@@ -2310,8 +1598,8 @@ func _restore_state(d: Dictionary) -> void:
 		feed.recent_events.append({"turn": int(e.get("turn", 0)), "text": str(e.get("text", ""))})
 	feed.refresh()
 	status_label.text = ""
-	_card_sig = ["", ""]
-	_card_active = [-1, -1]
+	cards.card_sig = ["", ""]
+	cards.card_active = [-1, -1]
 
 # Продолжить партию из сохранения: без драфта и вступления
 func _continue_game(d: Dictionary) -> void:
@@ -2387,275 +1675,9 @@ func _ai_finish_turn() -> void:
 
 # --- ОНБОРДИНГ ПЕРВОЙ ПАРТИИ ---
 
-func _on_draft_recommend_pressed() -> void:
-	if not _starter_choice or last_modal_options.is_empty():
-		return
-	var shown: Array = last_modal_options.map(func(o): return o["value"])
-	var pick: String = shown[0]
-	for aid in NEWBIE_ARTIFACTS:
-		if aid in shown:
-			pick = aid
-			break
-	_modal_selected.emit(pick)
-
-# --- ПОДСВЕТКА КЛЕТОК ---
-# Куда может привести ближайший бросок игрока (с модификатором, Мантией, порталом и псом Чарли)
-func _passive_highlights(player_idx: int) -> Array:
-	var p: PlayerState = players[player_idx]
-	var rolls: Array = [p.fixed_roll] if p.fixed_roll > 0 else range(1, 7)
-	var seen: Dictionary = {}
-	var out: Array = []
-	for r in rolls:
-		var dice: int = maxi(0, r + p.dice_modifier)
-		var dest: Dictionary = _resolve_destination(player_idx, p.step + dice)
-		var cell: int = dest["step"]
-		if dice == 0 or cell == p.step or seen.has(cell):
-			continue
-		seen[cell] = true
-		out.append({"cell": cell, "pos": p.route[cell], "kind": _cell_kind(player_idx, cell, dest["via_portal"]), "label": "", "value": null})
-	return out
-
-func _cell_kind(player_idx: int, cell: int, via_portal: bool) -> String:
-	var effect: Dictionary = BotAI.cell_effects(players[player_idx].side, cell)
-	var danger: bool = not GameData.monster_at(cell).is_empty() or effect.has("skip")
-	for t in traps:
-		if t["cell"] == cell and t["owner"] != player_idx:
-			danger = true
-	if danger:
-		return "danger"
-	return "reward" if via_portal or effect.has("artifact") else "normal"
-
-func _refresh_passive_highlights() -> void:
-	highlight_layer.clear()
-	if players.size() < 2 or game_over or is_auto_test or is_busy or is_modal_open or _intro_active \
-			or turn_phase != TurnPhase.PRE_ROLL:
-		return
-	var p: PlayerState = players[current_turn]
-	if p.is_ai or p.skip_turns > 0:
-		return
-	highlight_layer.set_items(_passive_highlights(current_turn))
-
 # --- ВЫБОР ЦЕЛИ НА КАРТЕ ---
-# Клетки перемещения героя target_idx. moves: [{value, delta, label}].
-# Если несколько вариантов ведут на одну клетку, клетке достаётся наименьший по модулю.
-func _move_highlights(target_idx: int, moves: Array, kind: String) -> Array:
-	var p: PlayerState = players[target_idx]
-	var by_cell: Dictionary = {}
-	for m in moves:
-		var cell: int = _resolve_destination(target_idx, p.step + int(m["delta"]))["step"]
-		if not by_cell.has(cell) or absi(m["value"]) < absi(by_cell[cell]["value"]):
-			by_cell[cell] = {"cell": cell, "pos": p.route[cell], "kind": kind, "label": m["label"], "value": m["value"]}
-	return by_cell.values()
-
-# Выбор клетки для ловушки. Координаты — по маршруту противника: клетки 1–31 лежат на его ветке.
-func _pick_trap_cell(player_idx: int, title: String, desc: String, from_cell: int, picked: Array[int]) -> Variant:
-	var opp: PlayerState = players[1 - player_idx]
-	var opts: Array = []
-	var marks: Array = []
-	for c in range(from_cell, opp.route.size() - 1):
-		# не более одной ловушки на клетку (общий лимит скелетов и Джокера)
-		var taken: bool = c in picked or _has_trap_at(c)
-		opts.append({"label": str(c), "value": c, "disabled": taken})
-		if not taken:
-			marks.append({"cell": c, "pos": opp.route[c], "kind": "trap", "label": "", "value": c})
-		elif c in picked:
-			marks.append({"cell": c, "pos": opp.route[c], "kind": "picked", "label": "1", "value": null})
-	return await _decide_board({"kind": "cell"}, title, desc, opts, marks, player_idx)
-
-# Выбор прямо на карте. Контракт тот же, что у _ask_modal: options/value, «__cancel__» — отмена.
-# Бот, автотест и сценарии (test_choices) отвечают без показа подсказки.
-func _ask_board_choice(title: String, desc: String, options: Array, highlights: Array, who: int, about: Dictionary = {}) -> Variant:
-	last_modal_options = options
-	last_board_highlights = highlights
-	var grid: bool = highlights.any(func(h): return h["kind"] == "trap")
-	if is_auto_test:
-		await get_tree().create_timer(0.15).timeout
-		return _bot_answer(about, title, options, who)
-	if _is_ai_player(who):
-		var ai_value: Variant = _bot_answer(about, title, options, who)
-		await _ai_announce_choice(title, options, ai_value)
-		return ai_value
-	if not test_choices.is_empty():
-		return _bot_answer(about, title, options, who)
-	if _turn_timed_out and who == current_turn:
-		return "__cancel__"
-
-	player_info.close()
-	cell_hints.close()
-	_modal_who = who
-	_modal_timeout_call = func() -> Variant: return "__cancel__"
-	_start_reaction_timer()
-	is_modal_open = true
-	_set_main_buttons_disabled(true)
-	_board_choice = highlights
-	highlight_layer.set_items(highlights)
-	modal_picks_cells = true
-	var follow_before: bool = cam.turn_follow_on # на время выбора клетки камера не едет за героем
-	cam.turn_follow_on = false
-	cam.refresh_view_ui()
-	_show_board_hint(title, desc, highlights)
-	_aim_at_choice(highlights, who)
-	var chosen: Variant = await _modal_selected
-	_board_choice = []
-	highlight_layer.clear()
-	_board_hint.queue_free()
-	_board_hint = null
-	modal_picks_cells = false
-	is_modal_open = false
-	_modal_who = -1
-	cam.refresh_view_ui()
-	cam.turn_follow_on = follow_before and cam.turn_zoom_active
-
-	if chosen is String and chosen == "__list__":
-		var list: Array = options.duplicate()
-		if not list.any(func(o): return o["value"] is String and o["value"] == "__cancel__"):
-			list.append({"label": I18n.t("ui.cancel"), "value": "__cancel__"})
-		chosen = await _ask_modal(title, desc, list, grid, who, null, "", about)
-		last_modal_options = options
-	return chosen
-
-# Камера: ловушки — вся зона целиком («Ловушка Джокера» — Подземелье, скелеты — где соперник); перемещение — так, чтобы были видны герой и все варианты
-func _aim_at_choice(highlights: Array, who: int) -> void:
-	var own: bool = highlights.any(func(h): return h["kind"] == "self")
-	var target: PlayerState = players[who if own else 1 - who]
-	if highlights.any(func(h): return h["kind"] == "trap"):
-		var on_track: bool = not highlights.any(func(h): return h["cell"] < GameData.SHARED_START)
-		cam.view_mode = cam.ZONE_DUNGEON if on_track else cam.zone_of(target.step)
-		cam.update_view_buttons()
-		var zone: Rect2 = cam.zone_rect(cam.view_mode)
-		var port := Vector2(board_viewport.size)
-		var whole: float = minf(port.x / zone.size.x, port.y / zone.size.y)
-		cam.move_to(cam.clamped_center(zone.get_center(), cam.zone_rect(cam.ZONE_ALL), whole), whole, 0.4) # не дальше края карты
-		return
-	var box := Rect2(target.route[target.step], Vector2.ZERO)
-	for h in highlights:
-		box = box.expand(h["pos"])
-	box = box.grow(70.0)
-	var vs := Vector2(board_viewport.size)
-	var zoom: float = clampf(minf(vs.x / box.size.x, vs.y / box.size.y), cam.fit_zoom(), cam.fit_zoom() * ZONE_ZOOM)
-	var center: Vector2 = cam.clamped_center(box.get_center(), cam.zone_rect(cam.ZONE_ALL), zoom)
-	cam.view_mode = cam.ZONE_FREE
-	cam.update_view_buttons()
-	cam.move_to(center, zoom, 0.4)
-	# если варианты оказались под панелью внизу, переносим её наверх
-	var panel: float = 240.0 if _pictured_options().is_empty() else 540.0
-	_board_hint_top = highlights.any(func(h): return (h["pos"].y - center.y) * zoom + vs.y / 2.0 > vs.y - panel)
-	_place_board_hint.call_deferred()
-
-func _show_board_hint(title: String, desc: String, highlights: Array) -> void:
-	_board_hint_top = false
-	_board_hint = PanelContainer.new()
-	_board_hint.theme = UITheme.base_theme()
-	_board_hint.add_theme_stylebox_override("panel", UITheme.window_style())
-	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 8)
-	_board_hint.add_child(vb)
-	for spec in [[title, 32, UITheme.GOLD_LIGHT], [desc + I18n.t("choice.tap_cell"), 24, UITheme.PARCHMENT]]:
-		var lbl := UITheme.make_label(spec[0], spec[1], spec[2])
-		lbl.custom_minimum_size.x = 960 # без ширины перенос строк раздувает высоту панели
-		vb.add_child(lbl)
-	var pictured: Array = _pictured_options()
-	if not pictured.is_empty(): # грани «Мантии фортуны»: два ряда по три
-		var grid := GridContainer.new()
-		grid.columns = 3
-		grid.add_theme_constant_override("h_separation", 12)
-		grid.add_theme_constant_override("v_separation", 12)
-		vb.add_child(grid)
-		for o in pictured:
-			var face := UITheme.make_button("", "stone", 28, 132.0)
-			face.icon = o["icon"]
-			face.expand_icon = true
-			face.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			face.tooltip_text = o["label"]
-			face.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			face.pressed.connect(_on_modal_btn_pressed.bind(o["value"]))
-			grid.add_child(face)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
-	vb.add_child(row)
-	var buttons: Array = [[I18n.t("ui.cancel"), "__cancel__", "stone"], [I18n.t("choice.list"), "__list__", "stone"]]
-	if highlights.size() == 1: # предпросмотр с подтверждением
-		buttons = [[I18n.t("ui.cancel"), "__cancel__", "stone"], [I18n.t("choice.confirm"), highlights[0]["value"], "gold"]]
-	for spec in buttons:
-		var btn := UITheme.make_button(spec[0], spec[2], 28, 76.0)
-		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn.pressed.connect(_on_modal_btn_pressed.bind(spec[1]))
-		row.add_child(btn)
-	hud_layer.add_child(_board_hint)
-	_place_board_hint.call_deferred()
-	_board_hint.resized.connect(_place_board_hint)
-
-# Варианты текущего выбора, у которых есть картинка (тогда их можно нажать прямо в панели)
-func _pictured_options() -> Array:
-	return last_modal_options.filter(func(o): return o.has("icon"))
-
-# Панель-подсказка внизу поля, над нижними кнопками
-func _place_board_hint() -> void:
-	if _board_hint == null:
-		return
-	var height: float = _board_hint.get_combined_minimum_size().y
-	_board_hint.size = Vector2(1020, height)
-	var safe: Vector4 = UITheme.safe_insets(self)
-	_board_hint.position = Vector2(30, safe.y + 380.0 if _board_hint_top else get_viewport_rect().size.y - safe.w - 210.0 - height)
-
-func _try_board_pick(local_pos: Vector2) -> void:
-	var world: Vector2 = board_viewport.get_canvas_transform().affine_inverse() * local_pos
-	var value: Variant = _board_value_at(world)
-	if value != null:
-		_modal_selected.emit(value)
-
-# Значение варианта под точкой мира или null — тап мимо подсвеченных клеток
-func _board_value_at(world: Vector2) -> Variant:
-	var best: Variant = null
-	var best_d: float = cell_hints.CELL_TAP_RADIUS
-	for h in _board_choice:
-		var d: float = h["pos"].distance_to(world)
-		if h["value"] != null and d <= best_d:
-			best_d = d
-			best = h["value"]
-	return best
-
-# Краткая подсказка «что даст артефакт прямо сейчас» для карточки в мешке
-func _artifact_hint(player_idx: int, aid: String) -> String:
-	var p: PlayerState = players[player_idx]
-	var opp: PlayerState = players[1 - player_idx]
-	match aid:
-		"diamond_arrow":
-			return I18n.t("note.arrow") % opp.step
-		"lords_mark":
-			return I18n.t("note.mark") % opp.step
-		"sword_of_honor", "portal_scroll":
-			return I18n.t("note.self") % p.step
-		"fortune_mantle":
-			return I18n.t("note.mantle")
-		"poison_arrow":
-			return I18n.t("note.poison") % _resolve_destination(player_idx, p.step + 3)["step"]
-		"pathfinder_boots":
-			return I18n.t("note.boots") % (p.dice_modifier + 1)
-		"sorcery_curse":
-			return I18n.t("note.curse") % (opp.dice_modifier - 1)
-		"dream_scepter":
-			return I18n.t("note.scepter") % _shared_distance(player_idx)
-		"joker_trap":
-			return I18n.t("note.joker") % opp.step
-		"voodoo_doll":
-			return I18n.t("note.voodoo") % opp.artifacts.size()
-		"clan_harpoon":
-			return I18n.t("note.harpoon") % [p.step, opp.step]
-		"chief_talisman":
-			var mid: String = GameData.monster_near(opp.step)
-			return I18n.t("note.talisman") % [opp.step, GameData.monster_name(mid)]
-		"crown_of_power":
-			return I18n.t("note.crown")
-		"hero_shield":
-			return I18n.t("note.shield")
-	return ""
 
 # --- СВЕДЕНИЯ ОБ ИГРОКЕ ---
-
-func _on_player_card_input(event: InputEvent, player_idx: int) -> void:
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
-		player_info.show(player_idx)
 
 # --- КРУПНЫЕ ФРАЗЫ И КОМБО ---
 
@@ -2789,10 +1811,10 @@ func _refresh_modal_timer() -> void:
 
 # Те же время и полоска на полноэкранных экранах выбора героя и артефакта (они закрывают обычное окно целиком)
 func _show_screen_timer(text: String, fraction: float, alarm: bool) -> void:
-	if hero_select != null:
-		hero_select.set_timer(text, fraction, alarm)
-	if artifact_select != null:
-		artifact_select.set_timer(text, fraction, alarm)
+	if modal.hero_select != null:
+		modal.hero_select.set_timer(text, fraction, alarm)
+	if modal.artifact_select != null:
+		modal.artifact_select.set_timer(text, fraction, alarm)
 
 # Автоход: до броска — бросок и движение (без POST_MOVE), после движения — конец хода
 func _run_timeout_action() -> void:

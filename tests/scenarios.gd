@@ -86,7 +86,7 @@ func _run() -> void:
 	# окно драфта, открытое при создании сцены, не должно ловить ответы поздних сценариев
 	for c in board.get_signal_connection_list("_modal_selected"):
 		board.disconnect("_modal_selected", c["callable"])
-	board.modal_overlay.visible = false
+	board.modal.overlay.visible = false
 	p0 = board.players[0]
 	p1 = board.players[1]
 	board._assign_hero(p0, "false_richard") # без реакций на бросок, не мешает сценариям
@@ -770,7 +770,7 @@ func _t_stage4_reactions() -> void:
 	_setup(10, 80)
 	_choices(["pathfinder_boots"])
 	await board._grant_artifact_choice(0, "тест", false, true)
-	_check(board.last_modal_options.size() == GameData.ARTIFACTS.size(), "в Подземелье в окне выбора все %d артефактов" % GameData.ARTIFACTS.size())
+	_check(board.picker.last_modal_options.size() == GameData.ARTIFACTS.size(), "в Подземелье в окне выбора все %d артефактов" % GameData.ARTIFACTS.size())
 	_check(GameData.ARTIFACTS.size() == 20, "в игре ровно 20 артефактов")
 	_check(GameData.HEROES.size() == 6, "в игре ровно 6 героев")
 
@@ -1060,7 +1060,7 @@ func _t_voodoo_and_harpoon() -> void:
 	var info: Dictionary = board.player_info.info_of(1)
 	_check(str(info).contains(I18n.t("status.voodoo")), "в карточке игрока виден запрет")
 	_give(0, "voodoo_doll")
-	_check(board._artifact_hint(0, "voodoo_doll") != "", "подсказка куклы есть")
+	_check(board.hero_panel.artifact_hint(0, "voodoo_doll") != "", "подсказка куклы есть")
 
 	print("== Гарпун клана Ветвей")
 	for case in [[10, 12, false, "на личных ветках не работает"], [40, 40, false, "на одной клетке не работает"], [40, 45, false, "дальше 4 клеток не работает"],
@@ -1468,7 +1468,7 @@ func _t_stage1_navigation() -> void:
 		var blue: bool = p.base_name.begins_with("Синий")
 		_check(p.sprite == (board.player2_sprite if blue else board.player1_sprite), "%s: фишка того же цвета, что и название" % p.base_name)
 	_check(p0.side == "left" and p1.side == "right" and p0.route[10].x < p1.route[10].x, "«Л» идёт по визуально левой ветке, «П» — по правой")
-	_check(board.draft_menu_button != null and not board.draft_menu_button.visible and not board._in_draft, "кнопка «В главное меню» видна только на драфте")
+	_check(board.modal.draft_menu_button != null and not board.modal.draft_menu_button.visible and not board._in_draft, "кнопка «В главное меню» видна только на драфте")
 	print("== Подсказки по клеткам")
 	_setup(0, 0)
 	var info: Dictionary = board.cell_hints.cell_info(16, "left")
@@ -1660,9 +1660,9 @@ func _t_stage2_ai() -> void:
 	_give(0, "pathfinder_boots")
 	await board._use_artifact(0, "pathfinder_boots")
 	_check(p0.dice_modifier == 0 and p1.artifacts.is_empty() and not board.is_modal_open, "реакция бота: Жезл отменил артефакт человека без окна")
-	board._rebuild_chips(1, p1)
+	board.cards.rebuild_chips(1, p1)
 	var tagged: bool = false
-	for chip in board.player_note_boxes[1].get_children():
+	for chip in board.cards.note_boxes[1].get_children():
 		for lbl in chip.get_children():
 			if lbl is Label and lbl.text == "ИИ · Опытный":
 				tagged = true
@@ -1688,7 +1688,7 @@ func _t_stage2_ai() -> void:
 
 func _marks(kind: String = "") -> Dictionary:
 	var out: Dictionary = {} # клетка -> подсветка
-	for h in board.last_board_highlights:
+	for h in board.picker.last_board_highlights:
 		if kind.is_empty() or h["kind"] == kind:
 			out[h["cell"]] = h
 	return out
@@ -1715,22 +1715,22 @@ func _t_board_choice() -> void:
 	print("== Подсветка хода")
 	_setup(31, 80)
 	var cells: Dictionary = {}
-	for h in board._passive_highlights(0):
+	for h in board.picker.passive_highlights(0):
 		cells[h["cell"]] = h["kind"]
 	_check(cells.has(34) and cells[34] == "reward" and not cells.has(33), "портал: с 31 бросок 1–2 ведёт на 34 и дальше, подсветка бирюзовая")
 	_setup(42, 80)
 	board._spawn_trap(43, 1, "joker")
 	cells.clear()
-	for h in board._passive_highlights(0):
+	for h in board.picker.passive_highlights(0):
 		cells[h["cell"]] = h["kind"]
 	_check(cells[43] == "danger" and cells[44] == "danger" and cells[48] == "normal", "чужая ловушка и логово — красные, обычная клетка — золотая")
 	p0.fixed_roll = 3
 	p0.dice_modifier = 1
-	var one: Array = board._passive_highlights(0)
+	var one: Array = board.picker.passive_highlights(0)
 	_check(one.size() == 1 and one[0]["cell"] == 46, "Мантия: подсвечена одна клетка с учётом модификатора (42 + 3 + 1)")
 	_setup(48, 50)
 	p1.guard_active = true
-	one = board._passive_highlights(0)
+	one = board.picker.passive_highlights(0)
 	_check(one.size() == 1 and one[0]["cell"] == 49, "Сторожевой пёс: достижима только клетка перед Чарли")
 
 	print("== Выбор цели на карте")
@@ -1741,7 +1741,7 @@ func _t_board_choice() -> void:
 	await board._use_artifact(0, "sword_of_honor")
 	var m: Dictionary = _marks("self")
 	_check(p0.step == 56 and m.size() == 5 and m[59]["label"] == "+5" and m[59]["pos"] == p0.route[59], "Меч чести: 5 клеток впереди на своём маршруте")
-	_check(board.last_modal_options.size() == 6, "контракт options сохранён (5 чисел и отмена)")
+	_check(board.picker.last_modal_options.size() == 6, "контракт options сохранён (5 чисел и отмена)")
 	_setup(40, 2)
 	_give(0, "diamond_arrow")
 	_choices(["__cancel__"])
@@ -1778,15 +1778,15 @@ func _t_board_choice() -> void:
 	_setup(40, 80)
 	_give(0, "sword_of_honor")
 	board._use_artifact(0, "sword_of_honor")
-	_check(board.is_modal_open and not board.modal_overlay.visible and board._board_hint != null and board.highlight_layer.items.size() == 5,
+	_check(board.is_modal_open and not board.modal.overlay.visible and board.picker.hint != null and board.highlight_layer.items.size() == 5,
 		"режим выбора: окно скрыто, есть подсказка и подсветка")
-	_check(board._board_value_at(p0.route[43]) == 3 and board._board_value_at(Vector2(-900, -900)) == null, "тап по клетке даёт её значение, мимо — ничего")
-	board._modal_selected.emit(board._board_value_at(p0.route[43]))
+	_check(board.picker.board_value_at(p0.route[43]) == 3 and board.picker.board_value_at(Vector2(-900, -900)) == null, "тап по клетке даёт её значение, мимо — ничего")
+	board._modal_selected.emit(board.picker.board_value_at(p0.route[43]))
 	for i in 600:
 		if p0.step == 43 and p0.artifacts.is_empty():
 			break
 		await process_frame
-	_check(p0.step == 43 and board._board_hint == null and not board.is_modal_open, "выбор тапом применил артефакт и закрыл режим")
+	_check(p0.step == 43 and board.picker.hint == null and not board.is_modal_open, "выбор тапом применил артефакт и закрыл режим")
 	_check(board.highlight_layer.get_index() < board.skeleton_markers_root.get_index() \
 		and board.highlight_layer.get_index() > board.board_viewport.get_node("WorldCellsLayer").get_index(), "слой подсветки над клетками и под значками")
 	_human(false)
@@ -1994,7 +1994,7 @@ func _t_hero_actor_and_fx() -> void:
 	_setup(10, 12)
 	var hero_was: String = p0.hero_id
 	p0.actor.configure("jane", Color.RED, tex_token)
-	board._sync_actors()
+	board.map_layers.sync_actors()
 	await board.moves.walk(p0, 10, 15)
 	var jane: AnimatedSprite2D = p0.actor.get_node("Body/Sprite")
 	_check(p0.sprite.global_position == p0.route[15] + p0.offset and jane.visible and jane.animation == "idle", "ход Джейн: сразу на финальной клетке, видна в idle")
@@ -2004,7 +2004,7 @@ func _t_hero_actor_and_fx() -> void:
 	await board.moves.jump(p0, 5)
 	_check(p0.sprite.global_position.is_equal_approx(p0.route[5] + p0.offset) and jane.visible and jane.animation == "idle", "то же с настоящей анимацией: ходьба и телепорт")
 	p0.actor.configure("fatih", Color.RED, tex_token)
-	board._sync_actors()
+	board.map_layers.sync_actors()
 	await board.moves.walk(p0, 5, 9)
 	_check(p0.sprite.global_position.is_equal_approx(p0.route[9] + p0.offset) and jane.animation == "idle" and p0.actor.state == HeroActor.State.IDLE,
 		"Фатих пролетает по маршруту и приземляется в idle")
@@ -2012,7 +2012,7 @@ func _t_hero_actor_and_fx() -> void:
 	board.world_animator._time = world_time # атмосфера успела потикать, пока кино было включено
 	p0.actor.configure(hero_was, Color.RED, tex_token)
 	_setup(10, 12)
-	board._sync_actors()
+	board.map_layers.sync_actors()
 	await process_frame
 
 	# ауры
@@ -2025,12 +2025,12 @@ func _t_hero_actor_and_fx() -> void:
 
 	# партия: актёры вместо фишек, статусы и парная раскладка
 	_setup(10, 12)
-	board._sync_actors()
+	board.map_layers.sync_actors()
 	_check(p0.actor != null and p1.actor != null and not p0.sprite.visible and (p0.actor.uses_sprites() or p0.actor.shows_portrait()), "у игроков живые герои (спрайт или портрет), старые фишки скрыты")
 	p0.shield_active = true
 	p1.skip_turns = 1
 	p0.guard_active = true
-	board._sync_actors()
+	board.map_layers.sync_actors()
 	_check(p0.actor.has_shield and p0.actor.has_guard and p1.actor.is_stunned and p0.actor.is_active and not p1.actor.is_active,
 		"статусы игрока попадают на героя, активен ходящий")
 	p0.shield_active = false
@@ -2038,14 +2038,14 @@ func _t_hero_actor_and_fx() -> void:
 	p0.guard_active = false
 	_setup(40, 40)
 	for i in 30:
-		board._layout_tokens(0.1)
-	board._sync_actors()
+		board.map_layers.layout_tokens(0.1)
+	board.map_layers.sync_actors()
 	var d: float = p0.actor.global_position.distance_to(p1.actor.global_position)
 	_check(d >= 28.0 and p0.actor.pair_scale() < 1.0, "двое на одной клетке разведены (%.0f px) и уменьшены" % d)
 	_setup(40, 60)
 	for i in 30:
-		board._layout_tokens(0.1)
-	board._sync_actors()
+		board.map_layers.layout_tokens(0.1)
+	board.map_layers.sync_actors()
 	_check(p0.actor.global_position.distance_to(p0.route[40]) < 0.6 and is_equal_approx(p0.actor.pair_scale(), 1.0), "один герой стоит по центру клетки")
 
 	# хореография не ломает быстрый режим и не оставляет узлов
@@ -2265,11 +2265,11 @@ func _t_poison_arrow() -> void:
 	_give(0, "poison_arrow")
 	_choices([3])
 	await board._use_artifact(0, "poison_arrow")
-	_check(p0.step == 13 and p1.skip_turns == 1 and board.player_chip_boxes.size() == 2, "до броска: +3 и пропуск соперника")
-	board._card_sig[1] = ""
+	_check(p0.step == 13 and p1.skip_turns == 1 and board.cards.chip_boxes.size() == 2, "до броска: +3 и пропуск соперника")
+	board.cards.card_sig[1] = ""
 	board._process(0.016)
 	var chip_found: bool = false
-	for chip in board.player_chip_boxes[1].get_children():
+	for chip in board.cards.chip_boxes[1].get_children():
 		for lbl in chip.get_children():
 			if lbl is Label and lbl.text == "Пропуск ×1":
 				chip_found = true
@@ -2440,7 +2440,7 @@ func _t_post_move() -> void:
 	_setup(10, 80)
 	_give(0, "fortune_mantle")
 	board._prepare_turn_ui()
-	board._on_player_panel_pressed(0)
+	board.hero_panel.on_portrait_pressed(0)
 	_choices([6])
 	board._modal_selected.emit("fortune_mantle")
 	await _wait_ready_post_move()
@@ -2536,18 +2536,18 @@ func _t_timer_own_windows() -> void:
 	for on_map in [false, true]:
 		_setup(10, 80)
 		board._prepare_turn_ui()
-		board._on_player_panel_pressed(0)
+		board.hero_panel.on_portrait_pressed(0)
 		if on_map:
 			board._modal_selected.emit("__hero__")
 		var before: float = board._turn_time_left
 		_tick(2.0)
-		_check(board.is_modal_open and (board._board_hint != null) == on_map and before - board._turn_time_left > 1.9,
+		_check(board.is_modal_open and (board.picker.hint != null) == on_map and before - board._turn_time_left > 1.9,
 			"таймер идёт: %s" % ("выбор цели на карте" if on_map else "окно героя"))
 		_rolls([1])
 		_tick(60.0)
 		await _wait_idle(1)
 		_check(board.current_turn == 1 and p0.step == 11 and p0.hero_uses == 1 and board.traps.is_empty(), "таймаут: автоход, сила не потрачена")
-		_check(not board.is_modal_open and not board.is_busy and board._board_hint == null and not board.modal_overlay.visible, "флаги и окна не залипли")
+		_check(not board.is_modal_open and not board.is_busy and board.picker.hint == null and not board.modal.overlay.visible, "флаги и окна не залипли")
 	board._assign_hero(p0, "false_richard")
 
 	# выбор цели артефакта после движения
@@ -2555,12 +2555,12 @@ func _t_timer_own_windows() -> void:
 	_give(0, "sword_of_honor")
 	_rolls([1])
 	await board._execute_turn()
-	board._on_player_panel_pressed(0)
+	board.hero_panel.on_portrait_pressed(0)
 	board._modal_selected.emit("sword_of_honor")
-	_check(board._board_hint != null, "выбор цели после движения открыт")
+	_check(board.picker.hint != null, "выбор цели после движения открыт")
 	_tick(60.0)
 	await _wait_idle(1)
-	_check(board.current_turn == 1 and p0.step == 11 and "sword_of_honor" in p0.artifacts and board._board_hint == null and not board.is_modal_open,
+	_check(board.current_turn == 1 and p0.step == 11 and "sword_of_honor" in p0.artifacts and board.picker.hint == null and not board.is_modal_open,
 		"таймаут в POST_MOVE: ход завершён, артефакт цел")
 
 func _t_timer_reactions(session: Node) -> void:
@@ -2649,7 +2649,7 @@ func _t_online_timers(session: Node) -> void:
 	board._game_started = false
 	board._in_draft = true
 	var options: Array = [{"label": "A", "value": "a"}, {"label": "B", "value": "b"}]
-	board._ask_modal("Выбор героя", "", options, false, 0)
+	board.modal.ask("Выбор героя", "", options, false, 0)
 	_check(board.is_modal_open and board._reaction_active(), "в драфте на свой выбор идёт отсчёт")
 	_check(board._reaction_time_left == 60.0, "на выбор в драфте 60 с, а не 15 с реакции")
 	_tick(1.0)
@@ -2681,11 +2681,11 @@ func _t_online_timers(session: Node) -> void:
 	board._modal_who = -1
 
 	# что выбирается по истечении времени
-	board._starter_choice = true
-	_check(board._draft_timeout_choice([{"value": "spellbook"}, {"value": "hero_shield"}, {"value": "void_lasso"}], false) == "hero_shield",
+	board.modal.starter_choice = true
+	_check(board.modal.draft_timeout_choice([{"value": "spellbook"}, {"value": "hero_shield"}, {"value": "void_lasso"}], false) == "hero_shield",
 		"стартовый артефакт по таймеру — рекомендуемый для новичка")
-	board._starter_choice = false
-	_check(board._draft_timeout_choice([{"value": "a"}, {"value": "b"}], false) in ["a", "b"], "герой по таймеру — один из доступных")
+	board.modal.starter_choice = false
+	_check(board.modal.draft_timeout_choice([{"value": "a"}, {"value": "b"}], false) in ["a", "b"], "герой по таймеру — один из доступных")
 
 	board._in_draft = false
 	board._game_started = started
@@ -2698,7 +2698,7 @@ func _t_online_timers(session: Node) -> void:
 func _t_timer_indicator(session: Node) -> void:
 	_setup(10, 80)
 	board._prepare_turn_ui()
-	board._on_player_panel_pressed(0)
+	board.hero_panel.on_portrait_pressed(0)
 	_check(board._modal_timer_box.visible and board._modal_timer_label.text.begins_with("Осталось на ход:"), "в своём окне виден остаток хода")
 	board._modal_selected.emit("__cancel__")
 
@@ -2717,7 +2717,7 @@ func _t_timer_indicator(session: Node) -> void:
 	board._modal_selected.emit("resume")
 
 	session.turn_time_limit = 0
-	board._on_player_panel_pressed(0)
+	board.hero_panel.on_portrait_pressed(0)
 	_check(board.is_modal_open and not board._modal_timer_box.visible, "при выключенном лимите индикатора нет")
 	board._modal_selected.emit("__cancel__")
 	session.turn_time_limit = 30
@@ -2761,13 +2761,13 @@ func _t_turn_timer() -> void:
 	# таймаут с открытым окном героя: окно закрывается, автобросок без артефактов и POST_MOVE
 	_give(0, "sword_of_honor")
 	_give(0, "double_dragon")
-	board._on_player_panel_pressed(0)
+	board.hero_panel.on_portrait_pressed(0)
 	_rolls([3])
 	board._turn_time_left = 0.001
 	board._process(1.0)
 	await _wait_idle(1)
 	_check(p0.step == 13 and board.current_turn == 1 and board.turn_phase == board.TurnPhase.PRE_ROLL, "таймаут до броска: автоход и конец хода")
-	_check(p0.artifacts.size() == 2 and p0.hero_uses == 1 and not board.modal_overlay.visible, "артефакты и сила не использованы")
+	_check(p0.artifacts.size() == 2 and p0.hero_uses == 1 and not board.modal.overlay.visible, "артефакты и сила не использованы")
 	_check(board.feed.recent_events.any(func(e): return e["text"].begins_with("Время вышло! Автоход:")), "таймаут записан в ленту")
 
 	_setup(10, 80)
@@ -2778,8 +2778,8 @@ func _t_turn_timer() -> void:
 	await _wait_idle(1)
 	_check(board.current_turn == 1 and board.turn_phase == board.TurnPhase.PRE_ROLL and p0.step == 11, "таймаут после движения: ход завершён")
 
-	_check(board._timeout_choice([{"value": "__keep__"}, {"value": "spellbook"}], false) == "__keep__"
-		and board._timeout_choice([{"value": "spellbook"}, {"value": "void_lasso"}], false) is String, "чем закрываются окна по таймауту")
+	_check(board.modal.timeout_choice([{"value": "__keep__"}, {"value": "spellbook"}], false) == "__keep__"
+		and board.modal.timeout_choice([{"value": "spellbook"}, {"value": "void_lasso"}], false) is String, "чем закрываются окна по таймауту")
 	await _t_timer_own_windows()
 	await _t_timer_reactions(session)
 	await _t_timer_indicator(session)
@@ -2807,12 +2807,12 @@ func _t_art_assets() -> void:
 	var tokens: Array = [[board.player1_sprite, "token_red.png"], [board.player2_sprite, "token_blue.png"]]
 	_check(tokens.all(func(t): return t[0].texture.resource_path.ends_with(t[1]) and t[0].modulate == Color.WHITE and t[0].self_modulate == Color.WHITE),
 		"фишки: красная и синяя текстуры без подкраски")
-	_check(board._sprite_for_color("Красный Л") == board.player1_sprite and board._sprite_for_color("Синий П") == board.player2_sprite, "цвет игрока совпадает с фишкой")
+	_check(board.map_layers.sprite_for_color("Красный Л") == board.player1_sprite and board.map_layers.sprite_for_color("Синий П") == board.player2_sprite, "цвет игрока совпадает с фишкой")
 	_setup(10, 80)
-	board._layout_tokens(1.0)
+	board.map_layers.layout_tokens(1.0)
 	var centred: bool = (p0.sprite.global_position + p0.sprite.offset * p0.sprite.scale).distance_to(p0.route[10]) < 0.5
 	_setup(40, 40)
-	board._layout_tokens(1.0)
+	board.map_layers.layout_tokens(1.0)
 	var a: Vector2 = p0.sprite.global_position + p0.sprite.offset * p0.sprite.scale
 	var b: Vector2 = p1.sprite.global_position + p1.sprite.offset * p1.sprite.scale
 	_check(centred and absf(a.x - b.x) >= 224.0 * p0.sprite.scale.x, "фишка одна — по центру клетки, вдвоём — рядом без нахлёста")
@@ -2827,10 +2827,10 @@ func _t_art_assets() -> void:
 	_setup(10, 80)
 	_give(0, "hero_shield")
 	board._monster_window(0, "spider")
-	_check(board.is_modal_open and board.modal_art.visible and board.modal_art.texture == ArtAssets.monster_icon("spider"), "в окне атаки картинка чудища")
+	_check(board.is_modal_open and board.modal.art.visible and board.modal.art.texture == ArtAssets.monster_icon("spider"), "в окне атаки картинка чудища")
 	board._modal_selected.emit("__pass__")
-	board._on_player_panel_pressed(0)
-	_check(board.is_modal_open and not board.modal_art.visible, "в следующем окне картинки нет")
+	board.hero_panel.on_portrait_pressed(0)
+	_check(board.is_modal_open and not board.modal.art.visible, "в следующем окне картинки нет")
 	board._modal_selected.emit("__cancel__")
 	_human(false)
 	_setup(0, 0)
@@ -2842,7 +2842,7 @@ func _t_art_assets() -> void:
 	rich.free()
 
 func _panel_values() -> Array:
-	return board.last_modal_options.map(func(o): return o["value"])
+	return board.picker.last_modal_options.map(func(o): return o["value"])
 
 func _t_hero_panel() -> void:
 	print("== Окно героя и кнопки героев")
@@ -2857,7 +2857,7 @@ func _t_hero_panel() -> void:
 	board.hud.inventory_pressed.emit()
 	_check(board.is_modal_open and _panel_values() == ["__hero__", "pathfinder_boots", "__cancel__"] and not board.cam.view_menu.visible,
 		"своя кнопка: способность, артефакты и «Закрыть» в одном окне")
-	_check(board.last_modal_options[1]["card"]["icon"] != null, "в карточке артефакта есть иллюстрация")
+	_check(board.picker.last_modal_options[1]["card"]["icon"] != null, "в карточке артефакта есть иллюстрация")
 	_choices([45, 55])
 	board._modal_selected.emit("__hero__")
 	await _wait_idle(0)
@@ -2865,7 +2865,7 @@ func _t_hero_panel() -> void:
 
 	# артефакт из того же окна
 	board.hud.hero_pressed.emit()
-	_check(board.is_modal_open and board.last_modal_options[0]["disabled"], "строка хода открывает то же окно; израсходованная сила недоступна")
+	_check(board.is_modal_open and board.picker.last_modal_options[0]["disabled"], "строка хода открывает то же окно; израсходованная сила недоступна")
 	board._modal_selected.emit("pathfinder_boots")
 	await _wait_idle(0)
 	_check(not ("pathfinder_boots" in p0.artifacts) and p0.dice_modifier != 0, "артефакт разыгран из окна героя")
@@ -2882,18 +2882,18 @@ func _t_hero_panel() -> void:
 	p0.is_ai = false
 
 	# кто где: справа свой герой, слева соперник
-	board._refresh_hero_slots()
-	_check(board._viewer_idx() == 0 and board.hud._slots[true]["badge"].text == "1" and board.hud._slots[true]["badge"].visible and not board.hud._slots[false]["badge"].visible,
+	board.hero_panel.refresh_slots()
+	_check(board.hero_panel.viewer_idx() == 0 and board.hud._slots[true]["badge"].text == "1" and board.hud._slots[true]["badge"].visible and not board.hud._slots[false]["badge"].visible,
 		"вдвоём: справа ходящий, слева соперник; при нуле артефактов числа нет")
 	board.current_turn = 1
-	board._refresh_hero_slots()
-	_check(board._viewer_idx() == 1 and board.hud._slots[false]["badge"].text == "1" and not board.hud._slots[true]["badge"].visible, "вдвоём: со сменой хода портреты меняются местами")
+	board.hero_panel.refresh_slots()
+	_check(board.hero_panel.viewer_idx() == 1 and board.hud._slots[false]["badge"].text == "1" and not board.hud._slots[true]["badge"].visible, "вдвоём: со сменой хода портреты меняются местами")
 	board.hud.inventory_pressed.emit()
 	_check(board.is_modal_open and board._modal_who == 1, "правая кнопка — окно ходящего")
 	board._modal_selected.emit("__cancel__")
 	board.game_mode = "ai"
 	p1.is_ai = true
-	_check(board._viewer_idx() == 0, "против ИИ справа всегда человек, даже в ход ИИ")
+	_check(board.hero_panel.viewer_idx() == 0, "против ИИ справа всегда человек, даже в ход ИИ")
 	p1.is_ai = false
 	board.game_mode = "hotseat"
 
@@ -2903,7 +2903,7 @@ func _t_hero_panel() -> void:
 	board._modal_selected.emit("__cancel__")
 	p1.artifacts.clear()
 	board.hud.artifacts_pressed.emit()
-	_check(_panel_values() == ["__cancel__"] and board.modal_desc.text == "Артефактов на руках нет", "«Артефакты» без артефактов: так и написано")
+	_check(_panel_values() == ["__cancel__"] and board.modal.desc_label.text == "Артефактов на руках нет", "«Артефакты» без артефактов: так и написано")
 	board._modal_selected.emit("__cancel__")
 	board.current_turn = 0
 
@@ -2911,7 +2911,7 @@ func _t_hero_panel() -> void:
 	var small: Vector2 = board.hud.get_map_container().size
 	board.hud.set_fullscreen(true)
 	await _frames()
-	_check(not board.hud.get_node("%BottomPanel").visible and not board.player_cards_row.visible and not board.status_label.visible
+	_check(not board.hud.get_node("%BottomPanel").visible and not board.cards.row_box.visible and not board.status_label.visible
 		and board.hud.get_map_container().size.y > small.y + 200.0, "весь экран: панелей нет, карта выше")
 	board._prepare_turn_ui()
 	await _frames()
@@ -2920,7 +2920,7 @@ func _t_hero_panel() -> void:
 
 	# кубик и его плашки — между карточками игроков и лентой
 	var dice_field: Rect2 = board.dice_overlay.field_rect()
-	_check(dice_field.position.y >= board.player_cards_row.get_rect().end.y and dice_field.end.y <= board.status_label.get_rect().position.y,
+	_check(dice_field.position.y >= board.cards.row_box.get_rect().end.y and dice_field.end.y <= board.status_label.get_rect().position.y,
 		"кубик летает между карточками и лентой (%s)" % str(dice_field))
 
 	# много меток: карточка остаётся в одну строку, а если выросла — кубик летает ниже неё
@@ -2929,16 +2929,16 @@ func _t_hero_panel() -> void:
 	p0.skip_turns = 2
 	board.state.fate["good"][0] = 6
 	board.state.fate["bad"][0] = 8
-	board._rebuild_chips(0, p0)
+	board.cards.rebuild_chips(0, p0)
 	await process_frame
 	await process_frame
-	_check(board.player_chip_boxes[0].get_line_count() == 1, "обычный набор меток помещается в одну строку")
+	_check(board.cards.chip_boxes[0].get_line_count() == 1, "обычный набор меток помещается в одну строку")
 	p0.shield_active = true
 	p0.voodoo = true
-	board._rebuild_chips(0, p0)
+	board.cards.rebuild_chips(0, p0)
 	await process_frame
 	await process_frame
-	_check(board.dice_overlay.field_rect().position.y >= board.player_cards_row.get_rect().end.y, "кубик не заходит под выросшую карточку")
+	_check(board.dice_overlay.field_rect().position.y >= board.cards.row_box.get_rect().end.y, "кубик не заходит под выросшую карточку")
 	p0.shield_active = false
 	p0.voodoo = false
 	p0.skip_turns = 0
@@ -2999,11 +2999,11 @@ func _t_responsive_ui() -> void:
 		var guide := RulesGuide.new()
 		for ov in [settings, enc, guide]:
 			root.add_child(ov)
-		board.modal_overlay.visible = true
+		board.modal.overlay.visible = true
 		board.victory.overlay.visible = true
 		await _frames()
 
-		var overlays := {"модалка": board.modal_overlay, "победа": board.victory.overlay,
+		var overlays := {"модалка": board.modal.overlay, "победа": board.victory.overlay,
 			"настройки": settings, "энциклопедия": enc, "памятка": guide}
 		for title in overlays:
 			var ov: Control = overlays[title]
@@ -3025,7 +3025,7 @@ func _t_responsive_ui() -> void:
 
 		for n in [menu, settings, enc, guide]:
 			n.queue_free()
-		board.modal_overlay.visible = false
+		board.modal.overlay.visible = false
 		board.victory.overlay.visible = false
 
 		_check(not board.cam.view_menu.visible, "%d: в обычной игре кнопок обзора нет" % h)
@@ -3041,10 +3041,10 @@ func _t_responsive_ui() -> void:
 		_give(0, "sword_of_honor")
 		_give(0, "spellbook")
 		_give(0, "void_lasso")
-		board._on_player_panel_pressed(0)
+		board.hero_panel.on_portrait_pressed(0)
 		await _frames()
-		var win: Rect2 = _window_of(board.modal_overlay).get_global_rect()
-		var cards: Array = board.modal_card_grid.get_children()
+		var win: Rect2 = _window_of(board.modal.overlay).get_global_rect()
+		var cards: Array = board.modal.card_grid.get_children()
 		_check(board.is_modal_open and _inside_safe(win, screen) and not board.cam.view_menu.visible
 			and cards.all(func(c): return c.get_global_rect().end.x <= win.end.x and c.size.x > 380), "%d: окно героя в безопасной зоне, две колонки" % h)
 		board._modal_selected.emit("__cancel__")
@@ -3052,12 +3052,12 @@ func _t_responsive_ui() -> void:
 		p0.artifact_charges.clear()
 		_human(false)
 		board.is_modal_open = true
-		board.modal_picks_cells = true
+		board.picker.modal_picks_cells = true
 		board.cam.refresh_view_ui()
-		_check(board.cam.view_menu.visible and board.cam.view_menu.position.y >= SAFE_TEST.y and board.peek_back_button.position.y >= board.cam.view_menu.get_global_rect().end.y,
+		_check(board.cam.view_menu.visible and board.cam.view_menu.position.y >= SAFE_TEST.y and board.modal.peek_back_button.position.y >= board.cam.view_menu.get_global_rect().end.y,
 			"%d: в выборе клетки кнопки обзора ниже выреза" % h)
 		board.is_modal_open = false
-		board.modal_picks_cells = false
+		board.picker.modal_picks_cells = false
 		board.cam.refresh_view_ui()
 
 		board.player_info.show(1)
@@ -3214,9 +3214,9 @@ func _t_ai_difficulty() -> void:
 	_check("Против ИИ (Опытный)" in SaveManager.summary(board._serialize_state()), "сводка «Опытный»")
 	for level in [["novice", "ИИ · Новичок"], ["experienced", "ИИ · Опытный"]]:
 		board.ai_difficulty = level[0]
-		board._rebuild_chips(1, p1)
+		board.cards.rebuild_chips(1, p1)
 		var texts: Array = []
-		for chip in board.player_note_boxes[1].get_children():
+		for chip in board.cards.note_boxes[1].get_children():
 			if not chip.is_queued_for_deletion():
 				texts.append_array(chip.find_children("*", "Label", true, false).map(func(l): return l.text))
 		_check(level[1] in texts, "чип «%s»" % level[1])
@@ -3281,20 +3281,20 @@ func _t_onboarding() -> void:
 	board.available_artifacts.erase("pathfinder_boots")
 	board._grant_artifact_choice(0, "Стартовый артефакт", true)
 	await _frames()
-	_check(board.draft_recommend_button.visible and "Рекомендуемый" in board.modal_desc.text, "на стартовом драфте есть кнопка «Рекомендуемый»")
-	board.draft_recommend_button.pressed.emit()
+	_check(board.modal.draft_recommend_button.visible and "Рекомендуемый" in board.modal.desc_label.text, "на стартовом драфте есть кнопка «Рекомендуемый»")
+	board.modal.draft_recommend_button.pressed.emit()
 	await create_timer(1.0).timeout
-	_check(p0.artifacts == ["sword_of_honor"] and not board.draft_recommend_button.visible, "выбран первый доступный из дружелюбных")
+	_check(p0.artifacts == ["sword_of_honor"] and not board.modal.draft_recommend_button.visible, "выбран первый доступный из дружелюбных")
 	board._in_draft = false
 	board._grant_artifact_choice(0, "Награда")
 	await _frames()
-	_check(board.is_modal_open and not board.draft_recommend_button.visible, "в обычном окне кнопки нет")
+	_check(board.is_modal_open and not board.modal.draft_recommend_button.visible, "в обычном окне кнопки нет")
 	board._modal_selected.emit("spellbook")
 	await create_timer(1.0).timeout
 	_human(false)
 	_choices(["hero_shield"])
 	await board._grant_artifact_choice(0, "Стартовый артефакт", true)
-	_check("hero_shield" in p0.artifacts and board.test_choices.is_empty() and not board.draft_recommend_button.visible, "test_choices работают как раньше")
+	_check("hero_shield" in p0.artifacts and board.test_choices.is_empty() and not board.modal.draft_recommend_button.visible, "test_choices работают как раньше")
 
 	# шаги
 	_setup(10, 10)
@@ -3382,7 +3382,7 @@ func _t_onboarding() -> void:
 # ---------------------------------------------------------------- этап 3.3: «Сокровища Подземелья»
 
 func _offered() -> Array:
-	return board.last_modal_options.map(func(o): return o["value"])
+	return board.picker.last_modal_options.map(func(o): return o["value"])
 
 func _no_dungeon_cards() -> bool:
 	return not ("pathfinder_boots" in _offered()) and not ("sorcery_curse" in _offered())
@@ -3400,7 +3400,7 @@ func _t_dungeon_only() -> void:
 	_choices(["pathfinder_boots"])
 	await board._grant_artifact_choice(1, "Стартовый артефакт", true)
 	_check(not ("pathfinder_boots" in board.players[1].artifacts), "карту не из окна получить нельзя")
-	board._starter_choice = false
+	board.modal.starter_choice = false
 
 	var was_hero: String = board.players[1].hero_id
 	board.players[1].hero_id = "charlie"
@@ -3427,8 +3427,8 @@ func _t_dungeon_only() -> void:
 	_check(board._artifact_pool(false).size() == 2, "пустой пул Горы: показываются оставшиеся")
 
 	for aid in ["pathfinder_boots", "sorcery_curse"]:
-		_check("dungeon" in board._artifact_card(aid, aid)["tags"], "карточка %s с меткой «Подземелье (33+)»" % aid)
-	_check(not ("dungeon" in board._artifact_card("spellbook", "x")["tags"]), "у обычной карты метки нет")
+		_check("dungeon" in board.modal.artifact_card(aid, aid)["tags"], "карточка %s с меткой «Подземелье (33+)»" % aid)
+	_check(not ("dungeon" in board.modal.artifact_card("spellbook", "x")["tags"]), "у обычной карты метки нет")
 	_setup(0, 0)
 
 # ---------------------------------------------------------------- этап 5.1: встроенный шрифт
@@ -3573,9 +3573,9 @@ func _t_localization() -> void:
 	_give(0, "sword_of_honor")
 	_give(0, "void_lasso")
 	_human(true)
-	board._on_player_panel_pressed(0)
+	board.hero_panel.on_portrait_pressed(0)
 	await _frames()
-	_check(board.is_modal_open and _russian_texts(board.modal_overlay).is_empty(), "окно героя по-английски: %s" % str(_russian_texts(board.modal_overlay)))
+	_check(board.is_modal_open and _russian_texts(board.modal.overlay).is_empty(), "окно героя по-английски: %s" % str(_russian_texts(board.modal.overlay)))
 
 	# вёрстка на английском
 	var old_size: Vector2i = root.content_scale_size
@@ -3588,7 +3588,7 @@ func _t_localization() -> void:
 		board.victory.overlay.visible = true
 		await _frames()
 		var screen: Vector2 = root.get_visible_rect().size
-		for pair in [["окно героя", board.modal_overlay], ["победа", board.victory.overlay], ["настройки", settings], ["памятка", guide], ["энциклопедия", enc]]:
+		for pair in [["окно героя", board.modal.overlay], ["победа", board.victory.overlay], ["настройки", settings], ["памятка", guide], ["энциклопедия", enc]]:
 			var win: Rect2 = _window_of(pair[1]).get_global_rect()
 			var buttons: Array = pair[1].find_children("*", "Button", true, false).filter(func(b): return b.is_visible_in_tree() and not _inside_scroll(b))
 			_check(_inside_safe(win, screen) and buttons.all(func(b): return win.encloses(b.get_global_rect())), "EN %d: %s в границах (%s)" % [h, pair[0], str(win)])
@@ -3720,7 +3720,7 @@ func _t_ios_readiness() -> void:
 
 func _t_ui_v2() -> void:
 	print("== Крупный UI и читаемый темп")
-	_check(board.modal_card_grid.columns == 1, "карточки выбора — в одну колонку")
+	_check(board.modal.card_grid.columns == 1, "карточки выбора — в одну колонку")
 	_check(is_equal_approx(UITheme.CARD_ICON_SIZE, 152.0), "иконка карточки 152 px")
 	var card: PanelContainer = UITheme.make_card({"title": "Т", "subtitle": "С", "desc": "Описание", "hint": "Н", "note": "П", "tags": ["turn"]}, false, false)
 	var sizes: Array = []
@@ -3728,7 +3728,7 @@ func _t_ui_v2() -> void:
 		sizes.append(l.get_theme_font_size("font_size"))
 	_check(card.custom_minimum_size.y == 220.0 and sizes.has(38) and sizes.has(28) and sizes.has(30) and sizes.has(26) and sizes.has(24), "шрифты карточки 38/28/30/26, метки 24, высота 220 %s" % str(sizes))
 	card.free()
-	_check(board.modal_title.get_theme_font_size("font_size") >= 38 and board.modal_desc.get_theme_font_size("font_size") >= 30, "заголовок и описание окна крупные")
+	_check(board.modal.title_label.get_theme_font_size("font_size") >= 38 and board.modal.desc_label.get_theme_font_size("font_size") >= 30, "заголовок и описание окна крупные")
 	var sl: Label = board.status_label
 	_check(sl.autowrap_mode == TextServer.AUTOWRAP_WORD_SMART and not sl.clip_text and sl.text_overrun_behavior == TextServer.OVERRUN_NO_TRIMMING
 		and sl.get_theme_font_size("font_size") == 30, "плашка события: перенос строк, без многоточия, 30 px")
@@ -3937,7 +3937,7 @@ func _t_post_game_controls() -> void:
 		await _frames()
 		board.pause_menu.open()
 		await _frames()
-		var values: Array = board.last_modal_options.map(func(o): return o["value"])
+		var values: Array = board.picker.last_modal_options.map(func(o): return o["value"])
 		_check(board.is_modal_open and values == ["summary", "rules", "encyclopedia", "settings", "restart", "menu", "resume"] and not board.results_button.visible, "%s: меню законченной партии %s" % [who, str(values)])
 		board._modal_selected.emit("summary")
 		await _frames()
@@ -3978,7 +3978,7 @@ func _t_post_game_controls() -> void:
 	_check(frame.encloses(rect) and _inside_safe(rect, root.get_visible_rect().size) and not rect.intersects(board.auto_test_button.get_global_rect()), "«Results» внутри рамки и безопасной зоны (%s)" % str(rect))
 	board.pause_menu.open()
 	await _frames()
-	_check(board.last_modal_options[0]["label"] == "Match Summary" and _russian_texts(board.modal_overlay).is_empty(), "EN: меню без кириллицы %s" % str(_russian_texts(board.modal_overlay)))
+	_check(board.picker.last_modal_options[0]["label"] == "Match Summary" and _russian_texts(board.modal.overlay).is_empty(), "EN: меню без кириллицы %s" % str(_russian_texts(board.modal.overlay)))
 	board._modal_selected.emit("summary")
 	await _frames()
 
@@ -4125,12 +4125,12 @@ func _t_wave_all() -> void:
 	_setup(36, 40)
 	var hero_was: String = p0.hero_id
 	p0.actor.configure("false_richard", Color.RED, tex_token)
-	board._sync_actors()
+	board.map_layers.sync_actors()
 	await board.moves.walk(p0, 36, 41)
 	_check(p0.sprite.global_position == p0.route[41] + p0.offset, "быстрый режим: Ричард сразу на целевой клетке")
 	board.force_cinematic = true
 	Engine.time_scale = 1.0 # прыжок длится ~0.9 с: успеваем посмотреть его по кадрам
-	board._sync_actors() # актёры узнают, что быстрый режим выключен
+	board.map_layers.sync_actors() # актёры узнают, что быстрый режим выключен
 	var mid_pos: Array = []
 	var leap_done: Array = [false]
 	var run := func():
@@ -4436,7 +4436,7 @@ func _t_map_21_12() -> void:
 	var covered: Rect2 = Rect2(margin.position, margin.texture.get_size() * margin.scale)
 	_check(covered.encloses(Rect2(Vector2.ZERO, map_size)) and covered.position.x < -300.0 and covered.end.x > map_size.x + 300.0 and covered.position.y < -200.0 and covered.end.y > map_size.y + 200.0,
 		"поля шире карты минимум на 300 единиц по бокам и 200 сверху и снизу (%s)" % str(covered))
-	_check(is_equal_approx(margin.position.x * -1.0, float(board.MAP_MARGIN_PX.x) * margin.scale.x), "карта лежит ровно в середине картинки полей")
+	_check(is_equal_approx(margin.position.x * -1.0, float(board.map_layers.MAP_MARGIN_PX.x) * margin.scale.x), "карта лежит ровно в середине картинки полей")
 	_check(wa._vortexes.size() == WorldAnimator.PORTAL_ARCHES.size() and wa._vortexes.size() == 2, "вихрь крутится в обеих арках портала 33 и 34")
 	for i in wa._vortexes.size():
 		var v: Sprite2D = wa._vortexes[i]
@@ -4608,7 +4608,7 @@ func _t_pace_22_12() -> void:
 	_check(is_equal_approx(cells.modulate.a, 1.0), "после атаки кружки клеток вернулись")
 	await board.cam.end_turn_zoom()
 	_check(board.cam.lead_point == null, "после хода камеру ничто не ведёт")
-	board._aim_at_choice([{"cell": 40, "pos": board.players[1].route[40], "kind": "trap"}], 0)
+	board.picker.aim_at_choice([{"cell": 40, "pos": board.players[1].route[40], "kind": "trap"}], 0)
 	await create_timer(0.6).timeout
 	var half: Vector2 = Vector2(board.board_viewport.size) / board.camera.zoom.x / 2.0
 	var seen := Rect2(board.camera.position - half, half * 2.0).grow(1.0)
@@ -4662,8 +4662,8 @@ func _t_menu_20_12() -> void:
 
 # Экран выбора стартового артефакта: те же варианты и ответ, что у карточек; открыт выбор первого игрока
 func _t_artifact_select() -> void:
-	var asel: ArtifactSelect = board.artifact_select
-	var offered: Array = board.last_modal_options.map(func(o): return str(o["value"]))
+	var asel: ArtifactSelect = board.modal.artifact_select
+	var offered: Array = board.picker.last_modal_options.map(func(o): return str(o["value"]))
 	_check(asel.is_visible_in_tree() and asel.ids.size() == 18 and asel.ids.size() == offered.size(), "экран артефакта: 18 вариантов, столько же, сколько в окне")
 	_check(asel.ids.all(func(aid): return not bool(GameData.ARTIFACTS[aid].get("dungeon_only", false))), "подземных артефактов на старте нет")
 	_check(asel.ids[0] == "diamond_arrow" and asel.ids[1] == "sword_of_honor" and asel.recommended == "sword_of_honor", "порядок друга: стрела, меч…; рекомендован Меч чести")
@@ -4695,7 +4695,7 @@ func _t_artifact_select() -> void:
 	await _frames()
 	_check(board.players[0].artifacts == ["sword_of_honor"] and "sword_of_honor" not in board.available_artifacts, "выбор принят: Меч чести у первого игрока")
 	_check(asel.is_visible_in_tree() and asel.ids.size() == 17 and "sword_of_honor" not in asel.ids and asel._timer != null and not asel._timer.visible, "второму игроку — тот же экран без занятого артефакта и без чужого таймера")
-	_check(board._starter_line == "Игрок 2 · Чарли" and board._starter_portrait != null, "подпись «Игрок 2 · Чарли» и портрет героя")
+	_check(board.modal.starter_line == "Игрок 2 · Чарли" and board.modal.starter_portrait != null, "подпись «Игрок 2 · Чарли» и портрет героя")
 
 # Экран выбора героя: тот же набор вариантов и ответ, что у обычного окна
 func _t_hero_select() -> void:
@@ -4705,7 +4705,7 @@ func _t_hero_select() -> void:
 		p.is_ai = false
 	board.start_new_game()
 	await _frames()
-	var hs: HeroSelect = board.hero_select
+	var hs: HeroSelect = board.modal.hero_select
 	_check(board.is_modal_open and hs.is_visible_in_tree() and hs.hero_id == "charlie" and hs.random_button != null, "первый игрок: экран выбора героя со случайным драфтом")
 	for hid in GameData.HEROES:
 		_check(ResourceLoader.exists(HeroSelect.ART_DIR + "hero_%s.png" % hid) and I18n.t("hero.%s.pick" % hid) != "hero.%s.pick" % hid, "экран выбора: картинка и подпись кнопки у героя " + hid)
@@ -4739,7 +4739,7 @@ func _t_hero_select() -> void:
 	for i in 20:
 		if not board.is_modal_open:
 			break
-		board._modal_selected.emit(board.last_modal_options.filter(func(o): return not o.get("disabled", false))[-1]["value"])
+		board._modal_selected.emit(board.picker.last_modal_options.filter(func(o): return not o.get("disabled", false))[-1]["value"])
 		await _frames()
 	p0 = board.players[0] # новая партия создала новых игроков
 	p1 = board.players[1]
@@ -4858,7 +4858,7 @@ func _t_artifact_fx() -> void:
 	_choices([6])
 	seen = await _watch_fx(func(): await board._use_artifact(0, "fortune_mantle"))
 	_check(seen == ["fortune_mantle"] and p0.fixed_roll == 6 and _on_cell(p0, 40) and _fx_clean(), "мантия: подтверждение грани 6, фишка не двигается (%s)" % [seen])
-	_check(board._pictured_options().size() == 6, "в панели выбора мантии шесть граней")
+	_check(board.picker.pictured_options().size() == 6, "в панели выбора мантии шесть граней")
 	_setup(40, 60)
 	_give(0, "fortune_mantle")
 	_give(1, "black_king_rod")
@@ -4936,10 +4936,10 @@ func _t_relic_fx() -> void:
 	p1.skip_turns = 1
 	p1.voodoo = true
 	board.force_cinematic = true
-	board._sync_actors()
+	board.map_layers.sync_actors()
 	_check(p0.actor._marks_front.die_mod == 1 and p1.actor._marks_front.stunned and p1.actor._marks_front.banned, "следы: кольцо, звёзды, запрет")
 	board.force_cinematic = false
-	board._sync_actors()
+	board.map_layers.sync_actors()
 	_check(p0.actor._marks_front.die_mod == 0 and not p1.actor._marks_front.stunned and not p1.actor._marks_front.banned, "в быстром режиме следов нет")
 	p0.dice_modifier = 0
 	p1.skip_turns = 0
@@ -5065,7 +5065,7 @@ func _t_seed() -> void:
 	board._seed_game(7)
 	var plain: Array = _take_rolls(10)
 	board._seed_game(7)
-	board._timeout_choice([{"value": "spellbook"}, {"value": "void_lasso"}], false)
+	board.modal.timeout_choice([{"value": "spellbook"}, {"value": "void_lasso"}], false)
 	board.rng_choices.chance(0.5)
 	_check(_take_rolls(10) == plain, "выбор по тайм-ауту и решения ботов не сдвигают броски")
 
@@ -5107,7 +5107,7 @@ func _drive_humans(max_steps: int) -> Dictionary:
 		await process_frame
 		if board.is_modal_open:
 			var pick: Variant = "__cancel__"
-			for o in board.last_modal_options:
+			for o in board.picker.last_modal_options:
 				if not o.get("disabled", false) and not board._is_cancel(o["value"]):
 					pick = o["value"]
 					break
@@ -5125,7 +5125,7 @@ func _drive_humans(max_steps: int) -> Dictionary:
 		if phase_key != panel_turn and (not p.artifacts.is_empty() or board._hero_power_block_reason(board.current_turn).is_empty()):
 			panel_turn = phase_key
 			seen["panel"] += 1
-			board._on_player_panel_pressed(board.current_turn)
+			board.hero_panel.on_portrait_pressed(board.current_turn)
 		elif steps % 7 == 0:
 			seen["timeout"] += 1
 			board._on_turn_timeout()

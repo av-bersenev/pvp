@@ -36,7 +36,7 @@ func cell_at(world_pos: Vector2) -> Dictionary:
 	return best
 
 func try_tap(local_pos: Vector2) -> void:
-	if board.is_modal_open or board.modal_picks_cells or board._intro_active or popover != null or board.victory.overlay.visible:
+	if board.is_modal_open or board.picker.modal_picks_cells or board._intro_active or popover != null or board.victory.overlay.visible:
 		return
 	if board.players.size() < 2:
 		return

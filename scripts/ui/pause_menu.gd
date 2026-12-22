@@ -48,7 +48,7 @@ func open() -> void:
 		if board.net != null: # переиграть по сети пока нельзя
 			opts = opts.filter(func(o): return o["value"] != "restart")
 		var title: String = I18n.t("hud.over") if board.game_over else I18n.t("pause.title")
-		var choice: Variant = await board._ask_modal(title, I18n.t("hud.turn_n") % board._turn_number(), opts)
+		var choice: Variant = await board.modal.ask(title, I18n.t("hud.turn_n") % board._turn_number(), opts)
 		match choice:
 			"summary":
 				board.victory.overlay.visible = true
@@ -98,7 +98,7 @@ func show_overlay(ov: Control) -> void:
 	await ov.closed
 	ov.queue_free()
 	board.is_modal_open = false
-	board._refresh_passive_highlights()
+	board.picker.refresh_passive_highlights()
 
 func _confirm_in_game(title: String, text: String, yes_text: String) -> bool:
 	board.is_modal_open = true
