@@ -2,6 +2,8 @@ extends SceneTree
 # Передний слой ямы Короля Бездны: из PvP_Map.png вырезается всё НИЖЕ переднего края синей внутренности ямы
 # (каменный бортик и красная земля), чтобы чудище стояло внутри ямы, а не поверх неё.
 # Запуск: godot --headless --path . --script res://tools/make_pit_front.gd -- [--x0=600 --x1=1380 --y0=2780]
+# Новая раскраска той же карты: --keep-mask — форма берётся из готового слоя, меняются только краски
+# (в карте 22.12.2026 синее темнее, и поиск края по цвету ошибается).
 # Выход: assets/art/world/obj_abyss_pit_front.png; позиция и размер слота печатаются в мировых единицах.
 
 const MAP_PATH := "res://assets/PvP_Map.png"
@@ -33,6 +35,21 @@ func _run() -> void:
 	var y1: int = map.get_height()
 	var w: int = x1 - x0
 	var h: int = y1 - y0
+	if args.has("keep-mask"):
+		var mask := Image.load_from_file(ProjectSettings.globalize_path(OUT_PATH))
+		if mask == null or mask.get_size() != Vector2i(w, h):
+			push_error("готовый слой другого размера")
+			quit(1)
+			return
+		for y in h:
+			for x in w:
+				var c: Color = map.get_pixel(x0 + x, y0 + y)
+				c.a = mask.get_pixel(x, y).a
+				mask.set_pixel(x, y, c if c.a > 0.0 else Color(0, 0, 0, 0))
+		mask.save_png(ProjectSettings.globalize_path(OUT_PATH))
+		print("слой перекрашен по готовой маске: ", w, "x", h)
+		quit(0)
+		return
 	# нижний край синего по каждому столбцу
 	var edge: Array[int] = []
 	edge.resize(w)

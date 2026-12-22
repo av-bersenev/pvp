@@ -22,6 +22,8 @@ const GOLD_DARK := Color("#8A5812")
 const SHADE := Color(0.024, 0.059, 0.11, 0.82) # полупрозрачный фон за модалками
 const P1_COLOR := Color("#5C86FF")
 const P2_COLOR := Color("#FF5C5C")
+const P1_GLOW := Color("#14EEFF") # подсветка героя на карте
+const P2_GLOW := Color("#FF3E1C")
 
 # Имитация безопасной зоны для тестов: (слева, сверху, справа, снизу); отрицательный x — выключено
 static var safe_area_override: Vector4 = Vector4(-1, -1, -1, -1)
@@ -501,3 +503,7 @@ static func confirm(parent: Node, title: String, text: String, yes_text: String 
 	var answer: bool = await Signal(ov, "answered")
 	ov.queue_free()
 	return answer
+
+# Цвет подсветки героя по цвету игрока
+static func glow_color(player_color: Color) -> Color:
+	return P1_GLOW if player_color.b > player_color.r else P2_GLOW

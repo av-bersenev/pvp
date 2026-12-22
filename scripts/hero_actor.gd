@@ -21,6 +21,8 @@ void fragment() {
 }
 """
 
+const SMOKE_ANIMS: Array[StringName] = [&"blink_out", &"blink_in"] # герой растворяется в дыму: контур скрыт
+
 enum State { IDLE, RUN, ACTION, HIT, BLINK, LEAP }
 const LEAP_IMPACT_FRAME: int = 5 # кадр листа leap, на котором меч входит в землю (герой приземлился)
 
@@ -42,8 +44,10 @@ var fx_ground: bool = true: # тень и кольцо на клетке (эфф
 
 var _body: Node2D # дыхание, прыжки, поворот при портале
 var _fx_material: ShaderMaterial # иней, тон заклятия и маска портала; есть только во время эффекта
+var _fx_masked: bool = false # героя частично закрывает портал: контур скрыт
 var _medal: Sprite2D
 var _anim: AnimatedSprite2D
+var _highlight: HeroHighlight # кольцо и контур цвета игрока
 var _over: Node2D # ауры и вспышки поверх героя
 var _time: float = 0.0
 var _pair_scale: float = 1.0
@@ -73,7 +77,6 @@ func set_show_ground_ring(v: bool) -> void:
 func _init() -> void:
 	_body = Node2D.new()
 	_body.name = "Body"
-	add_child(_body)
 	_medal = Sprite2D.new()
 	_medal.name = "Medal"
 	_medal.position = Vector2(0, MEDAL_Y)
@@ -94,6 +97,11 @@ func _init() -> void:
 	_anim.animation_finished.connect(_on_anim_finished)
 	_anim.animation_changed.connect(_align_feet)
 	_body.add_child(_anim)
+	_highlight = HeroHighlight.new(_anim)
+	_highlight.name = "Highlight"
+	_highlight.position = Vector2(0, GROUND_Y)
+	add_child(_highlight) # под телом героя
+	add_child(_body)
 	_over = Over.new()
 	(_over as Over).actor = self
 	_over.name = "Over"
@@ -103,6 +111,7 @@ func _init() -> void:
 func configure(p_hero_id: String, p_color: Color, fallback_token: Texture2D) -> void:
 	hero_id = p_hero_id
 	player_color = p_color
+	_highlight.team = UITheme.glow_color(p_color)
 	var frames: SpriteFrames = ArtAssets.hero_frames(hero_id) if not hero_id.is_empty() else null
 	if frames != null:
 		_anim.sprite_frames = frames
@@ -299,6 +308,7 @@ func set_fx_tint(frost: float, spell: float) -> void:
 func set_fx_mask(mask: Texture2D, origin: Vector2 = Vector2.ZERO, size: Vector2 = Vector2.ONE) -> void:
 	var m: ShaderMaterial = _fx_shader()
 	m.set_shader_parameter("use_mask", mask != null)
+	_fx_masked = mask != null
 	if mask != null:
 		m.set_shader_parameter("mask", mask)
 		m.set_shader_parameter("mask_origin", origin)
@@ -324,6 +334,7 @@ func clear_fx() -> void:
 	_anim.material = null
 	_anim.speed_scale = 1.0
 	_fx_material = null
+	_fx_masked = false
 	fx_ground = true
 	visible = true
 
@@ -473,7 +484,11 @@ func _process(delta: float) -> void:
 	elif state == State.RUN and not _has_run_anim() and not fast_mode:
 		var b: float = absf(sin(_time * 14.0))
 		_body.scale = Vector2(1.0 + 0.06 * (1.0 - b), 1.0 - 0.06 * (1.0 - b))
-	if is_active or is_stunned or has_shield or has_guard or has_shadow or _flash_a > 0.0:
+	_highlight.active = is_active
+	_highlight.instant = fast_mode
+	_highlight.ring_on = show_ground_ring and fx_ground
+	_highlight.outline_on = not _fx_masked and not (_anim.animation in SMOKE_ANIMS)
+	if is_stunned or has_shield or has_guard or has_shadow or _flash_a > 0.0:
 		queue_redraw()
 		_over.queue_redraw()
 
@@ -486,17 +501,11 @@ func center() -> Vector2:
 
 # --- отрисовка ---
 func _draw() -> void:
-	# тень и кольцо принадлежности игроку на земле
+	# тень на земле; кольцо и контур цвета игрока рисует HeroHighlight
 	if not fx_ground:
 		return
 	var ground := Vector2(0, GROUND_Y)
 	_draw_ellipse(ground, Vector2(28, 10.5), Color(0, 0, 0, 0.42), true)
-	if show_ground_ring: # на диораме кольцо не рисуется: оно закрывало бы номер клетки
-		_draw_ellipse(ground, Vector2(25, 8.5), Color(0.02, 0.03, 0.08, 0.75), false, 5.0)
-		_draw_ellipse(ground, Vector2(25, 8.5), player_color, false, 3.0)
-	if is_active and show_ground_ring:
-		var pulse: float = 0.5 + 0.5 * sin(_time * 4.0)
-		_draw_ellipse(ground, Vector2(32 + 3 * pulse, 12.5 + 1.5 * pulse), Color(GOLD, 0.55 + 0.4 * pulse), false, 2.5)
 	if not uses_sprites() and _medal.visible:
 		# окантовка медальона цветом игрока
 		draw_arc(Vector2(0, MEDAL_Y), MEDAL_R + 1.5, 0.0, TAU, 40, Color(0.02, 0.03, 0.08), 5.0, true)

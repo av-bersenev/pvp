@@ -1687,6 +1687,51 @@ func _t_player_info() -> void:
 	board._close_player_info()
 	board._clear_traps()
 
+# Подсветка героя: цвет игрока, плавная передача хода, контур по кадру каждой анимации, дым и портал
+func _hero_highlight_checks(a: HeroActor, tex_token: Texture2D) -> void:
+	var hl: HeroHighlight = a.get_node("Highlight")
+	var line: ColorRect = a.get_node("Body/Sprite/Outline")
+	var spr: AnimatedSprite2D = a.get_node("Body/Sprite")
+	a.configure("charlie", UITheme.P1_COLOR, tex_token)
+	var blue: bool = hl.team == UITheme.P1_GLOW
+	a.configure("charlie", UITheme.P2_COLOR, tex_token)
+	_check(blue and hl.team == UITheme.P2_GLOW, "цвет подсветки — по игроку, а не по герою")
+	_check(hl.get_index() < a.get_node("Body").get_index() and hl.position.y == HeroActor.GROUND_Y, "кольцо на земле под героем")
+	hl.instant = false
+	hl.active = false
+	hl._process(1.0)
+	hl.active = true
+	hl._process(HeroHighlight.FADE / 2.0)
+	var half: float = hl.strength
+	hl._process(HeroHighlight.FADE / 2.0)
+	_check(is_equal_approx(half, 0.5) and hl.strength == 1.0, "свечение перетекает плавно за %s с" % HeroHighlight.FADE)
+	a.fast_mode = true
+	var wrong: Array = []
+	for hid in GameData.HEROES:
+		a.configure(hid, UITheme.P1_COLOR, tex_token)
+		for anim in spr.sprite_frames.get_animation_names():
+			spr.animation = anim
+			spr.frame = spr.sprite_frames.get_frame_count(anim) - 1
+			a._process(0.0)
+			hl._process(0.0)
+			var at: AtlasTexture = spr.sprite_frames.get_frame_texture(anim, spr.frame)
+			var crop: Vector4 = line.material.get_shader_parameter("crop")
+			var ok: bool = not line.visible if anim in HeroActor.SMOKE_ANIMS else (line.visible
+				and line.material.get_shader_parameter("hero_tex") == at.atlas and is_equal_approx(crop.x * at.atlas.get_width(), at.region.position.x))
+			if not ok:
+				wrong.append("%s/%s" % [hid, anim])
+	_check(wrong.is_empty(), "контур повторяет кадр во всех анимациях 6 героев, в дыму скрыт %s" % str(wrong))
+	a.configure("charlie", UITheme.P1_COLOR, tex_token)
+	a.set_fx_mask(tex_token)
+	a.fx_ground = false
+	a._process(0.0)
+	hl._process(0.0)
+	var hidden: bool = not line.visible and not hl.get_node("Ring").visible
+	a.clear_fx()
+	a._process(0.0)
+	hl._process(0.0)
+	_check(hidden and line.visible and hl.get_node("Ring").visible, "в портале подсветка скрыта, после эффекта возвращается")
+
 # HeroActor (медальоны и покадровый режим), ауры, парная раскладка, кубик, эффекты и упаковщик спрайтов
 func _t_hero_actor_and_fx() -> void:
 	print("== Живые герои и эффекты")
@@ -1848,6 +1893,7 @@ func _t_hero_actor_and_fx() -> void:
 	_check(a.has_shield and a.is_stunned and a.has_guard and a.has_shadow and a.is_active, "ауры включаются")
 	a.set_statuses(false, false, false, false, false)
 	_check(not (a.has_shield or a.is_stunned or a.has_guard or a.has_shadow or a.is_active), "ауры выключаются")
+	_hero_highlight_checks(a, tex_token)
 	a.queue_free()
 
 	# партия: актёры вместо фишек, статусы и парная раскладка
@@ -1859,7 +1905,7 @@ func _t_hero_actor_and_fx() -> void:
 	p0.guard_active = true
 	board._sync_actors()
 	_check(p0.actor.has_shield and p0.actor.has_guard and p1.actor.is_stunned and p0.actor.is_active and not p1.actor.is_active,
-		"статусы игрока попадают на героя, золотое кольцо у ходящего")
+		"статусы игрока попадают на героя, активен ходящий")
 	p0.shield_active = false
 	p1.skip_turns = 0
 	p0.guard_active = false
