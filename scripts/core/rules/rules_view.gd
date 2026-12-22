@@ -116,6 +116,9 @@ func swap_jumps(_idx: int, _step_a: int, _step_b: int) -> void: # async: оба 
 func show_turn_roll(_idx: int, _shown_rolls: Array, _chosen_raw: int, _doubled: bool, _result: int) -> void: # async
 	pass
 
+func show_double(_idx: int, _raw: int, _result: int) -> void: # async: «Двойной дракон» удвоил выпавшее
+	pass
+
 func show_duel(_a_idx: int, _roll_a: int, _b_idx: int, _roll_b: int, _title: String) -> void: # async
 	pass
 

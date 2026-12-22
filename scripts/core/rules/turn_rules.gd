@@ -1,6 +1,6 @@
 class_name TurnRules
 extends RefCounted
-# Правила одного хода: пропуск, окно реакции соперника, бросок и шаг, конец хода (атака чудища из логова,
+# Правила одного хода: пропуск, бросок, окно реакции соперника, шаг, конец хода (атака чудища из логова, эффект клетки,
 # сброс одноходовых эффектов, передача хода). Экран, кнопки, таймеры, ИИ и автотест вокруг хода остаются в game_board.gd:
 # он вызывает play() и finish(), а между ними решает, что показать и кто ходит дальше.
 
@@ -12,7 +12,7 @@ enum Outcome {
 	GAME_OVER, # партия закончилась во время шага
 }
 
-# Начало хода: счётчик, пропуск, реакция соперника перед броском, бросок и шаг.
+# Начало хода: счётчик, пропуск, бросок, реакция соперника на выпавшее число и шаг.
 # skip_announced: пропуск уже показан плашкой, строку в ленту не дублируем.
 static func play(ctx: RulesContext, idx: int, skip_announced: bool) -> int:
 	var state: GameState = ctx.state
@@ -27,21 +27,21 @@ static func play(ctx: RulesContext, idx: int, skip_announced: bool) -> int:
 		print("%s пропустил ход (осталось: %d)" % [p.display_name(), p.skip_turns])
 		return Outcome.SKIPPED
 
-	# Окно реакции соперника перед броском: Сфера безмолвия / Корона власти
+	_refund_old_cards(p)
+	var dice: int = await DiceRules.roll_dice_for(ctx, idx, true)
+
+	# соперник видит выпавшее число и может ответить: Сфера безмолвия / Корона власти
 	state.turn_cancelled = false
-	await ReactionRules.turn_start_window(ctx, idx)
+	await ReactionRules.roll_window(ctx, idx, dice)
 	if state.turn_cancelled:
 		state.turn_cancelled = false
 		ctx.view.event(I18n.t("log.silence") % p.display_name())
-		print("Сфера безмолвия: ход %s отменён" % p.display_name())
+		print("Сфера безмолвия: ход %s отменён (выпало %d)" % [p.display_name(), dice])
 		await ctx.view.pause(0.6)
-		p.fixed_roll = 0
-		p.double_next_roll = false
-		p.advantage_next_roll = false
-		state.monster_pending = false # отменённый ход не заканчивается атакой чудища
+		state.monster_pending = false # отменённый ход не заканчивается ни атакой чудища, ни эффектом клетки
+		state.cell_pending = false
 		return Outcome.CANCELLED
 
-	var dice: int = await DiceRules.roll_dice_for(ctx, idx, true)
 	var target_step: int = p.step + dice
 
 	ctx.view.event(I18n.t("log.rolled") % [p.display_name(), dice])
@@ -59,18 +59,41 @@ static func play(ctx: RulesContext, idx: int, skip_announced: bool) -> int:
 	state.turn_phase = GameState.TurnPhase.POST_MOVE
 	return Outcome.MOVED
 
-# Конец хода: отложенная атака чудища (если герой всё ещё в логове), сброс одноходовых эффектов, ход переходит к сопернику
+# До 22.12.2026 «Двойной дракон» и «Книга» включались заранее. В старом сохранении такая карта вернётся в руку
+static func _refund_old_cards(p: PlayerState) -> void:
+	if p.double_next_roll:
+		p.double_next_roll = false
+		p.artifacts.append("double_dragon")
+	if p.advantage_next_roll:
+		p.advantage_next_roll = false
+		if not ("spellbook" in p.artifacts):
+			p.artifacts.append("spellbook")
+		p.artifact_charges["spellbook"] = int(p.artifact_charges.get("spellbook", 0)) + 1
+
+# Конец хода: атака чудища (если герой всё ещё в логове), отложенный эффект клетки, сброс одноходовых эффектов,
+# ход переходит к сопернику. Всё, что случится по цепочке, срабатывает уже сразу (turn_ending).
 static func finish(ctx: RulesContext) -> void:
 	var state: GameState = ctx.state
+	var idx: int = state.current_turn
+	state.turn_ending = true
 	if state.monster_pending:
 		state.monster_pending = false
-		var monster_id: String = GameData.monster_at(state.players[state.current_turn].step)
+		var monster_id: String = GameData.monster_at(state.players[idx].step)
 		if not monster_id.is_empty():
-			await ctx.view.zoom_begin(state.current_turn)
-			await MonsterRules.attack(ctx, state.current_turn, monster_id)
+			await ctx.view.zoom_begin(idx)
+			await MonsterRules.attack(ctx, idx, monster_id)
 			await ctx.view.zoom_end()
 		else:
 			ctx.stat("lair_escape")
+	if state.cell_pending:
+		state.cell_pending = false
+		ctx.stat("cell_at_end")
+		await ctx.view.zoom_begin(idx)
+		await CellRules.resolve_late(ctx, idx, 0)
+		await ctx.view.zoom_end()
+	state.turn_ending = false
+	if state.game_over: # поединок на клетке мог довести героя до финиша
+		return
 	var opp: PlayerState = state.players[1 - state.current_turn]
 	opp.guard_active = false
 	if not state.skipped_turn:

@@ -58,7 +58,9 @@ static func pick(board: Node, who: int, about: Dictionary, options: Array) -> Va
 		"cell":
 			return pick_trap_cell(board, who, valid)
 		"reaction":
-			return _pick_reaction(values, board)
+			return _pick_reaction(values, board, about, who)
+		"own_roll":
+			return _pick_own_roll(board, who, str(about["artifact"]), int(about["raw"]))
 		"reroll":
 			return _pick_reroll(int(about["result"]), values, board)
 		"param":
@@ -107,9 +109,14 @@ static func _artifact_score(aid: String, hero_id: String) -> float:
 	return s + float(SYNERGY.get(hero_id, {}).get(aid, 0.0))
 
 # --- РЕАКЦИИ И ОКНА ВО ВРЕМЯ ХОДА ---
-static func _pick_reaction(values: Array, board: Node = null) -> Variant:
+static func _pick_reaction(values: Array, board: Node = null, about: Dictionary = {}, who: int = -1) -> Variant:
 	if is_novice(board) and "__pass__" in values and board.rng_choices.chance(0.45):
 		return "__pass__" # новичок часто даёт сопернику реализовать ход
+	# бросок соперника уже виден: Сферу бережём на удачный
+	if "silence_sphere" in values and about.has("roll") and _roll_value(board, 1 - who, int(about["roll"])) < SPHERE_FROM:
+		values = values.filter(func(v): return not (v is String and v == "silence_sphere"))
+		if values == ["__pass__"]:
+			return "__pass__"
 	for aid in REACTION_PRIORITY:
 		if aid in values:
 			return aid
@@ -117,6 +124,28 @@ static func _pick_reaction(values: Array, board: Node = null) -> Variant:
 		if not (v is String and v in ["__pass__", "__keep__"]):
 			return v
 	return null
+
+const SPHERE_FROM: float = 5.0 # «Сфера безмолвия»: ход соперника не хуже этой оценки стоит отменить
+const DRAGON_GAIN: float = 3.5 # «Двойной дракон»: удвоение должно дать хотя бы столько
+
+# Чего стоит ход на dice клеток: сами шаги и клетка, на которой герой встанет
+static func _roll_value(board: Node, idx: int, dice: int) -> float:
+	return float(dice) + landing_score(board, idx, int(board.players[idx].step) + dice)
+
+# Играть ли артефакт на своё выпавшее число: Книга — если средний бросок лучше, Дракон — если удвоение того стоит
+static func _pick_own_roll(board: Node, who: int, aid: String, raw: int) -> Variant:
+	var mod: int = board.players[who].dice_modifier
+	var now: float = _roll_value(board, who, maxi(raw + mod, 0))
+	if aid == "double_dragon":
+		if is_novice(board):
+			return raw >= 3
+		return _roll_value(board, who, maxi(raw * 2 + mod, 0)) - now >= DRAGON_GAIN
+	if is_novice(board):
+		return raw <= 2
+	var average: float = 0.0
+	for n in range(1, 7):
+		average += _roll_value(board, who, maxi(n + mod, 0)) / 6.0
+	return now < average - 0.5
 
 # Фатих: перебросить, если у соперника выпало 4 и больше
 static func _pick_reroll(result: int, values: Array, board: Node = null) -> Variant:
@@ -240,10 +269,19 @@ const SELF_MOVES: Dictionary = {
 	"sword_of_honor": [1, 2, 3, 4, 5], "portal_scroll": [-3, -2, -1, 1, 2, 3], "poison_arrow": [3],
 }
 
-# Бот после движения стоит в логове, и чудище нападёт в конце хода
+# Бот после движения стоит в логове или на плохой клетке: в конце хода нападёт чудище или сработает клетка
 static func _must_escape(board: Node, idx: int) -> bool:
 	return idx == board.current_turn and board.turn_phase == board.TurnPhase.POST_MOVE \
-		and board._monster_pending and not GameData.monster_at(board.players[idx].step).is_empty()
+		and (_lair_waits(board, idx) or (board._cell_pending and _late_score(board, idx) < 0.0))
+
+static func _lair_waits(board: Node, idx: int) -> bool:
+	return board._monster_pending and not GameData.monster_at(board.players[idx].step).is_empty()
+
+# Что принесёт в конце хода клетка, на которой стоит герой (артефакт с кубка уже выдан; поединок — ни плюс ни минус)
+static func _late_score(board: Node, idx: int) -> float:
+	var p = board.players[idx]
+	var s: float = landing_score(board, idx, p.step)
+	return s - 3.0 if cell_effects(p.side, p.step).has("artifact") else s
 
 # Выводит ли сдвиг на delta из логова (и не в чужую ловушку)
 static func _escapes(board: Node, idx: int, delta: int) -> bool:
@@ -253,7 +291,9 @@ static func _escapes(board: Node, idx: int, delta: int) -> bool:
 		return true
 	if dest == p.step or not GameData.monster_at(dest).is_empty():
 		return false
-	return not board.traps.any(func(t): return t["cell"] == dest and t["owner"] != idx)
+	if board.traps.any(func(t): return t["cell"] == dest and t["owner"] != idx):
+		return false
+	return _lair_waits(board, idx) or landing_score(board, idx, dest) > _late_score(board, idx)
 
 # --- ДЕЙСТВИЯ В СВОЙ ХОД ---
 # Применять ли силу героя сейчас. Чарли держит пса, пока соперник не окажется позади него на общем треке.
@@ -294,6 +334,8 @@ static func artifacts_to_play(board: Node, idx: int) -> Array:
 	if escaping and is_novice(board) and not board.rng_choices.chance(0.65):
 		escaping = false # новичок не всегда уходит из логова: передвижения себя в этот раз не играет
 		out = out.filter(func(a): return not SELF_MOVES.has(a))
+	elif not escaping and idx == board.current_turn and board._cell_pending and _late_score(board, idx) > 0.0:
+		out = out.filter(func(a): return not SELF_MOVES.has(a)) # клетка полезная: ждём её эффекта, сами не уходим
 	if escaping:
 		for aid in out:
 			if SELF_MOVES.get(aid, []).any(func(d): return _escapes(board, idx, d)):

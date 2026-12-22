@@ -130,6 +130,11 @@ static func arrive_at_cell(ctx: RulesContext, player_idx: int, chain_depth: int 
 	var opp_idx: int = 1 - player_idx
 	var opp: PlayerState = ctx.state.players[opp_idx]
 	var max_index: int = GameData.FINISH_STEP
+	# чудища и эффекты клеток ходящего ждут конца его хода; в самом конце хода и для соперника — сразу
+	var wait_for_end: bool = player_idx == ctx.state.current_turn and not ctx.state.turn_ending
+	if player_idx == ctx.state.current_turn and ctx.state.cell_pending: # прежняя клетка покинута до конца хода
+		ctx.state.cell_pending = false
+		ctx.stat("cell_escape")
 	if p.king_attacked and GameData.monster_at(p.step) != "abyss_king":
 		p.king_attacked = false # вышел за клетки логова: Король снова может напасть
 
@@ -179,7 +184,7 @@ static func arrive_at_cell(ctx: RulesContext, player_idx: int, chain_depth: int 
 			ctx.view.event(I18n.t("log.lair_spent") % [p.step, GameData.monster_name(monster_id), p.display_name()])
 			print("Логово «%s» (клетка %d): уже напал на %s, повторно не бьёт" % [GameData.MONSTERS[monster_id]["name"], p.step, p.display_name()])
 			return
-		if player_idx == ctx.state.current_turn:
+		if wait_for_end:
 			ctx.state.monster_pending = true
 			var m: Dictionary = GameData.MONSTERS[monster_id]
 			ctx.view.event(I18n.t("log.lair") % [p.step, GameData.monster_name(monster_id), m["skip"]])
@@ -188,7 +193,10 @@ static func arrive_at_cell(ctx: RulesContext, player_idx: int, chain_depth: int 
 			await MonsterRules.attack(ctx, player_idx, monster_id)
 		return
 
-	await CellRules.resolve_cell_effect(ctx, player_idx, chain_depth)
+	if wait_for_end:
+		await CellRules.stop_in_own_turn(ctx, player_idx)
+	else:
+		await CellRules.resolve_cell_effect(ctx, player_idx, chain_depth)
 
 # «Гарпун клана Ветвей»: герои меняются клетками общего трека. Потом для каждого срабатывает всё, что бывает при остановке
 # на клетке (ловушки, чудища, эффект клетки), сначала для того, кто сыграл артефакт. Обмен телепортом: порталом это не проход.

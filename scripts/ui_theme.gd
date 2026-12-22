@@ -168,6 +168,7 @@ static func center_panel(overlay: Control, max_size: Vector2, fill: bool, pad: V
 const TAGS: Dictionary = {
 	"turn": ["tag.turn", Color("#3F7D4E")],
 	"dungeon": ["tag.dungeon", Color("#9B6B1E")],
+	"roll": ["tag.roll", Color("#2F6E8A")],
 	"react": ["tag.react", Color("#8A3B3B")],
 	"passive": ["tag.passive", Color("#6B5B8C")],
 }

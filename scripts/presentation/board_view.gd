@@ -203,6 +203,12 @@ func show_turn_roll(idx: int, shown_rolls: Array, chosen_raw: int, doubled: bool
 		var p = board.players[idx]
 		await board.dice_overlay.show_turn_roll(p.display_name(), board._token_color(p), shown_rolls, chosen_raw, doubled, p.dice_modifier, result)
 
+func show_double(idx: int, raw: int, result: int) -> void:
+	_log("show_double", [idx, raw, result])
+	if board.dice_overlay != null:
+		var p = board.players[idx]
+		await board.dice_overlay.show_double(p.display_name(), board._token_color(p), raw, p.dice_modifier, result)
+
 func show_duel(a_idx: int, roll_a: int, b_idx: int, roll_b: int, title: String) -> void:
 	_log("show_duel", [a_idx, roll_a, b_idx, roll_b, title])
 	await board._show_duel_dice(board.players[a_idx], roll_a, board.players[b_idx], roll_b, title)

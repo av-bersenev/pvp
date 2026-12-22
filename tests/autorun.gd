@@ -346,7 +346,7 @@ func _print_coverage() -> void:
 			not_played.append(aid)
 	for hid in GameData.HEROES.keys():
 		print("    герой    %-18s %d" % [hid, int(total_stats.get("hero:" + hid, 0))])
-	for key in ["portal", "monster:spider", "monster:ash_born", "monster:abyss_king", "post_move_artifact", "post_move_hero", "lair_escape"]:
+	for key in ["portal", "monster:spider", "monster:ash_born", "monster:abyss_king", "post_move_artifact", "post_move_hero", "lair_escape", "cell_at_end", "cell_escape"]:
 		print("    событие  %-18s %d" % [key, int(total_stats.get(key, 0))])
 	if not_played.is_empty():
 		print(">>> сыграны все %d артефактов" % GameData.ARTIFACTS.size())

@@ -22,6 +22,7 @@ var current_turn: int = 0
 var turn_phase: int = TurnPhase.PRE_ROLL
 var turn_count: int = 0 # ходов в партии (включая пропущенные)
 var monster_pending: bool = false # ходящий встал в логово: чудище нападёт в конце хода, если он не уйдёт
+var cell_pending: bool = false # эффект клетки ходящего (пропуск, стрелка, отбрасывание, поединок) сработает в конце хода
 var match_stats: Dictionary = MatchStats.empty() # счётчики для экрана итогов
 var event_log: Array = [] # журнал для статистики баланса: {kind: got|used|hero, player, id}
 
@@ -29,6 +30,8 @@ var event_log: Array = [] # журнал для статистики балан�
 var game_over: bool = false
 var move_effect: String = "" # артефакт, чей эффект заменяет обычный шаг в ближайшем перемещении
 var turn_cancelled: bool = false # «Сфера безмолвия» отменила текущий ход
+var turn_ending: bool = false # идёт конец хода: эффекты по цепочке уже не откладываются
+var roll_artifact: String = "" # артефакт, только что сыгранный на выпавшее число и не отменённый соперником
 var skipped_turn: bool = false # идущий ход пропущен: Кукла Вуду на нём не тратится
 
 func log_event(kind: String, player_idx: int, id: String) -> void:
@@ -46,7 +49,7 @@ func to_dict() -> Dictionary:
 	var tlist: Array = []
 	for t in traps:
 		tlist.append({"step": t["cell"], "type": t["kind"], "owner_idx": t["owner"]})
-	return {
+	var d: Dictionary = {
 		"match_stats": match_stats.duplicate(true),
 		"turn_count": turn_count,
 		"current_player_idx": current_turn,
@@ -57,6 +60,9 @@ func to_dict() -> Dictionary:
 		"turn_phase": turn_phase,
 		"monster_pending": monster_pending,
 	}
+	if cell_pending: # ключ только когда нужен: отпечатки старых сохранений не меняются
+		d["cell_pending"] = true
+	return d
 
 # Читает из сохранения всё, кроме игроков и ловушек: им нужны фишки и значки на карте, их создаёт
 # game_board.gd. Числа из JSON — float, приводим к int; чего нет в старом файле — значения по умолчанию.
@@ -72,6 +78,7 @@ func apply_dict(d: Dictionary) -> void:
 		event_log.append({"kind": str(e.get("kind", "")), "player": int(e.get("player", 0)), "id": str(e.get("id", ""))})
 	turn_phase = TurnPhase.POST_MOVE if int(d.get("turn_phase", 0)) == TurnPhase.POST_MOVE else TurnPhase.PRE_ROLL
 	monster_pending = bool(d.get("monster_pending", false))
+	cell_pending = bool(d.get("cell_pending", false))
 
 # Отпечаток партии: из полной записи состояния убирается то, что у двух копий игры может различаться
 static func hash_of(full_state: Dictionary) -> String:

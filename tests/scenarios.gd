@@ -472,36 +472,57 @@ func _t_stage3_artifacts() -> void:
 	await board._use_artifact(0, "portal_scroll")
 	_check(p0.step == 39, "вперёд на 1: 38 → 39")
 
-	print("== Книга заклинаний (из инвентаря)")
+	print("== Книга заклинаний (после своего броска)")
 	_setup(10, 80)
 	_give(0, "spellbook")
-	_check(p0.artifact_charges.get("spellbook", 0) == 3, "Книга выдаётся с 3 зарядами")
-	_check(board._artifact_block_reason(0, "spellbook").is_empty(), "Книгу можно сыграть из меню в свой ход")
-	await board._use_artifact(0, "spellbook")
-	_check(p0.advantage_next_roll and p0.artifact_charges["spellbook"] == 2 and "spellbook" in p0.artifacts, "применение: флаг включён, остаётся 2 заряда")
-	_check(not board._artifact_block_reason(0, "spellbook").is_empty(), "повторно на тот же бросок нельзя")
+	_check(p0.artifact_charges.get("spellbook", 0) == 2, "Книга выдаётся с 2 зарядами")
+	_check(not board._artifact_block_reason(0, "spellbook").is_empty(), "из меню Книгу не сыграть: она предложится после броска")
 	_rolls([1, 5])
+	_choices([true, false])
 	var r: int = await board._roll_dice_for(0, true)
-	_check(r == 5 and not p0.advantage_next_roll and board.test_rolls.is_empty(), "кинуто 2 кубика (1 и 5), берётся большее; флаг сброшен")
-	await board._use_artifact(0, "spellbook")
-	_check(p0.artifact_charges["spellbook"] == 1 and "spellbook" in p0.artifacts, "второе применение: остаётся 1 заряд")
-	p0.advantage_next_roll = false
-	await board._use_artifact(0, "spellbook")
-	_check(not ("spellbook" in p0.artifacts) and not p0.artifact_charges.has("spellbook"), "третий заряд: книга исчерпана и ушла из руки")
-	_rolls([2, 3])
+	_check(r == 5 and p0.artifact_charges["spellbook"] == 1 and "spellbook" in p0.artifacts, "выпало 1, переброс дал 5; остался 1 заряд")
+	_rolls([5, 2])
+	_choices([true])
 	r = await board._roll_dice_for(0, true)
-	_check(r == 3, "третий заряд: лучший из 2 и 3 = 3")
+	_check(r == 2 and not ("spellbook" in p0.artifacts) and not p0.artifact_charges.has("spellbook"), "новое число действует, даже если хуже; второй заряд — Книга ушла из руки")
 	_setup(10, 80)
-	p0.advantage_next_roll = true
-	_rolls([1, 6, 2])
+	_give(0, "spellbook")
+	_rolls([1, 2, 6])
+	_choices([true, true])
+	r = await board._roll_dice_for(0, true)
+	_check(r == 6 and p0.artifacts.is_empty(), "оба заряда можно потратить на один бросок")
+	_setup(10, 80)
+	_give(0, "spellbook")
+	_rolls([1, 6])
+	_choices([false])
+	r = await board._roll_dice_for(0, true)
+	_check(r == 1 and p0.artifact_charges["spellbook"] == 2, "отказ: число и заряды остаются")
+	_rolls([1, 6])
+	_choices([true])
 	r = await board._roll_dice_for(0, false)
-	_check(r == 1 and p0.advantage_next_roll and board.test_rolls.size() == 2, "на поединок Книга не действует и не тратится")
+	_check(r == 1 and p0.artifact_charges["spellbook"] == 2 and board.test_choices.size() == 1, "в поединке Книга не предлагается")
 	_setup(10, 80)
-	p0.advantage_next_roll = true
+	_give(0, "spellbook")
 	p0.fixed_roll = 4
-	_rolls([6, 6])
+	_rolls([6])
+	_choices([true])
 	r = await board._roll_dice_for(0, true)
-	_check(r == 4 and p0.advantage_next_roll, "Мантия заменяет бросок, Книга остаётся на следующий")
+	_check(r == 4 and board.test_choices.size() == 1 and p0.artifact_charges["spellbook"] == 2, "назначенное Мантией число Книга не перебрасывает")
+	_setup(10, 80)
+	_give(0, "spellbook")
+	_give(1, "black_king_rod")
+	_rolls([1, 6])
+	_choices([true, "black_king_rod", false])
+	r = await board._roll_dice_for(0, true)
+	_check(r == 1 and p0.artifact_charges["spellbook"] == 1 and p1.artifacts.is_empty(), "Жезл чёрного короля отменяет переброс, заряд потрачен")
+	_setup(10, 80)
+	_give(0, "spellbook")
+	_give(0, "double_dragon")
+	p0.voodoo = true
+	_rolls([2])
+	_choices([true, true])
+	r = await board._roll_dice_for(0, true)
+	_check(r == 2 and board.test_choices.size() == 2 and p0.artifacts.size() == 2, "Кукла Вуду запрещает и Книгу, и Дракона после броска")
 
 	print("== Мантия фортуны")
 	_setup(10, 80)
@@ -523,46 +544,76 @@ func _t_stage3_artifacts() -> void:
 	r = await board._roll_dice_for(0, true)
 	_check(r == 5, "модификаторы применяются к назначенному числу (6 − 1)")
 
-	print("== Амулет «Двойной дракон» (из инвентаря)")
+	print("== Амулет «Двойной дракон» (после своего броска)")
 	_setup(10, 80)
 	_give(0, "double_dragon")
-	await board._use_artifact(0, "double_dragon")
-	_check(p0.double_next_roll and p0.artifacts.is_empty(), "применение: флаг включён, амулет потрачен")
-	_give(0, "double_dragon")
-	_check(not board._artifact_block_reason(0, "double_dragon").is_empty(), "повторно при активном флаге нельзя")
+	_check(not board._artifact_block_reason(0, "double_dragon").is_empty(), "из меню Дракона не сыграть: он предложится после броска")
 	_rolls([3])
+	_choices([true])
 	r = await board._roll_dice_for(0, true)
-	_check(r == 6 and not p0.double_next_roll, "выпало 3 → удвоено до 6, флаг сброшен (окон нет)")
+	_check(r == 6 and p0.artifacts.is_empty(), "выпало 3 → удвоено до 6, амулет потрачен")
 	_setup(10, 80)
-	p0.double_next_roll = true
+	_give(0, "double_dragon")
+	_rolls([3])
+	_choices([false])
+	r = await board._roll_dice_for(0, true)
+	_check(r == 3 and "double_dragon" in p0.artifacts, "отказ: число прежнее, амулет остаётся")
 	p0.dice_modifier = 1
 	_rolls([3])
+	_choices([true])
 	r = await board._roll_dice_for(0, true)
 	_check(r == 7, "удвоение до модификаторов: 3×2 + 1 = 7")
 	_setup(10, 80)
-	p0.double_next_roll = true
+	_give(0, "double_dragon")
 	p0.fixed_roll = 4
+	_choices([true])
 	r = await board._roll_dice_for(0, true)
-	_check(r == 8 and p0.fixed_roll == 0 and not p0.double_next_roll, "Мантия + Двойной дракон: 4 × 2 = 8")
+	_check(r == 8 and p0.fixed_roll == 0, "Мантия + Двойной дракон: 4 × 2 = 8")
 	_setup(10, 80)
-	p0.double_next_roll = true
+	_give(0, "double_dragon")
 	_rolls([2])
+	_choices([true])
 	r = await board._roll_dice_for(0, false)
-	_check(r == 2 and p0.double_next_roll, "на поединок Амулет не действует и не тратится")
+	_check(r == 2 and "double_dragon" in p0.artifacts, "в поединке Дракон не предлагается")
 	_setup(10, 80)
-	p0.double_next_roll = true
-	var hl: Array = board._passive_highlights(0)
-	var cells: Array = hl.map(func(h): return h["cell"])
-	_check(cells == [12, 14, 16, 18, 20, 22], "подсветка при ×2: %s" % str(cells))
-	# Сфера безмолвия сбрасывает оба флага
+	_give(0, "double_dragon")
+	_give(1, "black_king_rod")
+	_rolls([3])
+	_choices([true, "black_king_rod"])
+	r = await board._roll_dice_for(0, true)
+	_check(r == 3 and p0.artifacts.is_empty(), "Жезл чёрного короля отменяет удвоение, амулет потрачен")
+
+	print("== Порядок: кубик → Книга → Фатих → Дракон → Сфера")
+	_setup(8, 80)
+	var old_hero: String = p1.hero_id
+	board._assign_hero(p1, "fatih")
+	p1.hero_uses = 1
+	_give(0, "spellbook")
+	_give(0, "double_dragon")
+	_give(1, "silence_sphere")
+	_rolls([1, 5, 3])
+	_choices([true, false, false, true, "__pass__"]) # Книга 1→5, хватит; Фатих 5→3 (в автотесте отвечает сам); Книга нет, Дракон ×2, Сфера в запасе
+	await board._execute_turn()
+	_check(p0.step == 14 and board.test_choices.is_empty() and board.test_rolls.is_empty() and p1.hero_uses == 0, "все окна по очереди: 1 → 5 → 3 → ×2 = 6 шагов")
 	_setup(10, 80)
+	p1.hero_uses = 0
+	_give(0, "double_dragon")
+	_give(1, "silence_sphere")
+	_rolls([6])
+	_choices([true, "silence_sphere"])
+	await board._execute_turn()
+	_check(p0.step == 10 and p0.artifacts.is_empty() and p1.artifacts.is_empty() and board.current_turn == 1, "Сфера отменяет удвоенный бросок: герой стоит, карта потрачена")
+	board._assign_hero(p1, old_hero)
+	_setup(10, 80) # сохранение до 22.12.2026: карты были включены заранее
 	p0.double_next_roll = true
 	p0.advantage_next_roll = true
-	_give(1, "silence_sphere")
-	_choices(["silence_sphere"])
-	_rolls([4, 4])
+	_rolls([2])
+	_choices([false, false])
 	await board._execute_turn()
-	_check(p0.step == 10 and not p0.double_next_roll and not p0.advantage_next_roll, "Сфера безмолвия отменила ход и сбросила ×2 и 2 кубика")
+	_check(p0.step == 12 and "double_dragon" in p0.artifacts and p0.artifact_charges.get("spellbook", 0) == 1 and not p0.double_next_roll and not p0.advantage_next_roll,
+		"старое сохранение: включённые заранее карты вернулись в руку")
+
+	await _t_cell_waits()
 
 	print("== Скипетр сновидений")
 	_setup(40, 41)
@@ -600,6 +651,7 @@ func _t_stage3_artifacts() -> void:
 	_setup(37, 80)
 	board._spawn_trap(39, 1, "joker") # на клетке 39 ещё и пропуск хода от самой клетки
 	await board._move_player_to(0, 39)
+	await board._end_turn()
 	_check(p0.skip_turns == 3, "ловушка (+2) и эффект клетки 39 (+1) срабатывают оба")
 	_setup(40, 80)
 	board._spawn_trap(50, 1, "skeleton")
@@ -639,6 +691,76 @@ func _t_stage3_artifacts() -> void:
 
 # ---------------------------------------------------------------- этап 4: реакции
 
+# А4: в свой ход эффект клетки ждёт «ЗАВЕРШИТЬ ХОД»
+func _t_cell_waits() -> void:
+	print("== Эффект клетки в конце хода")
+	_setup(36, 80)
+	await board._move_player_to(0, 39)
+	_check(p0.skip_turns == 0 and board._cell_pending, "клетка 39: до конца хода пропуска нет")
+	await board._end_turn()
+	_check(p0.skip_turns == 1 and not board._cell_pending and board.current_turn == 1, "клетка 39: пропуск пришёл в конце хода")
+	_setup(36, 80)
+	await board._move_player_to(0, 39)
+	_give(0, "sword_of_honor")
+	_choices([2])
+	await board._use_artifact(0, "sword_of_honor")
+	await board._end_turn()
+	_check(p0.step == 41 and p0.skip_turns == 0, "ушёл Мечом с клетки 39 — пропуска нет")
+	_setup(58, 80)
+	await board._move_player_to(0, 60)
+	_check(p0.step == 60, "телепорт 60 ждёт конца хода")
+	await board._end_turn()
+	_check(p0.step == 56, "телепорт 60 → 56 в конце хода")
+	_setup(50, 70)
+	await board._move_player_to(0, 53)
+	_check(p1.step == 70, "катапульта 53 ждёт конца хода")
+	await board._end_turn()
+	_check(p1.step == 66 and p1.skip_turns == 2, "катапульта отбросила 70 → 66, чудище соперника напало сразу")
+	_setup(50, 43)
+	_give(0, "diamond_arrow")
+	_choices([3])
+	await board._use_artifact(0, "diamond_arrow")
+	_check(p1.step == 40 and p1.skip_turns == 1 and not board._cell_pending, "соперника столкнули на 40: эффект сразу")
+	_setup(60, 80)
+	await board._move_player_to(0, 62)
+	_check(p0.artifacts.size() == 1 and not board._cell_pending, "артефакт с кубка — сразу")
+	_setup(41, 80)
+	p0.step = 42
+	board._cell_pending = true
+	var saved: Dictionary = board._serialize_state()
+	board._cell_pending = false
+	_check(saved.get("cell_pending", false) and not board._serialize_state().has("cell_pending"), "ожидание эффекта пишется в сохранение, без него ключа нет")
+	_setup(41, 89)
+	_rolls([1, 3])
+	await board._move_player_to(0, 42)
+	await board._end_turn()
+	_check(board.game_over and p1.step == GameData.FINISH_STEP, "поединок в конце хода довёл соперника до финиша")
+	board.game_over = false
+	board.victory_overlay.visible = false
+	_setup(36, 80)
+	await board._move_player_to(0, 39)
+	_give(1, "silence_sphere")
+	_rolls([1])
+	_choices(["silence_sphere"])
+	await board._execute_turn()
+	_check(p0.skip_turns == 0 and not board._cell_pending, "отменённый ход: эффект клетки не срабатывает")
+	_setup(36, 80)
+	board.current_turn = 0
+	board.turn_phase = board.TurnPhase.POST_MOVE
+	p0.step = 39
+	board._cell_pending = true
+	_give(0, "sword_of_honor")
+	_check(BotAI._must_escape(board, 0) and "sword_of_honor" in BotAI.artifacts_to_play(board, 0), "бот уходит с плохой клетки")
+	var ask := func(aid: String, raw: int): return BotAI.pick(board, 0, {"kind": "own_roll", "artifact": aid, "raw": raw}, [{"label": "да", "value": true}, {"label": "нет", "value": false}])
+	_setup(20, 80)
+	board._assign_hero(p0, p0.hero_id)
+	p0.step = 70
+	_check(ask.call("spellbook", 1) == true and ask.call("spellbook", 6) == false, "бот перебрасывает 1 и оставляет 6")
+	p0.step = 50
+	_check(ask.call("double_dragon", 1) == false and ask.call("double_dragon", 6) == true, "бот удваивает 6, а не 1")
+	var sphere := func(roll: int): return BotAI.pick(board, 1, {"kind": "reaction", "roll": roll}, [{"label": "с", "value": "silence_sphere"}, {"label": "п", "value": "__pass__"}])
+	_check(sphere.call(1) == "__pass__" and sphere.call(6) == "silence_sphere", "бот тратит Сферу на бросок 6, а не 1")
+
 func _t_stage4_reactions() -> void:
 	print("== Окно выбора: все артефакты")
 	_setup(10, 80)
@@ -657,13 +779,13 @@ func _t_stage4_reactions() -> void:
 	board.current_turn = 1 # бросает игрок 1, отвечает игрок 0
 	_give(0, "crown_of_power")
 	_choices(["crown_of_power"])
-	await board._turn_start_window(1)
-	_check(p1.skip_turns == 2 and p0.artifacts.is_empty(), "реактивно перед броском соперника: он пропускает 2 хода")
+	await board._roll_window(1)
+	_check(p1.skip_turns == 2 and p0.artifacts.is_empty(), "реактивно после броска соперника: он пропускает 2 хода")
 	_setup(40, 80)
 	board.current_turn = 1
 	_give(0, "crown_of_power")
 	_choices(["__pass__"])
-	await board._turn_start_window(1)
+	await board._roll_window(1)
 	_check(p1.skip_turns == 0 and "crown_of_power" in p0.artifacts, "можно пропустить окно реакции — карта остаётся")
 
 	print("== Сфера безмолвия")
@@ -675,7 +797,7 @@ func _t_stage4_reactions() -> void:
 	_rolls([3])
 	_choices(["silence_sphere"])
 	await board._execute_turn()
-	_check(p1.step == 50 and board.test_rolls.size() == 1, "ход отменён: кубик не брошен, фишка на месте")
+	_check(p1.step == 50 and board.test_rolls.is_empty(), "ход отменён: кубик брошен, но герой не пошёл")
 	_check(board.current_turn == 0 and p0.artifacts.is_empty(), "право хода перешло дальше, Сфера потрачена")
 	_check(p1.dice_modifier == 1, "эффекты, уже разыгранные в ход, остаются")
 	_setup(40, 50)
@@ -802,7 +924,7 @@ func _t_stage4_reactions() -> void:
 	_give(0, "crown_of_power")
 	_give(1, "black_king_rod")
 	_choices(["crown_of_power", "black_king_rod"])
-	await board._turn_start_window(1)
+	await board._roll_window(1)
 	_check(p1.skip_turns == 0 and p0.artifacts.is_empty() and p1.artifacts.is_empty(), "Жезл отменил реактивную Корону власти")
 	_setup(40, 50)
 	_give(0, "pathfinder_boots")
@@ -845,7 +967,7 @@ func _t_voodoo_and_harpoon() -> void:
 	board.current_turn = 0 # ходит игрок 0, отвечает игрок 1
 	_give(1, "crown_of_power")
 	_choices(["crown_of_power"])
-	await board._turn_start_window(0)
+	await board._roll_window(0)
 	_check(p0.skip_turns == 2 and p1.artifacts.is_empty(), "в чужой ход проклятый может сыграть Корону в ответ")
 	_setup(40, 50)
 	p1.voodoo = true
@@ -985,6 +1107,7 @@ func _t_voodoo_and_harpoon() -> void:
 	_setup(50, 53)
 	_give(0, "clan_harpoon")
 	await board._use_artifact(0, "clan_harpoon")
+	await board._end_turn()
 	_check(p0.step == 53 and p1.step == 46, "сыгравший встал на 53: соперника отбросило на 4 с места обмена (50 → 46)")
 	_setup(53, 50)
 	_give(0, "clan_harpoon")
@@ -1050,6 +1173,7 @@ func _t_cinematic_view() -> void:
 	_setup(38, 80) # Джокер
 	board._spawn_trap(40, 1, "joker")
 	await board._move_player_to(0, 40)
+	await board._end_turn()
 	_check(p0.step == 40 and p0.skip_turns == 2 + 1 and board.traps.is_empty(), "Джокер с эффектами: +2 пропуска, значок убран (и клетка 40 даёт ещё 1)")
 
 	_setup(40, 80) # чудище бьёт без реакции: выпад, удар, тряска
@@ -1097,10 +1221,12 @@ func _t_cinematic_view() -> void:
 	_setup(41, 80) # поединок на клетке 42: окно кубиков, перемещения
 	_rolls([5, 2])
 	await board._move_player_to(0, 42)
+	await board._end_turn()
 	_check(p0.step == 47 and p1.step == 78, "поединок с эффектами: победитель +5, проигравший -2")
 
 	_setup(50, 55) # катапульта на 53 отбрасывает соперника
 	await board._move_player_to(0, 53)
+	await board._end_turn()
 	_check(p0.step == 53 and p1.step == 51, "катапульта на 53 с эффектами")
 
 	_setup(40, 50) # Мантия фортуны: подтверждение грани
@@ -1206,7 +1332,7 @@ func _t_rules_without_scene() -> void:
 
 	# артефакты: выдача, пул, запреты
 	ArtifactRules.give(gs, 0, "spellbook")
-	_check(gs.players[0].artifacts == ["spellbook"] and gs.players[0].artifact_charges["spellbook"] == 3 and gs.event_log.back()["kind"] == "got", "выдача: артефакт в руке, заряды Книги, запись в журнал")
+	_check(gs.players[0].artifacts == ["spellbook"] and gs.players[0].artifact_charges["spellbook"] == 2 and gs.event_log.back()["kind"] == "got", "выдача: артефакт в руке, заряды Книги, запись в журнал")
 	gs.available_artifacts.append_array(["pathfinder_boots", "diamond_arrow"])
 	_check(ArtifactRules.pool(gs, false) == ["diamond_arrow"] and ArtifactRules.pool(gs, true).size() == 2, "пул: подземные артефакты только после портала")
 	gs.available_artifacts.erase("diamond_arrow")
@@ -1214,14 +1340,14 @@ func _t_rules_without_scene() -> void:
 	gs.current_turn = 0
 	gs.players[0].step = 40
 	gs.players[1].step = 41
-	_check(ArtifactRules.block_reason(gs, 0, "spellbook").is_empty(), "артефакт в руке и в свой ход играется")
+	_check(not ArtifactRules.block_reason(gs, 0, "spellbook").is_empty() and ArtifactRules.block_reason(gs, 0, "spellbook", true).is_empty(), "Книга: из меню нельзя, после броска можно")
 	gs.players[0].artifacts.append("clan_harpoon")
 	gs.players[1].guard_active = true
 	_check(not ArtifactRules.block_reason(gs, 0, "clan_harpoon").is_empty(), "Гарпун: «Сторожевой пёс» впереди не пускает")
 	gs.players[1].guard_active = false
 	_check(ArtifactRules.block_reason(gs, 0, "clan_harpoon").is_empty(), "Гарпун: на общем треке рядом играется")
 	gs.players[0].voodoo = true
-	_check(ArtifactRules.voodoo_blocks(gs, 0) and not ArtifactRules.block_reason(gs, 0, "spellbook").is_empty(), "Кукла Вуду: в свой ход артефакты не играются")
+	_check(ArtifactRules.voodoo_blocks(gs, 0) and not ArtifactRules.block_reason(gs, 0, "spellbook", true).is_empty(), "Кукла Вуду: в свой ход артефакты не играются")
 	gs.current_turn = 1
 	_check(not ArtifactRules.voodoo_blocks(gs, 0), "Кукла Вуду: в чужой ход можно")
 	ArtifactRules.consume(RulesContext.new(gs, RulesView.new(), GameRng.new(), [] as Array[int], {}), 0, "clan_harpoon")
@@ -1417,7 +1543,7 @@ func _t_stage1_navigation() -> void:
 	_check(q0.step == 40 and q1.step == 12 and board.current_turn == 1 and board.turn_count == 17, "позиции, ход и счётчик восстановлены")
 	_check(q0.skip_turns == 2 and q0.dice_modifier == 1 and q0.hero_uses == 0, "пропуски, модификатор и заряды героя восстановлены")
 	_check(q1.shield_active and q1.fixed_roll == 4 and q1.artifacts == ["hero_shield"], "щит, число Мантии и артефакты восстановлены")
-	_check(q0.artifact_charges.get("spellbook", 0) == 3 and q0.artifacts == ["spellbook"], "заряды Книги заклинаний восстановлены")
+	_check(q0.artifact_charges.get("spellbook", 0) == 2 and q0.artifacts == ["spellbook"], "заряды Книги заклинаний восстановлены")
 	_check(q0.double_next_roll and not q0.advantage_next_roll and q1.advantage_next_roll and not q1.double_next_roll, "флаги «×2 бросок» и «2 кубика» восстановлены")
 	_check(board.available_artifacts.size() == pool_before and board.traps.size() == 1 and board.traps[0]["cell"] == 55 and board.traps[0]["kind"] == "skeleton" and board.traps[0]["owner"] == 1, "пул и ловушка восстановлены")
 	_check(q0.sprite.global_position == q0.route[40] + q0.offset, "фишка стоит на клетке сохранения")
@@ -1496,10 +1622,7 @@ func _t_stage2_ai() -> void:
 	_give(1, "spellbook")
 	board.current_turn = 1
 	var plan: Array = BotAI.artifacts_to_play(board, 1)
-	_check("double_dragon" in plan and "spellbook" in plan, "бот играет Амулет и Книгу из инвентаря до броска")
-	p1.double_next_roll = true
-	_check(not ("double_dragon" in BotAI.artifacts_to_play(board, 1)), "уже активированный Амулет бот повторно не играет")
-	p1.double_next_roll = false
+	_check(plan.is_empty(), "Амулет и Книгу бот держит до своего броска")
 	board.current_turn = 0
 	var react: Array = [{"label": "r", "value": "black_king_rod"}, {"label": "v", "value": "void_lasso"}, {"label": "p", "value": "__pass__"}]
 	_check(BotAI.pick(board, 1, {"kind": "reaction"}, react) == "void_lasso", "реакция: ИИ отвечает, а не пропускает")
@@ -1674,7 +1797,7 @@ func _t_player_info() -> void:
 	p1.fixed_roll = 4
 	board._spawn_trap(50, 1, "joker")
 	var info: Dictionary = board._player_info(1)
-	_check(info["artifacts"].size() == 2 and "заряды: 3" in info["artifacts"][0]["title"], "артефакты противника открыты, с зарядами")
+	_check(info["artifacts"].size() == 2 and "заряды: 2" in info["artifacts"][0]["title"], "артефакты противника открыты, с зарядами")
 	var text: String = " ".join(info["statuses"] + info["traps"])
 	_check("-1" in text and "Щит" in text and "будет 4" in text and "50" in text, "статусы и ловушки перечислены")
 	_check(info["step"] == 45 and info["distance"] == 5 and info["side"] == "Правая" and info["zone"] == "Подземелье", "клетка, дистанция, ветка и зона")
@@ -2214,11 +2337,17 @@ func _t_cell_30() -> void:
 			break
 		await process_frame
 	_check(board.is_modal_open, "на клетке 30 сначала открылось окно выбора артефакта")
-	board._modal_selected.emit("spellbook") # клетка Горы: Сапоги здесь не предлагаются
+	board._modal_selected.emit("hero_shield")
 	for i in 2000:
 		if board.turn_phase == board.TurnPhase.POST_MOVE and not board.is_busy:
 			break
 		await process_frame
+	_check("hero_shield" in p0.artifacts and board._cell_pending and board.test_rolls.size() == 2, "артефакт уже в руке, Между собойчик ждёт конца хода")
+	_check(board.turn_phase == board.TurnPhase.POST_MOVE and board.current_turn == 0, "ход в POST_MOVE")
+	_check(board._artifact_block_reason(0, "hero_shield").is_empty(), "полученный на 30 артефакт можно сразу применить")
+	await board._use_artifact(0, "hero_shield")
+	_check(p0.shield_active, "артефакт применён в этом же ходу до конца хода")
+	await board._end_turn()
 	var got: int = -1
 	var duel: int = -1
 	for i in board.recent_events.size():
@@ -2227,11 +2356,7 @@ func _t_cell_30() -> void:
 			got = i
 		if duel < 0 and "Между собойчик" in t:
 			duel = i
-	_check(got >= 0 and duel > got, "в ленте сначала выдан артефакт, потом Между собойчик")
-	_check(board.turn_phase == board.TurnPhase.POST_MOVE and board.current_turn == 0, "после дуэли ход в POST_MOVE")
-	_check("spellbook" in p0.artifacts and board._artifact_block_reason(0, "spellbook").is_empty(), "полученный на 30 артефакт можно сразу применить")
-	await board._use_artifact(0, "spellbook")
-	_check(p0.advantage_next_roll and p0.artifact_charges.get("spellbook", 0) == 2, "артефакт применён в этом же ходу до конца хода")
+	_check(got >= 0 and duel > got and board.test_rolls.is_empty(), "в ленте сначала выдан артефакт, потом Между собойчик")
 	_human(false)
 
 func _t_build_stamp() -> void:
@@ -2307,16 +2432,15 @@ func _t_post_move() -> void:
 	_rolls([1])
 	await board._execute_turn()
 	_give(0, "fortune_mantle")
+	_check(not board._artifact_block_reason(0, "fortune_mantle").is_empty(), "Мантия после движения не играется")
+	_setup(10, 80)
+	_give(0, "fortune_mantle")
+	board._prepare_turn_ui()
+	board._on_player_panel_pressed(0)
 	_choices([6])
-	await board._use_artifact(0, "fortune_mantle")
-	await board._end_turn()
-	_check(p0.fixed_roll == 6, "Мантия, сыгранная после движения, сохраняется")
-	_rolls([1])
-	await board._execute_turn()
-	await board._end_turn()
-	_rolls([1])
-	await board._execute_turn()
-	_check(p0.step == 17 and p0.fixed_roll == 0, "и заменяет следующий основной бросок (11 + 6)")
+	board._modal_selected.emit("fortune_mantle")
+	await _wait_ready_post_move()
+	_check(p0.step == 16 and p0.fixed_roll == 0 and board.current_turn == 0 and not board.is_busy, "Мантия из окна героя: число выбрано — герой сразу пошёл, «БРОСИТЬ» не нужно")
 	_human(false)
 
 # Ход человека: встать броском в логово (фаза после движения)
@@ -2903,8 +3027,8 @@ func _t_victory_screen() -> void:
 	p1.hero_id = "jane"
 	_check(board.match_stats == board._empty_match_stats(), "счётчики обнулены")
 
-	_give(0, "spellbook")
-	await board._use_artifact(0, "spellbook")
+	_give(0, "pathfinder_boots")
+	await board._use_artifact(0, "pathfinder_boots")
 	_give(1, "hero_shield")
 	board._consume_artifact(1, "hero_shield")
 	_check(board.match_stats["artifacts_used"] == [1, 1], "артефакты: обычный и реактивный")
@@ -3044,7 +3168,7 @@ func _t_ai_difficulty() -> void:
 	board.ai_difficulty = "novice"
 	_check(reroll.call(4) == false and reroll.call(6) == true, "Фатих-новичок: 4 оставляет, 6 перебрасывает")
 	_give(0, "sword_of_honor")
-	_give(0, "spellbook")
+	_give(0, "pathfinder_boots")
 	_check(BotAI.artifacts_to_play(board, 0).size() == 1, "новичок: не больше одного артефакта за фазу")
 	var heroes: Array = GameData.HEROES.keys()
 	var seen: Dictionary = {}

@@ -67,9 +67,9 @@ static func artifact_negated(ctx: RulesContext, actor_idx: int, aid: String) -> 
 		return true
 	return false
 
-# Окно реакции перед броском игрока roller_idx: соперник может сыграть «Сферу безмолвия»
-# (отменить ход) или «Корону власти» (пропуск 2 ходов). Реакций можно сыграть несколько подряд.
-static func turn_start_window(ctx: RulesContext, roller_idx: int) -> void:
+# Окно реакции после броска игрока roller_idx: соперник видит итог (result) и может сыграть «Сферу безмолвия»
+# (отменить ход, герой не пойдёт) или «Корону власти» (пропуск 2 следующих ходов). Реакций можно сыграть несколько подряд.
+static func roll_window(ctx: RulesContext, roller_idx: int, result: int) -> void:
 	var responder_idx: int = 1 - roller_idx
 	var responder: PlayerState = ctx.state.players[responder_idx]
 	for _i in range(4):
@@ -82,8 +82,8 @@ static func turn_start_window(ctx: RulesContext, roller_idx: int) -> void:
 			return
 		opts.append({"label": I18n.t("react.pass"), "value": "__pass__"})
 
-		var ans = await ctx.view.ask({"kind": "reaction"}, I18n.t("react.title") % responder.display_name(),
-			I18n.t("react.roll_desc") % ctx.state.players[roller_idx].display_name(), opts, responder_idx)
+		var ans = await ctx.view.ask({"kind": "reaction", "roll": result}, I18n.t("react.title") % responder.display_name(),
+			I18n.t("react.roll_desc") % [ctx.state.players[roller_idx].display_name(), result], opts, responder_idx)
 		if ans is String and GameData.ARTIFACTS.has(ans):
 			await ArtifactRules.use(ctx, responder_idx, ans, true)
 			if ctx.state.turn_cancelled or ctx.state.game_over:

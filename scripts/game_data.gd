@@ -46,18 +46,18 @@ const ARTIFACTS: Dictionary = {
 	},
 	"spellbook": {
 		"name": "Книга заклинаний",
-		"desc": "В свой ход: на ближайшем основном броске кидаются 2 кубика и берётся большее число. Не более 3 раз за партию.",
-		"use": ["turn"], "targets": false, "charges": 3,
+		"desc": "После своего броска: перебрось кубик. Не более 2 раз за партию.",
+		"use": ["roll"], "targets": false, "charges": 2,
 	},
 	"fortune_mantle": {
 		"name": "Мантия фортуны",
-		"desc": "Вместо броска кубика назначь любое число от 1 до 6.",
+		"desc": "До броска: назначь любое число от 1 до 6, герой сразу пойдёт.",
 		"use": ["turn"], "targets": false,
 	},
 	"double_dragon": {
 		"name": "Амулет «Двойной дракон»",
-		"desc": "В свой ход: твой ближайший основной бросок кубика удваивается (до модификаторов).",
-		"use": ["turn"], "targets": false,
+		"desc": "После своего броска: удвой выпавшее число (до модификаторов).",
+		"use": ["roll"], "targets": false,
 	},
 	"dream_scepter": {
 		"name": "Скипетр сновидений",
@@ -76,12 +76,12 @@ const ARTIFACTS: Dictionary = {
 	},
 	"crown_of_power": {
 		"name": "Корона власти",
-		"desc": "В свой ход или в ответ в чужой ход: соперник пропускает 2 хода.",
+		"desc": "В свой ход или после броска противника: он пропускает 2 хода.",
 		"use": ["turn", "react"], "react_on": "opp_turn", "targets": true,
 	},
 	"silence_sphere": {
 		"name": "Сфера безмолвия",
-		"desc": "В ответ на чужой ход: отмени ход противника, право хода сразу переходит дальше.",
+		"desc": "После броска противника: отмени его ход, герой не пойдёт.",
 		"use": ["react"], "react_on": "opp_turn", "targets": true,
 	},
 	"hero_shield": {
@@ -240,6 +240,7 @@ static func artifact_desc(id: String) -> String:
 const ARTIFACT_TIMING: Dictionary = {
 	"void_lasso": "attack_monster", "hero_shield": "attack",
 	"black_king_rod": "opp_turn", "silence_sphere": "opp_turn", "crown_of_power": "opp_turn",
+	"spellbook": "own_roll", "double_dragon": "own_roll",
 }
 
 static func artifact_timing(id: String) -> String:

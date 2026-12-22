@@ -2,6 +2,9 @@ class_name CellRules
 extends RefCounted
 # Правила эффектов клеток и поединков. Работают на состоянии партии (ctx.state) и показывают всё через ctx.view.
 
+const LATE_EFFECTS: Array[String] = ["skip", "teleport", "push_enemy", "duel"]
+
+# Эффект клетки целиком и сразу: для соперника ходящего и для цепочек в конце хода
 static func resolve_cell_effect(ctx: RulesContext, player_idx: int, chain_depth: int) -> void:
 	var p: PlayerState = ctx.state.players[player_idx]
 	var effect: Dictionary = MoveRules.cell_effect(p)
@@ -9,8 +12,29 @@ static func resolve_cell_effect(ctx: RulesContext, player_idx: int, chain_depth:
 		return
 	
 	if effect.get("artifact", false):
-		await ArtifactRules.grant_choice(ctx, player_idx, I18n.t("draft.cell_title") % [p.step, p.display_name()], false, p.step >= GameData.PORTAL_TO)
-	
+		await CellRules.give_artifact(ctx, player_idx)
+	await CellRules.resolve_late(ctx, player_idx, chain_depth)
+
+# Остановка ходящего: артефакт с кубка — сразу, остальное (пропуск, стрелки, отбрасывание, поединок) ждёт «ЗАВЕРШИТЬ ХОД»:
+# до этого герой ещё может уйти с клетки артефактом
+static func stop_in_own_turn(ctx: RulesContext, player_idx: int) -> void:
+	var p: PlayerState = ctx.state.players[player_idx]
+	var effect: Dictionary = MoveRules.cell_effect(p)
+	if effect.get("artifact", false):
+		await CellRules.give_artifact(ctx, player_idx)
+	if LATE_EFFECTS.any(func(key): return effect.has(key)):
+		ctx.state.cell_pending = true
+		ctx.view.event(I18n.t("log.cell_wait") % p.step)
+		print("Клетка %d: эффект сработает в конце хода %s" % [p.step, p.display_name()])
+
+static func give_artifact(ctx: RulesContext, player_idx: int) -> void:
+	var p: PlayerState = ctx.state.players[player_idx]
+	await ArtifactRules.grant_choice(ctx, player_idx, I18n.t("draft.cell_title") % [p.step, p.display_name()], false, p.step >= GameData.PORTAL_TO)
+
+# Всё, кроме артефакта с кубка
+static func resolve_late(ctx: RulesContext, player_idx: int, chain_depth: int) -> void:
+	var p: PlayerState = ctx.state.players[player_idx]
+	var effect: Dictionary = MoveRules.cell_effect(p)
 	if effect.has("skip"):
 		var amount: int = effect["skip"]
 		p.skip_turns += amount

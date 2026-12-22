@@ -240,6 +240,9 @@ var _net_waiting: bool = false # уже ждём действие соперни
 var _pause_menu_open: bool = false
 var _auto_running: bool = false # идёт цикл _run_auto_test (сценарии ставят is_auto_test и без него)
 var auto_defer_chance: float = AUTO_TEST_DEFER_CHANCE # 0 — боты играют всё сразу (прогоны баланса)
+var _cell_pending: bool: # эффект клетки ходящего ждёт конца хода
+	get: return state.cell_pending
+	set(value): state.cell_pending = value
 var turn_cancelled: bool: # «Сфера безмолвия» отменила текущий ход (не сохраняется)
 	get: return state.turn_cancelled
 	set(value): state.turn_cancelled = value
@@ -1649,6 +1652,8 @@ func _reset_turn_state() -> void:
 	_turn_timed_out = false
 	_timeout_pending = false
 	_monster_pending = false
+	_cell_pending = false
+	state.turn_ending = false
 	_turn_timer_key = ""
 	_set_end_turn_highlight(false)
 
@@ -1769,6 +1774,8 @@ func _auto_artifacts(idx: int) -> void:
 		if before_roll and rng_choices.chance(auto_defer_chance):
 			continue
 		await do_command({"c": "artifact", "p": idx, "id": aid})
+		if p.fixed_roll > 0 and turn_phase == TurnPhase.PRE_ROLL: # «Мантия»: число назначено, сразу идём
+			return
 
 # Ход после движения у бота автотеста (у человека это кнопки до «ЗАВЕРШИТЬ ХОД»)
 func _auto_post_move(idx: int) -> void:
@@ -1847,6 +1854,10 @@ func _open_hero_panel(player_idx: int) -> void:
 		await do_command({"c": "hero", "p": player_idx})
 	else:
 		await do_command({"c": "artifact", "p": player_idx, "id": chosen})
+		# «Мантия фортуны»: число назначено — герой идёт сразу, «БРОСИТЬ» нажимать не нужно
+		if p.fixed_roll > 0 and turn_phase == TurnPhase.PRE_ROLL and current_turn == player_idx and not game_over:
+			await do_command({"c": "turn"})
+			return
 	is_busy = false
 	_prepare_turn_ui()
 
@@ -2483,8 +2494,8 @@ func _hero_negated(hero_owner_idx: int) -> bool:
 func _monster_window(victim_idx: int, monster_id: String) -> String:
 	return await MonsterRules.window(ctx, victim_idx, monster_id)
 
-func _turn_start_window(roller_idx: int) -> void:
-	await ReactionRules.turn_start_window(ctx, roller_idx)
+func _roll_window(roller_idx: int, result: int = 0) -> void:
+	await ReactionRules.roll_window(ctx, roller_idx, result)
 
 # Запись в журнал событий партии для таблиц баланса (tests/autorun.gd)
 func _log_event(kind: String, player_idx: int, id: String) -> void:
@@ -2996,7 +3007,7 @@ func _process(delta: float) -> void:
 			player_cards[i].text = txt
 		player_cards[i].add_theme_color_override("font_color", _token_color(p).lerp(Color.WHITE, 0.35))
 		var active: bool = i == current_turn and not game_over
-		var sig: String = "%d|%d|%d|%d|%d|%d|%d|%d|%d|%s|%s" % [p.step, p.hero_uses, p.dice_modifier, p.skip_turns, 1 if p.shield_active else 0, 1 if p.is_ai else 0, 1 if p.double_next_roll else 0, 1 if p.advantage_next_roll else 0, 1 if p.voodoo else 0, p.hero_id, p.base_name] + ai_difficulty + I18n.locale()
+		var sig: String = "%d|%d|%d|%d|%d|%d|%d|%s|%s" % [p.step, p.hero_uses, p.dice_modifier, p.skip_turns, 1 if p.shield_active else 0, 1 if p.is_ai else 0, 1 if p.voodoo else 0, p.hero_id, p.base_name] + ai_difficulty + I18n.locale()
 		if sig != _card_sig[i]:
 			_card_sig[i] = sig
 			_rebuild_chips(i, p)
@@ -3037,10 +3048,6 @@ func _rebuild_chips(i: int, p: PlayerState) -> void:
 		box.add_child(UITheme.make_chip(I18n.t("chip.skip") % p.skip_turns, Color("#8A3B3B"), 20))
 	if p.shield_active:
 		box.add_child(UITheme.make_chip(I18n.t("chip.shield"), Color("#3C6EA5"), 20))
-	if p.double_next_roll:
-		box.add_child(UITheme.make_chip(I18n.t("chip.double"), Color("#3F7D4E"), 20))
-	if p.advantage_next_roll:
-		box.add_child(UITheme.make_chip(I18n.t("chip.two_dice"), Color("#3F7D4E"), 20))
 	if p.voodoo:
 		box.add_child(UITheme.make_chip(I18n.t("chip.voodoo"), Color("#7A3E8E"), 20))
 
@@ -3198,6 +3205,8 @@ func _ai_actions(idx: int) -> void:
 		status_label.text = I18n.t("ai.plays") % GameData.artifact_name(aid)
 		await _ai_pause()
 		await do_command({"c": "artifact", "p": idx, "id": aid})
+		if p.fixed_roll > 0 and turn_phase == TurnPhase.PRE_ROLL: # «Мантия»: число назначено, сразу идём
+			break
 
 # Фаза после движения у бота: доиграть карты и завершить ход
 func _ai_finish_turn() -> void:
@@ -3615,7 +3624,7 @@ func _passive_highlights(player_idx: int) -> Array:
 	var seen: Dictionary = {}
 	var out: Array = []
 	for r in rolls:
-		var dice: int = maxi(0, (r * 2 if p.double_next_roll else r) + p.dice_modifier)
+		var dice: int = maxi(0, r + p.dice_modifier)
 		var dest: Dictionary = _resolve_destination(player_idx, p.step + dice)
 		var cell: int = dest["step"]
 		if dice == 0 or cell == p.step or seen.has(cell):
@@ -3835,10 +3844,6 @@ func _artifact_hint(player_idx: int, aid: String) -> String:
 			return I18n.t("note.mark") % opp.step
 		"sword_of_honor", "portal_scroll":
 			return I18n.t("note.self") % p.step
-		"double_dragon":
-			return I18n.t("note.double")
-		"spellbook":
-			return I18n.t("note.advantage")
 		"fortune_mantle":
 			return I18n.t("note.mantle")
 		"poison_arrow":
@@ -3892,10 +3897,6 @@ func _player_info(player_idx: int) -> Dictionary:
 		statuses.append(I18n.t("status.shadow"))
 	if p.fixed_roll > 0:
 		statuses.append(I18n.t("status.mantle") % p.fixed_roll)
-	if p.double_next_roll:
-		statuses.append(I18n.t("status.double"))
-	if p.advantage_next_roll:
-		statuses.append(I18n.t("status.advantage"))
 	if p.voodoo:
 		statuses.append(I18n.t("status.voodoo"))
 	var trap_lines: Array[String] = []

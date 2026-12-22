@@ -51,7 +51,7 @@ static func block_reason(state: GameState, player_idx: int, aid: String, reactiv
 	var uses: Array = GameData.ARTIFACTS[aid]["use"]
 	if not reactive:
 		if not ("turn" in uses):
-			return I18n.t("block.later")
+			return I18n.t("block.after_roll" if "roll" in uses else "block.later")
 		if player_idx != state.current_turn:
 			return I18n.t("block.own_turn")
 		# в пропускаемый ход из своих артефактов играется только защитный «Щит героя» (Жезл чёрного короля и Шлем сомнений —
@@ -59,12 +59,9 @@ static func block_reason(state: GameState, player_idx: int, aid: String, reactiv
 		if p.skip_turns > 0 and state.turn_phase == GameState.TurnPhase.PRE_ROLL and aid != "hero_shield":
 			return I18n.t("block.skipping")
 	match aid:
-		"double_dragon":
-			if p.double_next_roll:
-				return I18n.t("block.armed_m")
-		"spellbook":
-			if p.advantage_next_roll:
-				return I18n.t("block.armed_f")
+		"fortune_mantle": # назначает бросок этого хода, герой идёт сразу
+			if state.turn_phase == GameState.TurnPhase.POST_MOVE:
+				return I18n.t("block.before_roll")
 		"dream_scepter":
 			var d := MoveRules.shared_distance(state, player_idx)
 			if d < 0 or d > 1:
@@ -277,14 +274,8 @@ static func use(ctx: RulesContext, player_idx: int, aid: String, reactive: bool 
 			ctx.view.event(I18n.t("log.art_fixed") % [aname, p.fixed_roll])
 			await ctx.view.mantle(p.fixed_roll)
 			await ctx.view.pause(0.8)
-		"double_dragon":
-			p.double_next_roll = true
-			ctx.view.event(I18n.t("log.art_double") % [aname, p.display_name()])
-			await ctx.view.pause(0.8)
-		"spellbook":
-			p.advantage_next_roll = true
-			ctx.view.event(I18n.t("log.art_advantage") % [aname, p.display_name()])
-			await ctx.view.pause(0.8)
+		"double_dragon", "spellbook":
+			ctx.state.roll_artifact = aid # выпавшее число меняет DiceRules
 		"dream_scepter":
 			opp.skip_turns += 3
 			ctx.view.hero_hit(opp_idx, true)
