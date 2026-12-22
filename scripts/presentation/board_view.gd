@@ -29,7 +29,7 @@ func event(text: String) -> void:
 
 func pause(seconds: float) -> void:
 	_log("pause", [seconds])
-	await board._wait_readable(seconds, board._take_event_text())
+	await board._wait_readable(seconds * board.PAUSE_K, board._take_event_text())
 
 func wait(seconds: float) -> void:
 	_log("wait", [seconds])
@@ -37,7 +37,7 @@ func wait(seconds: float) -> void:
 
 func delay(seconds: float) -> void:
 	_log("delay", [seconds])
-	await board.get_tree().create_timer(seconds).timeout
+	await board.get_tree().create_timer(seconds * board.PAUSE_K).timeout
 
 func forget_event() -> void:
 	_log("forget_event", [])
@@ -55,6 +55,10 @@ func hero_cast(idx: int) -> void:
 func hero_action(idx: int) -> void:
 	_log("hero_action", [idx])
 	board.players[idx].actor.play_action()
+
+func duel_call(idx: int) -> void:
+	_log("duel_call", [idx])
+	await board._play_duel_call(idx)
 
 func hero_hit(idx: int, strong: bool = false) -> void:
 	_log("hero_hit", [idx, strong])
@@ -96,7 +100,7 @@ func cell_shot(idx: int, opp_idx: int) -> void:
 	if board.world_animator != null:
 		var opp = board.players[opp_idx]
 		board.world_animator.trigger_nearby(opp.route[opp.step])
-		board.world_animator.on_hero_landed(board.players[idx].step) # клетки 53 и 75: стреляет катапульта / баллиста (на остальных клетках ничего)
+		await board._play_cell_shot(idx, opp_idx) # клетки 53 и 75: стреляет катапульта / баллиста (на остальных клетках ничего)
 
 func mantle(value: int) -> void:
 	_log("mantle", [value])
@@ -125,7 +129,8 @@ func shake() -> void:
 # --- камера ---
 func zoom_begin(idx: int) -> void:
 	_log("zoom_begin", [idx])
-	await board._begin_turn_zoom(idx)
+	var arrow: bool = board.state.move_effect == "diamond_arrow" # выстрел показываем от стрелка
+	await board._begin_turn_zoom(idx, board._hero_cell(1 - idx) if arrow else null)
 
 func zoom_end() -> void:
 	_log("zoom_end", [])

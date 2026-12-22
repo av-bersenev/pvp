@@ -57,6 +57,7 @@ var ambient: Node2D # MapAmbientFX
 var props: Node2D # MapProps
 var monsters_root: Node2D # DungeonMonsters (создан сценой)
 var left_route: Array[Vector2] = []
+const ATTACK_LIFT: float = 26.0 # на сколько чудище привстаёт в атаке
 var shared_route: Array[Vector2] = []
 var _time: float = 0.0
 var _monsters: Dictionary = {} # id -> {node, base_pos, base_scale, anim: AnimatedSprite2D, phase, attacking}
@@ -158,10 +159,18 @@ func play_monster_attack(mid: String, target_pos: Vector2) -> void:
 	var home: Vector2 = e["base_pos"]
 	var home_scale: Vector2 = e["base_scale"]
 	var tw := create_tween()
-	tw.tween_property(visual, "position", home + (target_pos - home).limit_length(40.0), 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tw.parallel().tween_property(visual, "scale", home_scale * 1.18, 0.14)
-	tw.tween_property(visual, "position", home, 0.25)
-	tw.parallel().tween_property(visual, "scale", home_scale, 0.25)
+	# привстаёт над клетками и замахивается, держится до конца листа attack, потом садится
+	var hold: float = 0.2
+	if a != null and a.sprite_frames.has_animation("attack"):
+		hold = clampf(a.sprite_frames.get_frame_count("attack") / a.sprite_frames.get_animation_speed("attack") - 0.16, 0.2, 0.8)
+	var lunge: Vector2 = home + (target_pos - home).limit_length(24.0) - Vector2(0, ATTACK_LIFT)
+	if mid == "abyss_king": # низ его фигуры спрятан за краем ямы: вверх нельзя, иначе виден срез
+		lunge = home + Vector2(clampf(target_pos.x - home.x, -14.0, 14.0), 4.0)
+	tw.tween_property(visual, "position", lunge, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(visual, "scale", home_scale * 1.22, 0.16)
+	tw.tween_interval(hold)
+	tw.tween_property(visual, "position", home, 0.22)
+	tw.parallel().tween_property(visual, "scale", home_scale, 0.22)
 	await tw.finished
 	e["attacking"] = false
 
@@ -274,6 +283,12 @@ func _place_dungeon() -> void:
 	dungeon.build()
 
 # Герой остановился на клетке (конец хода, в том числе после телепорта): на 53 стреляет катапульта, на 75 баллиста
+func shooter_position(cell: int) -> Variant:
+	return dungeon.shooter_position(cell) if dungeon != null else null
+
+func shot_release(cell: int) -> float:
+	return dungeon.shot_release(cell) if dungeon != null else 0.0
+
 func on_hero_landed(cell: int) -> void:
 	if not fast_mode and dungeon != null:
 		dungeon.on_hero_landed(cell)

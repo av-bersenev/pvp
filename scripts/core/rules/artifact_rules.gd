@@ -255,14 +255,17 @@ static func use(ctx: RulesContext, player_idx: int, aid: String, reactive: bool 
 			await ctx.view.pause(0.9)
 		"sorcery_curse":
 			opp.dice_modifier -= 1
+			ctx.view.hero_hit(opp_idx)
 			ctx.view.event(I18n.t("log.art_minus") % [aname, opp.display_name()])
 			await ctx.view.pause(0.9)
 		"crown_of_power":
 			opp.skip_turns += 2
+			ctx.view.hero_hit(opp_idx, true)
 			ctx.view.event(I18n.t("log.art_skip2") % [aname, opp.display_name()])
 			await ctx.view.pause(0.9)
 		"silence_sphere":
 			ctx.state.turn_cancelled = true
+			ctx.view.hero_hit(opp_idx)
 			ctx.view.event(I18n.t("log.art_cancel") % [aname, opp.display_name()])
 			await ctx.view.pause(0.9)
 		"hero_shield":
@@ -284,6 +287,7 @@ static func use(ctx: RulesContext, player_idx: int, aid: String, reactive: bool 
 			await ctx.view.pause(0.8)
 		"dream_scepter":
 			opp.skip_turns += 3
+			ctx.view.hero_hit(opp_idx, true)
 			ctx.view.event(I18n.t("log.art_skip3") % [aname, opp.display_name()])
 			await ctx.view.pause(0.9)
 		"joker_trap":
@@ -308,6 +312,7 @@ static func use(ctx: RulesContext, player_idx: int, aid: String, reactive: bool 
 			if not mid.is_empty():
 				var m: Dictionary = GameData.MONSTERS[mid]
 				opp.skip_turns += int(m["skip"])
+				ctx.view.hero_hit(opp_idx, true)
 				ctx.view.event(I18n.t("log.art_talisman") % [aname, GameData.monster_name(mid), opp.display_name(), m["skip"]])
 				print("Талисман вождя: %s +%d пропуск(а) от «%s»" % [opp.display_name(), m["skip"], m["name"]])
 				await ctx.view.pause(0.9)

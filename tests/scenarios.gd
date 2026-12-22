@@ -2054,6 +2054,7 @@ func _t_world_animator() -> void:
 	_t_map_21_12()
 	_t_map_22_12()
 	await _t_dungeon_21_12()
+	await _t_pace_22_12()
 
 	# заголовок окна дуэли
 	var dov: DiceOverlay = board.dice_overlay
@@ -3549,7 +3550,7 @@ func _t_ui_v2() -> void:
 	var sl: Label = board.status_label
 	_check(sl.autowrap_mode == TextServer.AUTOWRAP_WORD_SMART and not sl.clip_text and sl.text_overrun_behavior == TextServer.OVERRUN_NO_TRIMMING
 		and sl.get_theme_font_size("font_size") == 32, "плашка события: перенос строк, без многоточия, 32 px")
-	_check(is_equal_approx(DiceOverlay.DIE_SCALE * ArtAssets.DICE_FRAME, 281.6) and is_equal_approx(DiceOverlay.HOLD_TURN, 1.35) and is_equal_approx(DiceOverlay.HOLD_DUEL, 1.6) and DiceOverlay.MAX_ROLL_TIME <= 1.55, "кубик ≈282 px, бросок не дольше 1.55 с, удержание 1.35 / 1.6 с")
+	_check(is_equal_approx(DiceOverlay.DIE_SCALE * ArtAssets.DICE_FRAME, 281.6) and is_equal_approx(DiceOverlay.HOLD_TURN, 0.8) and is_equal_approx(DiceOverlay.HOLD_DUEL, 1.2) and DiceOverlay.MAX_ROLL_TIME <= 1.55, "кубик ≈282 px, бросок не дольше 1.55 с, удержание 0.8 / 1.2 с")
 
 	# в быстром режиме паузы мгновенны
 	var t0: int = Time.get_ticks_msec()
@@ -3588,6 +3589,7 @@ func _t_ui_v2() -> void:
 	_check(done[0], "повторный тап завершает паузу")
 	# кубик: тап в удержании закрывает панель
 	dice.fast_mode = false
+	dice.roll_over_chance = 0.0 # без «интриги»: здесь меряем время обычного броска
 	var t2: int = Time.get_ticks_msec()
 	var dice_run := func():
 		await dice.show_turn_roll("Х", Color.RED, [4], 4, false, 0, 4)
@@ -4160,6 +4162,26 @@ func _t_dice_ink_and_mage() -> void:
 		await process_frame
 	_check(dov.is_idle() and dov.get_child_count() == 0, "после дуэли оверлей пуст")
 
+	# «интрига»: кубик почти встал на чужую грань и перекатился; итог — выпавшее число
+	for value in [1, 6]:
+		dov.roll_over_chance = 1.0
+		dov.show_turn_roll("Тест", Color.RED, [value], value, false, 0, value)
+		await process_frame
+		stage = dov.get_node_or_null("DiceRoll")
+		var face: AnimatedSprite2D = stage.find_children("*", "AnimatedSprite2D", true, false)[0]
+		var other_first: bool = face.sprite_frames != ArtAssets.dice_frames(value)
+		waited = 0
+		while not stage.has_meta("result") and waited < 600:
+			await process_frame
+			waited += 1
+		_check(other_first and face.sprite_frames == ArtAssets.dice_frames(value) and face.frame == 31 and stage.get_meta("result").text == "= %d" % value
+			and dov.arena_rect().has_point(stage.get_node("Dice").get_child(0).position), "перекат кубика: сначала другая грань, в конце — выпавшая %d, кубик в арене" % value)
+		for k in 300:
+			if dov.is_idle():
+				break
+			await process_frame
+	dov.roll_over_chance = 0.0
+
 	# нет листов — процедурный кубик
 	ArtAssets.clear_dice_cache()
 	ArtAssets._dice_cache[3] = null
@@ -4365,6 +4387,80 @@ func _t_dungeon_21_12() -> void:
 	_check(not d.shot_active(53) and not d.shot_active(75), "отбрасывание на клетке 13 (гора) — без выстрелов подземелья")
 	wa.fast_mode = was_fast
 	d.build()
+	_setup(0, 0)
+
+# Темп и камера (2026-12-22): камера у выстрела и у чудища, Подземелье целиком для ловушек, таймер по сети
+func _t_pace_22_12() -> void:
+	var old_scale: float = Engine.time_scale
+	_setup(53, 60)
+	_human(true)
+	Engine.time_scale = 1.0
+	board.force_cinematic = true
+	board.world_animator.fast_mode = false
+	await board._begin_turn_zoom(0)
+	board._play_cell_shot(0, 1)
+	var shots: int = 0
+	var lost: int = 0
+	var guard: int = 0
+	while board._cam_lead == null or shots == 0 or board.fx.get_children().any(func(n): return n is Sprite2D):
+		await process_frame
+		guard += 1
+		if guard > 1500:
+			break
+		for n in board.fx.get_children():
+			if n is Sprite2D:
+				shots += 1
+				var off: Vector2 = (n.position - board.camera.position).abs() * board.camera.zoom.x
+				if off.x > board.board_viewport.size.x * 0.5 or off.y > board.board_viewport.size.y * 0.5:
+					lost += 1
+	_check(shots > 5 and lost <= shots / 5, "снаряд катапульты летит к сопернику, камера его не теряет (кадров %d, вне экрана %d)" % [shots, lost])
+	_check(board._cam_lead == board._hero_cell(1), "после выстрела камера смотрит на соперника")
+	var cells: CanvasItem = board.board_viewport.get_node("WorldCellsLayer")
+	var faded: Array = [1.0]
+	var watch := func(): faded[0] = minf(faded[0], cells.modulate.a)
+	process_frame.connect(watch)
+	await board._fx_monster_lunge("spider", board._hero_cell(0))
+	process_frame.disconnect(watch)
+	_check(faded[0] < 0.2, "на время атаки чудища кружки клеток уходят (%.2f)" % faded[0])
+	await create_timer(0.3).timeout
+	_check(is_equal_approx(cells.modulate.a, 1.0), "после атаки кружки клеток вернулись")
+	await board._end_turn_zoom()
+	_check(board._cam_lead == null, "после хода камеру ничто не ведёт")
+	board._aim_at_choice([{"cell": 40, "pos": board.players[1].route[40], "kind": "trap"}], 0)
+	await create_timer(0.6).timeout
+	var half: Vector2 = Vector2(board.board_viewport.size) / board.camera.zoom.x / 2.0
+	var seen := Rect2(board.camera.position - half, half * 2.0).grow(1.0)
+	_check(board.view_mode == board.ZONE_DUNGEON and seen.encloses(board._zone_rect(board.ZONE_DUNGEON)), "«Ловушка Джокера»: камера показывает всё Подземелье")
+	board._view_zone(board.ZONE_ALL, Vector2.INF, 0.0)
+	board.force_cinematic = false
+	Engine.time_scale = old_scale
+	# по сети меню паузы и свёрнутая вкладка время хода не останавливают
+	var link := NetSession.new()
+	link.player = 0
+	link.options = {"turn": 30}
+	board.add_child(link)
+	_setup(10, 12)
+	_human(true)
+	board.force_timer_in_tests = true
+	board._game_started = true
+	board.is_busy = false
+	board.is_modal_open = true
+	board._modal_who = -1
+	board._pause_menu_open = true
+	_check(not board._should_tick_turn_timer(), "за одним столом меню паузы останавливает таймер")
+	board.net = link
+	_check(board._should_tick_turn_timer(), "по сети меню паузы таймер не останавливает")
+	board.is_modal_open = false
+	board._pause_menu_open = false
+	board._sync_turn_timer()
+	var before: float = board._turn_time_left
+	board._tick_ms = Time.get_ticks_msec() - 5000
+	board._process(0.01)
+	_check(before - board._turn_time_left > 4.5, "по сети время, пока вкладка была свёрнута, засчитано (%.1f с)" % (before - board._turn_time_left))
+	board.net = null
+	link.queue_free()
+	board.force_timer_in_tests = false
+	_human(false)
 	_setup(0, 0)
 
 # Меню 20.12: вихрь в портале, «Рейтинг · Скоро» выключен, подписи кнопок — из игры

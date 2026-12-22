@@ -45,7 +45,7 @@ func start(host: Node, heroes: Node, actor: HeroActor, from: Vector2, to: Vector
 		_layers.append({"meta": meta, "node": node, "textures": textures})
 	for s in data["sounds"]:
 		sound_at(s["start_seconds"], str(s["file"]).get_file().get_basename())
-	hero.play_cast() # не action: у Джейн это уход в тень, она чернеет
+	hero.play_idle() # не cast и не action: на их листах фигура ниже ростом, герой заметно уменьшался
 	at(3.6, func(): label(signed(steps), _to + HEAD, Color("#D9B8FF")))
 	_tick()
 
@@ -91,7 +91,7 @@ func _move_hero(step: Variant) -> void:
 	# фишка переезжает на цель, пока герой скрыт (SWAP): сдвиг считается от клетки, на которой она стоит
 	var shift := Vector2(float(step["dx"]), float(step["bottom_y_offset"])) * _scale
 	var mask: Variant = step["mask"]
-	var crouch: float = clampf(float(step["height"]) / 217.0, 0.7, 1.0)
+	var crouch: float = clampf(float(step["height"]) / 217.0, 0.93, 1.0) # лёгкое приседание; глубже читается как «герой стал меньше»
 	hero.set_fx_pose(shift, 0.0, crouch)
 	hero.fx_ground = absf(float(step["bottom_y_offset"])) < 1.0
 	if mask == null:

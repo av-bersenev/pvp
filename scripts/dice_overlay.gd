@@ -19,8 +19,15 @@ const PIP_POS: Dictionary = {
 
 var fast_mode: bool = false
 var _live: int = 0 # число показанных, ещё не убранных бросков
-const HOLD_TURN := 1.35
-const HOLD_DUEL := 1.6
+const HOLD_TURN := 0.8
+const HOLD_DUEL := 1.2
+# интрига: иногда кубик почти встаёт на другую грань и перекатывается на выпавшую (только показ, число уже известно)
+const ROLL_OVER_CHANCE := 0.25
+const ROLL_OVER_WAIT := 0.28 # замер на чужой грани
+const ROLL_OVER_TIME := 0.6
+const ROLL_OVER_PATH := 150.0
+const ROLL_OVER_FRAME := 14 # с какого кадра листа выпавшей грани начинается перекат
+var roll_over_chance: float = ROLL_OVER_CHANCE # тесты ставят 0 или 1
 var _skip: bool = false # тап, Space или Enter во время удержания результата закрывает бросок сразу
 
 # --- физика ---
@@ -159,9 +166,12 @@ func show_turn_roll(player_name: String, accent_color: Color, rolls: Array, raw:
 	_live += 1
 	var stage: Control = _make_stage(player_name, accent_color)
 	var dice: Array = []
+	var roll_over: bool = rolls.size() == 1 and randf() < roll_over_chance and ArtAssets.dice_frames(int(rolls[0])) != null
 	for r in rolls:
-		dice.append(_make_die(stage, int(r)))
+		dice.append(_make_die(stage, posmod(int(r) - 1 + randi_range(1, 5), 6) + 1 if roll_over else int(r)))
 	await _roll(stage, dice)
+	if roll_over and is_instance_valid(stage):
+		await _roll_over(stage, dice[0], int(rolls[0]))
 	if not is_instance_valid(stage):
 		_live = maxi(0, _live - 1)
 		return
@@ -460,6 +470,34 @@ func _roll(stage: Control, dice: Array) -> void:
 		last_roll["moved"] = maxf(last_roll["moved"], bodies[k]["path"])
 	last_roll["die_hits"] = bodies[0]["die_hits"]
 	last_roll["time"] = t
+
+# Кубик замер на чужой грани, качнулся и докатился до выпавшей
+func _roll_over(stage: Control, d: DieView, value: int) -> void:
+	var sprite: AnimatedSprite2D = d.sprite
+	var from: Vector2 = d.root.position
+	var arena: Rect2 = arena_rect()
+	var side: float = 1.0 if from.x < arena.get_center().x else -1.0
+	var t: float = 0.0
+	while t < ROLL_OVER_WAIT + ROLL_OVER_TIME:
+		await get_tree().process_frame
+		if not is_instance_valid(stage) or not is_inside_tree():
+			return
+		t += get_process_delta_time()
+		if t < ROLL_OVER_WAIT: # качается на ребре всё сильнее
+			sprite.rotation = side * 0.22 * (t / ROLL_OVER_WAIT) * absf(sin(t * 16.0))
+			continue
+		if d.value != value:
+			d.value = value
+			sprite.sprite_frames = ArtAssets.dice_frames(value)
+			sprite.animation = "roll"
+		var u: float = clampf((t - ROLL_OVER_WAIT) / ROLL_OVER_TIME, 0.0, 1.0)
+		var k: float = 1.0 - (1.0 - u) * (1.0 - u)
+		sprite.frame = ROLL_OVER_FRAME + roundi((FRAMES - 1 - ROLL_OVER_FRAME) * k)
+		sprite.rotation = 0.22 * side * (1.0 - k)
+		d.root.position = from + Vector2(side * ROLL_OVER_PATH * k, -26.0 * sin(PI * minf(u * 1.6, 1.0)))
+	sprite.frame = FRAMES - 1
+	sprite.rotation = 0.0
+	d.root.position = from + Vector2(side * ROLL_OVER_PATH, 0)
 
 func _update_die(d: DieView, b: Dictionary, flight_len: float, t: float, total: float, dt: float) -> void:
 	d.root.position = b["pos"]

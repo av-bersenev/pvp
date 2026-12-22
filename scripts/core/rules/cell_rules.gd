@@ -14,6 +14,7 @@ static func resolve_cell_effect(ctx: RulesContext, player_idx: int, chain_depth:
 	if effect.has("skip"):
 		var amount: int = effect["skip"]
 		p.skip_turns += amount
+		ctx.view.hero_hit(player_idx, true)
 		ctx.view.event(I18n.t("log.cell_skip") % [p.step, p.display_name(), amount])
 		print("Клетка %d: %s +%d пропуск(а)" % [p.step, p.display_name(), amount])
 		await ctx.view.pause(0.9)
@@ -31,7 +32,8 @@ static func resolve_cell_effect(ctx: RulesContext, player_idx: int, chain_depth:
 		var steps_back: int = effect["push_enemy"]
 		var opp_idx: int = 1 - player_idx
 		var opp: PlayerState = ctx.state.players[opp_idx]
-		ctx.view.cell_shot(player_idx, opp_idx) # клетки 53 и 75: стреляет катапульта / баллиста
+		await ctx.view.cell_shot(player_idx, opp_idx) # клетки 53 и 75: стреляет катапульта / баллиста
+		ctx.view.hero_hit(opp_idx)
 		ctx.view.event(I18n.t("log.cell_push") % [p.step, opp.display_name(), steps_back])
 		print("Отбрасывание: %s (кл. %d) толкает %s на -%d" % [p.display_name(), p.step, opp.display_name(), steps_back])
 		await ctx.view.pause(0.8)
@@ -77,6 +79,7 @@ static func run_duel(ctx: RulesContext, initiator_idx: int, is_richard_duel: boo
 	
 	ctx.view.event("%s %s (%d) > %s (%d)" % [title, winner.display_name(), winner_roll, loser.display_name(), loser_roll])
 	print("  Итог: %s (+%d) победил %s (-%d)" % [winner.display_name(), win_move, loser.display_name(), lose_move])
+	ctx.view.hero_hit(loser_idx)
 	await ctx.view.pause(0.95)
 	
 	await MoveRules.move_player_to(ctx, winner_idx, winner.step + win_move, false, chain_depth + 1)

@@ -45,7 +45,10 @@ static func activate(ctx: RulesContext, player_idx: int) -> void:
 		ctx.state.count_stat("hero_powers", player_idx)
 		ctx.state.log_event("hero", player_idx, p.hero_id)
 		ctx.view.event(I18n.t("log.uses") % [p.display_name(), GameData.hero_ability(p.hero_id)])
-	ctx.view.hero_action(player_idx)
+	if p.hero_id == "false_richard":
+		await ctx.view.duel_call(player_idx)
+	else:
+		ctx.view.hero_action(player_idx)
 	match p.hero_id:
 		"charlie":
 			p.hero_uses -= 1

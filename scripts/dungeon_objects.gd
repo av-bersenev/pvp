@@ -211,6 +211,40 @@ func on_hero_landed(cell: int) -> void:
 	shot["t"] = 0.0
 	(shot["sprite"] as Sprite2D).frame = 0
 
+# Середина механизма в мире; null — на этой клетке его нет
+func shooter_position(cell: int) -> Variant:
+	if not _shots.has(cell):
+		return null
+	var s: Sprite2D = _shots[cell]["sprite"]
+	return s.get_parent().position + s.position * s.get_parent().scale
+
+# Снаряды вырезаются из тех же листов: кадр листа, рамка снаряда в нём, кадр, на котором он улетел за край, и точка вылета
+const SPEAR_ANGLE: float = 0.65 # стрела баллисты нарисована под углом вверх-вправо
+const PROJECTILES: Dictionary = {
+	CATAPULT_CELL: {"frame": 8, "rect": Rect2(32, 50, 46, 50), "gone": 10, "exit": Vector2(4, 104)},
+	BALLISTA_CELL: {"frame": 2, "rect": Rect2(110, 54, 92, 66), "gone": 5, "exit": Vector2(240, 8)},
+}
+
+# Через сколько секунд после начала выстрела снаряд ушёл с листа и дальше летит отдельно
+func shot_release(cell: int) -> float:
+	return float(PROJECTILES[cell]["gone"]) / SHOT_FPS if _shots.has(cell) else 0.0
+
+func shot_exit(cell: int) -> Vector2:
+	var k: Vector2 = (_shots[cell]["sprite"] as Sprite2D).get_parent().scale
+	return shooter_position(cell) + (PROJECTILES[cell]["exit"] - Vector2(128, 128)) * k
+
+func make_projectile(cell: int) -> Sprite2D:
+	var sheet: Sprite2D = _shots[cell]["sprite"]
+	var spec: Dictionary = PROJECTILES[cell]
+	var s := Sprite2D.new()
+	s.texture = sheet.texture
+	s.region_enabled = true
+	s.region_rect = Rect2(Vector2(spec["frame"] % sheet.hframes, spec["frame"] / sheet.hframes) * 256.0 + spec["rect"].position, spec["rect"].size)
+	s.scale = sheet.get_parent().scale
+	s.position = shot_exit(cell)
+	s.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	return s
+
 func shot_active(cell: int) -> bool:
 	return _shots.has(cell) and float(_shots[cell]["t"]) >= 0.0
 

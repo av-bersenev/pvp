@@ -37,6 +37,9 @@ func hero_cast(_idx: int) -> void:
 func hero_action(_idx: int) -> void:
 	pass
 
+func duel_call(_idx: int) -> void: # async: вызов Лжеричарда VII на поединок
+	pass
+
 func hero_hit(_idx: int, _strong: bool = false) -> void:
 	pass
 
