@@ -6,8 +6,8 @@ var board: Node2D # game_board.gd
 
 var chip_boxes: Array[HFlowContainer] = []
 var note_boxes: Array[HBoxContainer] = [] # справа от имени: метка ИИ и накопитель
-var card_sig: Array[String] = ["", ""]
-var card_active: Array[int] = [-1, -1]
+var _sig: Array[String] = ["", ""]
+var _active: Array[int] = [-1, -1]
 var names: Array[Label] = []
 var panels: Array[PanelContainer] = []
 var row_box: HBoxContainer
@@ -72,6 +72,11 @@ func _style(i: int, active: bool) -> StyleBoxFlat:
 		st.shadow_size = 10
 	return st
 
+# Новая или восстановленная партия: перерисовать всё
+func forget() -> void:
+	_sig = ["", ""]
+	_active = [-1, -1]
+
 # Обновляет карточки, только если что-то изменилось
 func update() -> void:
 	for i in 2:
@@ -82,12 +87,12 @@ func update() -> void:
 		names[i].add_theme_color_override("font_color", board._token_color(p).lerp(Color.WHITE, 0.35))
 		var active: bool = i == board.current_turn and not board.game_over
 		var sig: String = "%d|%d|%d|%d|%d|%d|%d|%s|%s" % [p.step, p.hero_uses, p.dice_modifier, p.skip_turns, 1 if p.shield_active else 0, 1 if p.is_ai else 0, 1 if p.voodoo else 0, p.hero_id, p.base_name] + "%d/%d" % [board.state.fate["good"][i], board.state.fate["bad"][i]] + board.ai_difficulty + I18n.locale()
-		if sig != card_sig[i]:
-			card_sig[i] = sig
+		if sig != _sig[i]:
+			_sig[i] = sig
 			rebuild_chips(i, p)
 		var st_key: int = (1 if active else 0) + (2 if p.base_name.begins_with("Синий") else 0)
-		if card_active[i] != st_key:
-			card_active[i] = st_key
+		if _active[i] != st_key:
+			_active[i] = st_key
 			panels[i].add_theme_stylebox_override("panel", _style(i, active))
 		panels[i].modulate = Color.WHITE if active else Color(0.78, 0.78, 0.82)
 

@@ -53,21 +53,21 @@ func build() -> void:
 	vbox.add_child(title_label)
 	
 	# Таймер внутри окна: само окно перекрывает плашку хода с основным таймером
-	board._modal_timer_box = VBoxContainer.new()
-	board._modal_timer_box.add_theme_constant_override("separation", 4)
-	board._modal_timer_box.visible = false
-	vbox.add_child(board._modal_timer_box)
-	board._modal_timer_label = Label.new()
-	board._modal_timer_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	board._modal_timer_label.add_theme_font_size_override("font_size", 26)
-	board._modal_timer_box.add_child(board._modal_timer_label)
+	board.timer.box = VBoxContainer.new()
+	board.timer.box.add_theme_constant_override("separation", 4)
+	board.timer.box.visible = false
+	vbox.add_child(board.timer.box)
+	board.timer.label = Label.new()
+	board.timer.label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	board.timer.label.add_theme_font_size_override("font_size", 26)
+	board.timer.box.add_child(board.timer.label)
 	var timer_track := Control.new()
 	timer_track.custom_minimum_size = Vector2(0, 6)
-	board._modal_timer_box.add_child(timer_track)
-	board._modal_timer_bar = ColorRect.new()
-	board._modal_timer_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	timer_track.add_child(board._modal_timer_bar)
-	board._modal_timer_bar.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	board.timer.box.add_child(timer_track)
+	board.timer.bar = ColorRect.new()
+	board.timer.bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	timer_track.add_child(board.timer.bar)
+	board.timer.bar.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	
 	art = UITheme.make_art(null, 160.0, false, UITheme.PARCHMENT)
 	art.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -118,13 +118,13 @@ func build() -> void:
 	hero_select.name = "HeroSelect"
 	hero_select.visible = false
 	hero_select.chosen.connect(answer)
-	hero_select.back_pressed.connect(board._on_draft_menu_pressed)
+	hero_select.back_pressed.connect(board.draft.leave_to_menu)
 	overlay.add_child(hero_select) # последним: непрозрачный экран поверх обычного окна
 	artifact_select = ArtifactSelect.new()
 	artifact_select.name = "ArtifactSelect"
 	artifact_select.visible = false
 	artifact_select.chosen.connect(answer)
-	artifact_select.back_pressed.connect(board._on_draft_menu_pressed)
+	artifact_select.back_pressed.connect(board.draft.leave_to_menu)
 	overlay.add_child(artifact_select)
 	
 	# Выход из драфта: отдельная кнопка вне options, чтобы не менять варианты выбора и test_choices
@@ -136,7 +136,7 @@ func build() -> void:
 	draft_menu_button = UITheme.make_button(I18n.t("draft.menu"), "stone", 28)
 	draft_menu_button.set_meta("i18n_key", "draft.menu")
 	draft_menu_button.visible = false
-	draft_menu_button.pressed.connect(board._on_draft_menu_pressed)
+	draft_menu_button.pressed.connect(board.draft.leave_to_menu)
 	vbox.add_child(draft_menu_button)
 
 # Данные карточки артефакта: иллюстрация, название, метки типа применения, описание, причина недоступности
@@ -153,21 +153,21 @@ func ask(title: String, desc: String, options: Array, use_grid: bool = false, wh
 	board.picker.last_modal_options = options
 	if board.is_auto_test:
 		await board.get_tree().create_timer(0.15).timeout
-		return board._bot_answer(about, title, options, who)
+		return board.ai_player.bot_answer(about, title, options, who)
 	# Окно адресовано ИИ: решение принимает BotAI, человеку окно не показывается
 	if board._is_ai_player(who):
-		var ai_value: Variant = board._bot_answer(about, title, options, who)
-		await board._ai_announce_choice(title, options, ai_value)
+		var ai_value: Variant = board.ai_player.bot_answer(about, title, options, who)
+		await board.ai_player.announce(title, options, ai_value)
 		return ai_value
 	# Время хода уже вышло: за текущего игрока отвечает игра, артефакты не тратятся
-	if board._turn_timed_out and who == board.current_turn:
+	if board.timer.timed_out and who == board.current_turn:
 		return timeout_choice(options, use_grid)
 	
 	board.player_info.close()
 	board.cell_hints.close()
 	board._modal_who = who
-	board._modal_timeout_call = draft_timeout_choice.bind(options, use_grid) if board._in_draft else timeout_choice.bind(options, use_grid)
-	board._start_reaction_timer()
+	board.timer.answer_on_timeout = draft_timeout_choice.bind(options, use_grid) if board._in_draft else timeout_choice.bind(options, use_grid)
+	board.timer.start_reaction_timer()
 	board.is_modal_open = true
 	board._set_main_buttons_disabled(true)
 	
@@ -223,7 +223,7 @@ func ask(title: String, desc: String, options: Array, use_grid: bool = false, wh
 	peek_back_button.visible = false
 	board.picker.modal_picks_cells = use_grid
 	board.cam.refresh_view_ui()
-	board._refresh_modal_timer()
+	board.timer.refresh_modal_timer()
 	# выбор героя показывается отдельным экраном; варианты и ответ — те же, что у обычного окна
 	if not hero_line.is_empty():
 		var free: Array = options.filter(func(o): return GameData.HEROES.has(str(o["value"]))).map(func(o): return o["value"])
@@ -241,7 +241,7 @@ func ask(title: String, desc: String, options: Array, use_grid: bool = false, wh
 		artifact_select.open(starter_line, starter_portrait, shown, recommended)
 	else:
 		artifact_select.close()
-	board._refresh_modal_timer() # экраны выбора только что открылись: время на них
+	board.timer.refresh_modal_timer() # экраны выбора только что открылись: время на них
 	overlay.visible = true
 	var chosen: Variant = await board._modal_selected
 	overlay.visible = false

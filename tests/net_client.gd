@@ -80,8 +80,8 @@ func _run() -> void:
 	var board: Node = load("res://scenes/game_board.tscn").instantiate()
 	root.add_child(board)
 	board.net.poll_interval = _arg("poll").to_float() if not _arg("poll").is_empty() else 0.02
-	if not _arg("turn").is_empty() and board._turn_limit() != _arg("turn").to_int():
-		print(">>> ЛИМИТ ХОДА НЕ СОВПАЛ: ждали %s, у партии %d" % [_arg("turn"), board._turn_limit()])
+	if not _arg("turn").is_empty() and board.timer.turn_limit() != _arg("turn").to_int():
+		print(">>> ЛИМИТ ХОДА НЕ СОВПАЛ: ждали %s, у партии %d" % [_arg("turn"), board.timer.turn_limit()])
 		quit(2)
 		return
 	var code: int = await _play(board)
@@ -142,7 +142,7 @@ func _play(board: Node) -> int:
 			await _answer(board)
 			continue
 		if not board._game_started or board.is_busy or board.pause_menu.is_open or board._auto_skip_running \
-				or board._timeout_pending or board._turn_timed_out:
+				or board.timer.pending or board.timer.timed_out:
 			continue
 		if sabotage > 0 and board.decision_log.entries.size() >= sabotage:
 			sabotage = 0
@@ -161,7 +161,7 @@ func _act(board: Node) -> void:
 		board.hero_panel.on_portrait_pressed(board.current_turn)
 	elif rng.randf() < 0.05:
 		timeouts += 1
-		board._on_turn_timeout()
+		board.timer.on_turn_timeout()
 	else:
 		board._on_roll_button_pressed()
 
@@ -174,16 +174,16 @@ func _answer(board: Node) -> void:
 	# в драфте время на выбор тоже иногда истекает (первое окно — всегда): отвечает игра, решение уходит соперникам
 	if board._in_draft and board._modal_who >= 0 and (draft_timeouts == 0 or rng.randf() < 0.1):
 		draft_timeouts += 1
-		board._on_reaction_timeout()
+		board.timer.on_reaction_timeout()
 		return
 	if board._game_started and board._modal_who >= 0 and rng.randf() < 0.05:
 		if board._modal_who != board.current_turn:
 			timeouts += 1
-			board._on_reaction_timeout()
+			board.timer.on_reaction_timeout()
 			return
-		if board._timer_applies():
+		if board.timer.timer_applies():
 			timeouts += 1
-			board._on_turn_timeout()
+			board.timer.on_turn_timeout()
 			return
 	var picks: Array = values.filter(func(v): return not (v is String and v == "__cancel__"))
 	if picks.is_empty() or (picks.size() < values.size() and rng.randf() < 0.1):

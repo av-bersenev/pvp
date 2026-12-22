@@ -45,7 +45,7 @@ func forget_event() -> void:
 
 func draft_pause(player_idx: int) -> void:
 	_log("draft_pause", [player_idx])
-	await board._wait_readable(board.DRAFT_AI_PAUSE if board._is_ai_player(player_idx) or board._is_remote(player_idx) else board.DRAFT_PICK_PAUSE)
+	await board._wait_readable(board.DRAFT_AI_PAUSE if board._is_ai_player(player_idx) or board.online.is_remote(player_idx) else board.DRAFT_PICK_PAUSE)
 
 # --- герой на поле ---
 func hero_cast(idx: int) -> void:
@@ -263,7 +263,7 @@ func pick_trap_cell(idx: int, title: String, desc: String, from_cell: int, picke
 func artifact_pick_begin(idx: int, starter: bool) -> String:
 	_log("artifact_pick_begin", [idx, starter])
 	var desc: String = I18n.t("draft.pick_one")
-	board.modal.starter_choice = starter and not board.is_auto_test and not board._is_ai_player(idx) and not board._is_remote(idx)
+	board.modal.starter_choice = starter and not board.is_auto_test and not board._is_ai_player(idx) and not board.online.is_remote(idx)
 	if board.modal.starter_choice:
 		var hero: String = board.players[idx].hero_id
 		board.modal.starter_line = I18n.t("draft.player_line") % [idx + 1, GameData.hero_short(hero).get_slice(" (", 0)]

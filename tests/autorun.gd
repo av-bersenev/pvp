@@ -182,7 +182,7 @@ func _check_invariants(board: Node) -> void:
 
 # Состояние партии для сравнения: без того, что зависит от способа игры
 func _snapshot(board: Node) -> String:
-	var state: Dictionary = board._serialize_state()
+	var state: Dictionary = board.saves.to_dict()
 	for key in ["rng_choices", "recent_events", "decisions"]:
 		state.erase(key)
 	return JSON.stringify(state)
@@ -190,13 +190,13 @@ func _snapshot(board: Node) -> String:
 # --replay: партия проигрывается по записи решений и должна пройти так же
 func _check_replay(board: Node, logger: JournalLogger) -> void:
 	var played: PackedStringArray = logger.take_game_text()
-	var record: Dictionary = JSON.parse_string(JSON.stringify(board.game_record()))
+	var record: Dictionary = JSON.parse_string(JSON.stringify(board.replayer.game_record()))
 	var state: String = _snapshot(board)
 	logger.to_file = false
 	var view_log_was: bool = board.view.log != null and board.view.log.enabled
 	if board.view.log != null:
 		board.view.log.enabled = false # повтор по записи в журнал обращений не идёт
-	var ok: bool = await board.replay_record(record)
+	var ok: bool = await board.replayer.replay_record(record)
 	if board.view.log != null:
 		board.view.log.enabled = view_log_was
 	var replayed: PackedStringArray = logger.take_game_text()
@@ -205,7 +205,7 @@ func _check_replay(board: Node, logger: JournalLogger) -> void:
 	if played.size() < 10: # пустое сравнение ничего не доказывает
 		problem = "журнал партии не перехвачен"
 	elif not ok:
-		problem = board.replay_error
+		problem = board.replayer.replay_error
 	elif _snapshot(board) != state:
 		problem = "итог партии другой"
 	elif replayed != played:
@@ -367,9 +367,9 @@ func _run() -> void:
 	board._modal_selected.emit("__random_all__")
 	while board.is_busy or board.is_modal_open:
 		await process_frame
-	board.bot_smart = true # осмысленные боты: силы, артефакты и реакции применяются всегда
+	board.ai_player.bot_smart = true # осмысленные боты: силы, артефакты и реакции применяются всегда
 	if "--no-defer" in OS.get_cmdline_user_args():
-		board.auto_defer_chance = 0.0
+		board.autotest.defer_chance = 0.0
 	if _ai_mode():
 		board.game_mode = "ai"
 		board.players[1].is_ai = true
@@ -423,7 +423,7 @@ func _run() -> void:
 		if view_file != null:
 			board.view.log.reset()
 		await board.start_new_game(true)
-		board._on_auto_test_button_pressed()
+		board.autotest.toggle()
 		Engine.time_scale = TEST_TIME_SCALE
 		var frames: int = 0
 		while board.is_auto_test and frames < MAX_FRAMES_PER_GAME:

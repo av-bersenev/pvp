@@ -151,13 +151,13 @@ func dismiss() -> void:
 	close()
 	if step == "second_turn":
 		_finish()
-	board._sync_turn_timer()
+	board.timer.sync_turn_timer()
 
 func skip_all() -> void:
 	close()
 	_skipped = true
 	_finish()
-	board._sync_turn_timer()
+	board.timer.sync_turn_timer()
 
 # Игрок пошёл дальше, не нажав кнопку: плашка убирается, последний шаг считается прочитанным
 func leave() -> void:

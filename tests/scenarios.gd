@@ -89,8 +89,8 @@ func _run() -> void:
 	board.modal.overlay.visible = false
 	p0 = board.players[0]
 	p1 = board.players[1]
-	board._assign_hero(p0, "false_richard") # без реакций на бросок, не мешает сценариям
-	board._assign_hero(p1, "charlie")
+	board.draft.assign_hero(p0, "false_richard") # без реакций на бросок, не мешает сценариям
+	board.draft.assign_hero(p1, "charlie")
 
 	await _t_portal()
 	await _t_zero_move()
@@ -256,9 +256,9 @@ func _t_monsters() -> void:
 	_setup(81, 10)
 	await board._move_player_to(0, 83)
 	await board._end_turn()
-	var saved: Dictionary = board._serialize_state()
+	var saved: Dictionary = board.saves.to_dict()
 	p0.king_attacked = false
-	board._restore_state(saved)
+	board.saves.restore(saved)
 	_check(board.players[0].king_attacked, "флаг Короля сохраняется в автосохранении")
 	p0 = board.players[0]
 	p1 = board.players[1]
@@ -356,26 +356,26 @@ func _t_branches_are_separate_lanes() -> void:
 	await board._move_player_to(0, 36)
 	_check(p0.step == 37 and p0.artifacts.size() == 1, "Чарли на ветке не мешает пройти портал и общий трек")
 
-	board._assign_hero(p0, "jane")
+	board.draft.assign_hero(p0, "jane")
 	_setup(31, 33)
 	_check(not board._hero_power_block_reason(0).is_empty(), "Джейн: дистанция не считается, пока кто-то на личной ветке")
 	_setup(33, 35)
 	_check(board._hero_power_block_reason(0).is_empty(), "Джейн: на общем треке дистанция 2 подходит")
-	board._assign_hero(p0, "chuck")
+	board.draft.assign_hero(p0, "chuck")
 	_setup(31, 32)
 	_check(not board._hero_power_block_reason(0).is_empty(), "Чак: 31 и 32 — разные дорожки, способность недоступна")
 	_setup(40, 42)
 	_check(board._hero_power_block_reason(0).is_empty(), "Чак: на общем треке дистанция 2 подходит")
 
 	# тень Джейн: пока цель на ветке (<32), она не срабатывает и не тратится
-	board._assign_hero(p0, "jane")
+	board.draft.assign_hero(p0, "jane")
 	_setup(33, 40)
 	p0.shadow_active = true
 	await board._move_player_to(1, 29)
 	_check(p0.step == 33 and p0.shadow_active, "Джейн: цель ушла на личную ветку — тень ждёт")
 	await board._move_player_to(1, 36)
 	_check(p1.step == 37 and p0.step == 36 and not p0.shadow_active, "Джейн: цель вернулась на общий трек — Джейн встаёт позади")
-	board._assign_hero(p0, "false_richard")
+	board.draft.assign_hero(p0, "false_richard")
 
 func _t_skeletons() -> void:
 	print("== Скелеты Скайрона")
@@ -402,7 +402,7 @@ func _t_hero_turn_restriction() -> void:
 
 func _t_fatih_reaction() -> void:
 	print("== Реакция Фатиха не сломана ограничением «только в свой ход»")
-	board._assign_hero(p1, "fatih")
+	board.draft.assign_hero(p1, "fatih")
 	_setup(10, 12)
 	p1.hero_uses = 2
 	_check(not board._hero_power_block_reason(1).is_empty(), "Фатих не активируется вручную")
@@ -414,7 +414,7 @@ func _t_fatih_reaction() -> void:
 	_rolls([2])
 	result = await board._roll_dice_for(0, true)
 	_check(result == 2 and p1.hero_uses == 1, "бросок 2 Фатих не трогает")
-	board._assign_hero(p1, "charlie")
+	board.draft.assign_hero(p1, "charlie")
 
 func _t_pool() -> void:
 	print("== Пул артефактов не пополняется")
@@ -590,7 +590,7 @@ func _t_stage3_artifacts() -> void:
 	print("== Порядок: кубик → Книга → Фатих → Дракон → Сфера")
 	_setup(8, 80)
 	var old_hero: String = p1.hero_id
-	board._assign_hero(p1, "fatih")
+	board.draft.assign_hero(p1, "fatih")
 	p1.hero_uses = 1
 	_give(0, "spellbook")
 	_give(0, "double_dragon")
@@ -607,7 +607,7 @@ func _t_stage3_artifacts() -> void:
 	_choices([true, "silence_sphere"])
 	await board._execute_turn()
 	_check(p0.step == 10 and p0.artifacts.is_empty() and p1.artifacts.is_empty() and board.current_turn == 1, "Сфера отменяет удвоенный бросок: герой стоит, карта потрачена")
-	board._assign_hero(p1, old_hero)
+	board.draft.assign_hero(p1, old_hero)
 	_setup(10, 80) # сохранение до 22.12.2026: карты были включены заранее
 	p0.double_next_roll = true
 	p0.advantage_next_roll = true
@@ -731,9 +731,9 @@ func _t_cell_waits() -> void:
 	_setup(41, 80)
 	p0.step = 42
 	board._cell_pending = true
-	var saved: Dictionary = board._serialize_state()
+	var saved: Dictionary = board.saves.to_dict()
 	board._cell_pending = false
-	_check(saved.get("cell_pending", false) and not board._serialize_state().has("cell_pending"), "ожидание эффекта пишется в сохранение, без него ключа нет")
+	_check(saved.get("cell_pending", false) and not board.saves.to_dict().has("cell_pending"), "ожидание эффекта пишется в сохранение, без него ключа нет")
 	_setup(41, 89)
 	_rolls([1, 3])
 	await board._move_player_to(0, 42)
@@ -757,7 +757,7 @@ func _t_cell_waits() -> void:
 	_check(BotAI._must_escape(board, 0) and "sword_of_honor" in BotAI.artifacts_to_play(board, 0), "бот уходит с плохой клетки")
 	var ask := func(aid: String, raw: int): return BotAI.pick(board, 0, {"kind": "own_roll", "artifact": aid, "raw": raw}, [{"label": "да", "value": true}, {"label": "нет", "value": false}])
 	_setup(20, 80)
-	board._assign_hero(p0, p0.hero_id)
+	board.draft.assign_hero(p0, p0.hero_id)
 	p0.step = 70
 	_check(ask.call("spellbook", 1) == true and ask.call("spellbook", 6) == false, "бот перебрасывает 1 и оставляет 6")
 	p0.step = 50
@@ -841,13 +841,13 @@ func _t_stage4_reactions() -> void:
 	await board._end_turn()
 	_check(p0.skip_turns == 0 and not p0.shield_active, "включённый Щит отразил атаку Паука-Сапиенса")
 	# отражает способность героя
-	board._assign_hero(p1, "chuck")
+	board.draft.assign_hero(p1, "chuck")
 	_setup(40, 42)
 	board.current_turn = 1
 	p0.shield_active = true
 	await board._activate_hero_power(1)
 	_check(p0.step == 40 and not p0.shield_active and p1.hero_uses == 0, "Щит отразил «Яростный рёв» Чака (заряд потрачен)")
-	board._assign_hero(p1, "charlie")
+	board.draft.assign_hero(p1, "charlie")
 	# реактивный розыгрыш карты из руки
 	_setup(40, 80)
 	board.current_turn = 1
@@ -863,7 +863,7 @@ func _t_stage4_reactions() -> void:
 	await board._end_turn()
 	_check(p0.skip_turns == 0 and p0.artifacts.is_empty(), "Щит из руки в ответ отразил атаку чудища")
 	# реакция Фатиха в общей системе: Щит у бросающего отменяет переброс
-	board._assign_hero(p1, "fatih")
+	board.draft.assign_hero(p1, "fatih")
 	_setup(10, 80)
 	p1.hero_uses = 2
 	_give(0, "hero_shield")
@@ -878,7 +878,7 @@ func _t_stage4_reactions() -> void:
 	_choices(["__pass__"])
 	r = await board._roll_dice_for(0, true)
 	_check(r == 2 and "hero_shield" in p0.artifacts, "без ответа Щитом переброс Фатиха состоялся")
-	board._assign_hero(p1, "charlie")
+	board.draft.assign_hero(p1, "charlie")
 
 	print("== Шлем сомнений")
 	_setup(43, 50)
@@ -1051,7 +1051,7 @@ func _t_voodoo_and_harpoon() -> void:
 	# сохранение, подсказки, карточка
 	_setup(40, 50)
 	p1.voodoo = true
-	var saved: Dictionary = board._serialize_state()
+	var saved: Dictionary = board.saves.to_dict()
 	_check(saved["players"][1]["voodoo"] == true and saved["players"][0]["voodoo"] == false, "запрет записывается в сохранение")
 	var hash_cursed: String = board.state_hash()
 	p1.voodoo = false
@@ -1160,8 +1160,8 @@ func _t_cinematic_view() -> void:
 	board.force_cinematic = true
 	_check(not board._fast_mode(), "быстрый режим выключен: эффекты настоящие")
 	_check(board.view is BoardView and board.view is RulesView, "у доски рабочий пульт")
-	board._assign_hero(p0, "false_richard")
-	board._assign_hero(p1, "charlie")
+	board.draft.assign_hero(p0, "false_richard")
+	board.draft.assign_hero(p1, "charlie")
 
 	_setup(30, 80) # портал: прыжок до 33, дым, перенос, выбор артефакта, дошагать
 	await board._move_player_to(0, 36)
@@ -1207,10 +1207,10 @@ func _t_cinematic_view() -> void:
 	_check(p1.step == 48, "Алмазная стрела с эффектами: соперник на 48")
 
 	_setup(40, 42) # Чак: кольцо и удар; соперник встаёт на 3 клетки впереди Чака
-	board._assign_hero(p0, "chuck")
+	board.draft.assign_hero(p0, "chuck")
 	await board._activate_hero_power(0)
 	_check(p1.step == 43, "рёв Чака с эффектами: соперник на 43")
-	board._assign_hero(p0, "false_richard")
+	board.draft.assign_hero(p0, "false_richard")
 
 	_setup(40, 50) # Кукла Вуду: вспышка на сопернике
 	_give(0, "voodoo_doll")
@@ -1420,7 +1420,7 @@ func _t_old_saves() -> void:
 	var full: Dictionary = _read_fixture("save_v1_full.json")
 	var want_hash: String = FileAccess.get_file_as_string("res://tests/fixtures/save_v1_full.hash").strip_edges()
 	_check(not full.is_empty() and SaveManager.validate(full), "сохранение-образец читается и проходит проверку формата")
-	board._restore_state(full)
+	board.saves.restore(full)
 	var a = board.players[0]
 	var b = board.players[1]
 	_check(a.hero_id == "skairon" and b.hero_id == "charlie" and a.step == 47 and b.step == 38, "образец: герои и клетки")
@@ -1430,12 +1430,12 @@ func _t_old_saves() -> void:
 	_check(board.traps.size() == 2 and board.turn_count == 23 and board.current_turn == 1 and board.turn_phase == board.TurnPhase.POST_MOVE and board._monster_pending, "образец: ловушки, номер и фаза хода, ждущая атака чудища")
 	_check(board.match_stats["monster_hits"] == [3, 1] and board.event_log.size() == full["event_log"].size() and board.game_mode == "ai" and board.ai_difficulty == "novice", "образец: статистика, журнал баланса, режим и сложность")
 	_check(board.state_hash() == want_hash, "образец: отпечаток партии совпадает с записанным до рефакторинга")
-	var again: Dictionary = JSON.parse_string(JSON.stringify(board._serialize_state()))
+	var again: Dictionary = JSON.parse_string(JSON.stringify(board.saves.to_dict()))
 	_check(JSON.stringify(again) == JSON.stringify(full), "образец: запись состояния даёт тот же текст, что был в файле")
 	# самый старый вид: только обязательные поля, остальное берётся по умолчанию
 	var old: Dictionary = _read_fixture("save_v1_minimal.json")
 	_check(not old.is_empty() and SaveManager.validate(old), "старый минимальный образец читается и проходит проверку")
-	board._restore_state(old)
+	board.saves.restore(old)
 	a = board.players[0]
 	b = board.players[1]
 	_check(a.step == 47 and b.step == 38 and a.skip_turns == 2 and board.traps.size() == 2, "минимальный образец: позиции, пропуски и ловушки")
@@ -1517,7 +1517,7 @@ func _t_stage1_navigation() -> void:
 
 	print("== Автосохранение")
 	_check(not SaveManager.enabled(), "в headless запись сохранения отключена")
-	_check(not board._save_enabled(), "в автотесте автосохранение отключено")
+	_check(not board.saves.enabled(), "в автотесте автосохранение отключено")
 	SaveManager.force_enabled = true
 	SaveManager.path = "user://test_autosave.json"
 	_setup(40, 12)
@@ -1536,12 +1536,12 @@ func _t_stage1_navigation() -> void:
 	board.game_mode = "ai"
 	p1.is_ai = true
 	var pool_before: int = board.available_artifacts.size()
-	var data: Dictionary = board._serialize_state()
+	var data: Dictionary = board.saves.to_dict()
 	SaveManager.write(data)
 	var back: Dictionary = SaveManager.read()
 	_check(not back.is_empty() and int(back["turn_count"]) == 17, "сохранение записано и читается")
 	_check("Ход 18" in SaveManager.summary(back), "сводка продолжения: «Ход 18»")
-	board._restore_state(back)
+	board.saves.restore(back)
 	var q0 = board.players[0]
 	var q1 = board.players[1]
 	_check(q0.step == 40 and q1.step == 12 and board.current_turn == 1 and board.turn_count == 17, "позиции, ход и счётчик восстановлены")
@@ -1650,7 +1650,7 @@ func _t_stage2_ai() -> void:
 	_give(1, "diamond_arrow")
 	board.current_turn = 1
 	board.test_rolls.append(3)
-	await board._ai_take_turn()
+	await board.ai_player.take_turn()
 	_check(board.current_turn == 0 and not board.is_busy and not board.is_modal_open, "ход бота завершён без окон для человека, ход перешёл человеку")
 	_check(p1.step == 13, "бот бросил кубик и прошёл 3 клетки")
 	_check(p0.step == 26 and p1.artifacts.is_empty(), "бот сыграл Алмазную стрелу и отодвинул человека на 4, обойдя клетку-награду 25")
@@ -1761,7 +1761,7 @@ func _t_board_choice() -> void:
 	m = _marks()
 	_check(board.traps.size() == 2 and m.has(32) and m.has(89) and not m.has(31) and m[50]["kind"] == "picked" and m[50]["value"] == null,
 		"Ловушка Джокера: клетки 32–89, первая выбранная помечена и повторно не нажимается")
-	board._assign_hero(p0, "skairon")
+	board.draft.assign_hero(p0, "skairon")
 	_setup(10, 12)
 	_choices([5, 20])
 	await board._activate_hero_power(0)
@@ -1772,7 +1772,7 @@ func _t_board_choice() -> void:
 	_choices([5, "__cancel__"])
 	await board._activate_hero_power(0)
 	_check(board.traps.is_empty() and p0.hero_uses == 1, "отмена выбора Скайрона не тратит заряд")
-	board._assign_hero(p0, "false_richard")
+	board.draft.assign_hero(p0, "false_richard")
 
 	# настоящий режим выбора: подсказка на поле и тап по клетке
 	_setup(40, 80)
@@ -2266,7 +2266,7 @@ func _t_poison_arrow() -> void:
 	_choices([3])
 	await board._use_artifact(0, "poison_arrow")
 	_check(p0.step == 13 and p1.skip_turns == 1 and board.cards.chip_boxes.size() == 2, "до броска: +3 и пропуск соперника")
-	board.cards.card_sig[1] = ""
+	board.cards.forget()
 	board._process(0.016)
 	var chip_found: bool = false
 	for chip in board.cards.chip_boxes[1].get_children():
@@ -2387,14 +2387,14 @@ func _t_event_feed() -> void:
 	_give(0, "pathfinder_boots")
 	var e: Dictionary = board.event_log.back()
 	_check(e.keys() == ["kind", "player", "id"], "формат event_log прежний")
-	var data: Dictionary = board._serialize_state()
+	var data: Dictionary = board.saves.to_dict()
 	_check(data["recent_events"].size() == 10, "в сохранение идут 10 записей")
 	var parsed: Dictionary = JSON.parse_string(JSON.stringify(data))
-	board._restore_state(parsed)
+	board.saves.restore(parsed)
 	_check(board.feed.recent_events.size() == 10 and board.feed.recent_events.back()["text"] == "событие 24" and board.feed.recent_events.back()["turn"] is int, "лента восстановлена")
 	parsed.erase("recent_events")
 	parsed.erase("turn_phase")
-	board._restore_state(parsed)
+	board.saves.restore(parsed)
 	_check(board.feed.recent_events.is_empty() and board.turn_phase == board.TurnPhase.PRE_ROLL, "старое сохранение читается: пустая лента, фаза до броска")
 	p0 = board.players[0]
 	p1 = board.players[1]
@@ -2407,7 +2407,7 @@ func _t_post_move() -> void:
 	await board._execute_turn()
 	_check(board.turn_phase == board.TurnPhase.POST_MOVE and board.current_turn == 0 and p0.step == 11, "после движения ход не уходит сам")
 	_check(board._has_post_move_actions(0) and not board.end_turn_highlighted, "сила героя доступна — кнопка не выделена")
-	_check(board._serialize_state()["turn_phase"] == board.TurnPhase.POST_MOVE, "фаза попадает в сохранение")
+	_check(board.saves.to_dict()["turn_phase"] == board.TurnPhase.POST_MOVE, "фаза попадает в сохранение")
 	_give(0, "pathfinder_boots")
 	await board._use_artifact(0, "pathfinder_boots")
 	_check(p0.dice_modifier == 1, "артефакт применяется после движения")
@@ -2484,15 +2484,15 @@ func _t_monster_escape() -> void:
 	var limit: int = session.turn_time_limit
 	session.turn_time_limit = 30
 	board._game_started = true
-	board.force_timer_in_tests = true
+	board.timer.force_in_tests = true
 	await _enter_lair(43, 2)
 	_give(0, "hero_shield")
-	board._turn_time_left = 0.001
+	board.timer.turn_left = 0.001
 	board._process(1.0)
 	await _wait_idle(1)
 	_check(board.current_turn == 1 and p0.skip_turns == 2 and "hero_shield" in p0.artifacts and not board.is_modal_open,
 		"таймаут в логове: атака, реакция пропущена, зависания нет")
-	board.force_timer_in_tests = false
+	board.timer.force_in_tests = false
 	session.turn_time_limit = limit
 
 	_setup(45, 10)
@@ -2513,12 +2513,12 @@ func _t_monster_escape() -> void:
 	var picked: Variant = BotAI.pick(board, 0, {"kind": "param", "artifact": "portal_scroll"}, deltas)
 	_check(picked in [-3, -2, 3], "ИИ: Свиток портала выводит из логова (%s)" % str(picked))
 
-	var data: Dictionary = JSON.parse_string(JSON.stringify(board._serialize_state()))
+	var data: Dictionary = JSON.parse_string(JSON.stringify(board.saves.to_dict()))
 	board._monster_pending = false
-	board._restore_state(data)
+	board.saves.restore(data)
 	_check(board._monster_pending and board.turn_phase == board.TurnPhase.POST_MOVE, "отложенная атака сохраняется и восстанавливается")
 	data.erase("monster_pending")
-	board._restore_state(data)
+	board.saves.restore(data)
 	_check(not board._monster_pending, "старое сохранение без monster_pending читается")
 	p0 = board.players[0]
 	p1 = board.players[1]
@@ -2532,23 +2532,23 @@ func _timed_out_events() -> int:
 
 func _t_timer_own_windows() -> void:
 	# окно героя и выбор клетки скелета до броска
-	board._assign_hero(p0, "skairon")
+	board.draft.assign_hero(p0, "skairon")
 	for on_map in [false, true]:
 		_setup(10, 80)
 		board._prepare_turn_ui()
 		board.hero_panel.on_portrait_pressed(0)
 		if on_map:
 			board._modal_selected.emit("__hero__")
-		var before: float = board._turn_time_left
+		var before: float = board.timer.turn_left
 		_tick(2.0)
-		_check(board.is_modal_open and (board.picker.hint != null) == on_map and before - board._turn_time_left > 1.9,
+		_check(board.is_modal_open and (board.picker.hint != null) == on_map and before - board.timer.turn_left > 1.9,
 			"таймер идёт: %s" % ("выбор цели на карте" if on_map else "окно героя"))
 		_rolls([1])
 		_tick(60.0)
 		await _wait_idle(1)
 		_check(board.current_turn == 1 and p0.step == 11 and p0.hero_uses == 1 and board.traps.is_empty(), "таймаут: автоход, сила не потрачена")
 		_check(not board.is_modal_open and not board.is_busy and board.picker.hint == null and not board.modal.overlay.visible, "флаги и окна не залипли")
-	board._assign_hero(p0, "false_richard")
+	board.draft.assign_hero(p0, "false_richard")
 
 	# выбор цели артефакта после движения
 	_setup(10, 80)
@@ -2565,22 +2565,22 @@ func _t_timer_own_windows() -> void:
 
 func _t_timer_reactions(session: Node) -> void:
 	# «Невидимые страницы» Фатиха
-	board._assign_hero(p1, "fatih")
+	board.draft.assign_hero(p1, "fatih")
 	_setup(10, 80)
 	board._prepare_turn_ui()
 	_rolls([1])
 	board._execute_turn()
-	var main_before: float = board._turn_time_left
+	var main_before: float = board.timer.turn_left
 	var fired: int = _timed_out_events()
-	_check(board.is_modal_open and board._modal_who == 1 and board._reaction_time_left == 15.0, "Фатих: заведён таймер реакции 15 с")
+	_check(board.is_modal_open and board._modal_who == 1 and board.timer.reaction_left == 15.0, "Фатих: заведён таймер реакции 15 с")
 	_tick(5.0)
-	_check(board._turn_time_left == main_before and absf(board._reaction_time_left - 10.0) < 0.5, "основной таймер стоит, тикает реакция")
+	_check(board.timer.turn_left == main_before and absf(board.timer.reaction_left - 10.0) < 0.5, "основной таймер стоит, тикает реакция")
 	_tick(11.0)
 	await _wait_idle(0)
-	_check(p0.step == 11 and p1.hero_uses == 1 and board.turn_phase == board.TurnPhase.POST_MOVE and not board._turn_timed_out,
+	_check(p0.step == 11 and p1.hero_uses == 1 and board.turn_phase == board.TurnPhase.POST_MOVE and not board.timer.timed_out,
 		"реакция пропущена, ход идёт дальше")
 	_check(_timed_out_events() == fired + 1, "таймаут реакции записан в ленту")
-	board._assign_hero(p1, "charlie")
+	board.draft.assign_hero(p1, "charlie")
 
 	# «Щит героя» на артефакт соперника
 	_setup(10, 80)
@@ -2602,7 +2602,7 @@ func _t_timer_reactions(session: Node) -> void:
 	board._prepare_turn_ui()
 	_rolls([1])
 	board._execute_turn()
-	_check(board._reaction_time_left == 10.0, "реакция не длиннее лимита хода")
+	_check(board.timer.reaction_left == 10.0, "реакция не длиннее лимита хода")
 	_tick(11.0)
 	await _wait_idle(0)
 	_check(p0.step == 11 and p0.skip_turns == 0 and "crown_of_power" in p1.artifacts, "окно перед броском пропущено, бросок выполнен")
@@ -2615,9 +2615,9 @@ func _t_timer_reactions(session: Node) -> void:
 	_give(0, "hero_shield")
 	_give(1, "sorcery_curse")
 	board._use_artifact(1, "sorcery_curse")
-	_check(board.is_modal_open and board._modal_who == 0 and not board._timer_applies(), "ход ИИ: окно реакции человека")
+	_check(board.is_modal_open and board._modal_who == 0 and not board.timer.timer_applies(), "ход ИИ: окно реакции человека")
 	_tick(5.0)
-	_check(absf(board._reaction_time_left - 10.0) < 0.5 and board._modal_timer_box.visible, "таймер реакции идёт и виден во время хода ИИ")
+	_check(absf(board.timer.reaction_left - 10.0) < 0.5 and board.timer.box.visible, "таймер реакции идёт и виден во время хода ИИ")
 	_tick(11.0)
 	for i in 600:
 		if p0.dice_modifier == -1:
@@ -2638,11 +2638,11 @@ func _t_online_timers(session: Node) -> void:
 	board.net = link
 	_human(true)
 	_setup(0, 0)
-	_check(board._turn_limit() == 30, "лимит хода берётся из комнаты, а не из настроек")
+	_check(board.timer.turn_limit() == 30, "лимит хода берётся из комнаты, а не из настроек")
 	link.options = {}
-	_check(board._turn_limit() == 45, "в комнате без настройки лимит 45 с")
+	_check(board.timer.turn_limit() == 45, "в комнате без настройки лимит 45 с")
 	link.options = {"turn": 0}
-	_check(board._turn_limit() == 0, "создатель выбрал «без лимита»")
+	_check(board.timer.turn_limit() == 0, "создатель выбрал «без лимита»")
 
 	# драфт: окно выбора своего героя
 	link.options = {"turn": 30}
@@ -2650,13 +2650,13 @@ func _t_online_timers(session: Node) -> void:
 	board._in_draft = true
 	var options: Array = [{"label": "A", "value": "a"}, {"label": "B", "value": "b"}]
 	board.modal.ask("Выбор героя", "", options, false, 0)
-	_check(board.is_modal_open and board._reaction_active(), "в драфте на свой выбор идёт отсчёт")
-	_check(board._reaction_time_left == 60.0, "на выбор в драфте 60 с, а не 15 с реакции")
+	_check(board.is_modal_open and board.timer.reaction_active(), "в драфте на свой выбор идёт отсчёт")
+	_check(board.timer.reaction_left == 60.0, "на выбор в драфте 60 с, а не 15 с реакции")
 	_tick(1.0)
-	_check(board._modal_timer_box.visible and board._modal_timer_label.text.begins_with(I18n.t("timer.pick")), "в окне видна подпись «время на выбор»")
+	_check(board.timer.box.visible and board.timer.label.text.begins_with(I18n.t("timer.pick")), "в окне видна подпись «время на выбор»")
 	var fired: int = board.feed.recent_events.filter(func(e): return e["text"].begins_with(I18n.t("timer.pick_over").get_slice("%", 0))).size()
 	_tick(30.0)
-	_check(board.is_modal_open and absf(board._reaction_time_left - 29.0) < 0.5, "отсчёт идёт, окно ещё открыто")
+	_check(board.is_modal_open and absf(board.timer.reaction_left - 29.0) < 0.5, "отсчёт идёт, окно ещё открыто")
 	_tick(31.0)
 	for i in 60:
 		if not board.is_modal_open:
@@ -2669,13 +2669,13 @@ func _t_online_timers(session: Node) -> void:
 	# чужое окно и обычная локальная партия таймера выбора не имеют
 	board.is_modal_open = true
 	board._modal_who = 1
-	_check(not board._reaction_active(), "выбор соперника у нас не отсчитывается (он на его телефоне)")
+	_check(not board.timer.reaction_active(), "выбор соперника у нас не отсчитывается (он на его телефоне)")
 	board._modal_who = 0
 	link.options = {"turn": 0}
-	_check(not board._reaction_active(), "без лимита хода нет и таймера выбора")
+	_check(not board.timer.reaction_active(), "без лимита хода нет и таймера выбора")
 	link.options = {"turn": 30}
 	board.net = null
-	_check(not board._reaction_active(), "в драфте на одном телефоне таймера нет")
+	_check(not board.timer.reaction_active(), "в драфте на одном телефоне таймера нет")
 	board.net = link
 	board.is_modal_open = false
 	board._modal_who = -1
@@ -2699,13 +2699,13 @@ func _t_timer_indicator(session: Node) -> void:
 	_setup(10, 80)
 	board._prepare_turn_ui()
 	board.hero_panel.on_portrait_pressed(0)
-	_check(board._modal_timer_box.visible and board._modal_timer_label.text.begins_with("Осталось на ход:"), "в своём окне виден остаток хода")
+	_check(board.timer.box.visible and board.timer.label.text.begins_with("Осталось на ход:"), "в своём окне виден остаток хода")
 	board._modal_selected.emit("__cancel__")
 
 	_give(0, "sorcery_curse")
 	_give(1, "hero_shield")
 	board._use_artifact(0, "sorcery_curse")
-	_check(board._modal_timer_box.visible and board._modal_timer_label.text == "Время на реакцию: 0:15", "в окне реакции виден таймер реакции")
+	_check(board.timer.box.visible and board.timer.label.text == "Время на реакцию: 0:15", "в окне реакции виден таймер реакции")
 	board._modal_selected.emit("__pass__")
 	for i in 600:
 		if p1.dice_modifier == -1:
@@ -2713,12 +2713,12 @@ func _t_timer_indicator(session: Node) -> void:
 		await process_frame
 
 	board.pause_menu.open()
-	_check(board.is_modal_open and not board._modal_timer_box.visible, "в паузе индикатора нет")
+	_check(board.is_modal_open and not board.timer.box.visible, "в паузе индикатора нет")
 	board._modal_selected.emit("resume")
 
 	session.turn_time_limit = 0
 	board.hero_panel.on_portrait_pressed(0)
-	_check(board.is_modal_open and not board._modal_timer_box.visible, "при выключенном лимите индикатора нет")
+	_check(board.is_modal_open and not board.timer.box.visible, "при выключенном лимите индикатора нет")
 	board._modal_selected.emit("__cancel__")
 	session.turn_time_limit = 30
 
@@ -2739,21 +2739,21 @@ func _t_turn_timer() -> void:
 	_human(true)
 	_setup(10, 80)
 	board._game_started = true
-	board.force_timer_in_tests = true
+	board.timer.force_in_tests = true
 	board._prepare_turn_ui()
 	Engine.time_scale = 2.0
-	var before: float = board._turn_time_left
+	var before: float = board.timer.turn_left
 	board._process(2.0)
-	_check(absf(before - board._turn_time_left - 1.0) < 0.001, "при 2x тратится реальное время")
+	_check(absf(before - board.timer.turn_left - 1.0) < 0.001, "при 2x тратится реальное время")
 	board.is_busy = true
-	before = board._turn_time_left
+	before = board.timer.turn_left
 	board._process(2.0)
-	_check(board._turn_time_left == before, "во время анимаций таймер стоит")
+	_check(board.timer.turn_left == before, "во время анимаций таймер стоит")
 	board.is_busy = false
 	board.is_modal_open = true
 	board._modal_who = 1
 	board._process(2.0)
-	_check(board._turn_time_left == before, "в окне реакции соперника таймер стоит")
+	_check(board.timer.turn_left == before, "в окне реакции соперника таймер стоит")
 	board.is_modal_open = false
 	board._modal_who = -1
 	Engine.time_scale = TEST_TIME_SCALE
@@ -2763,7 +2763,7 @@ func _t_turn_timer() -> void:
 	_give(0, "double_dragon")
 	board.hero_panel.on_portrait_pressed(0)
 	_rolls([3])
-	board._turn_time_left = 0.001
+	board.timer.turn_left = 0.001
 	board._process(1.0)
 	await _wait_idle(1)
 	_check(p0.step == 13 and board.current_turn == 1 and board.turn_phase == board.TurnPhase.PRE_ROLL, "таймаут до броска: автоход и конец хода")
@@ -2773,7 +2773,7 @@ func _t_turn_timer() -> void:
 	_setup(10, 80)
 	_rolls([1])
 	await board._execute_turn()
-	board._turn_time_left = 0.001
+	board.timer.turn_left = 0.001
 	board._process(1.0)
 	await _wait_idle(1)
 	_check(board.current_turn == 1 and board.turn_phase == board.TurnPhase.PRE_ROLL and p0.step == 11, "таймаут после движения: ход завершён")
@@ -2785,7 +2785,7 @@ func _t_turn_timer() -> void:
 	await _t_timer_indicator(session)
 	await _t_online_timers(session)
 
-	board.force_timer_in_tests = false
+	board.timer.force_in_tests = false
 	session.turn_time_limit = 45
 	_human(false)
 	_setup(0, 0)
@@ -2847,7 +2847,7 @@ func _panel_values() -> Array:
 func _t_hero_panel() -> void:
 	print("== Окно героя и кнопки героев")
 	_human(true)
-	board._assign_hero(p0, "skairon")
+	board.draft.assign_hero(p0, "skairon")
 
 	# сила героя из окна
 	_setup(40, 50)
@@ -2952,7 +2952,7 @@ func _t_hero_panel() -> void:
 	_check(top_y >= pad.x - 1.0 and end_y <= small.y - pad.y + 1.0, "«Весь стол»: поле не под плашками (%.0f…%.0f из %.0f)" % [top_y, end_y, small.y])
 
 	board._clear_traps()
-	board._assign_hero(p0, "false_richard")
+	board.draft.assign_hero(p0, "false_richard")
 	_human(false)
 	_setup(0, 0)
 
@@ -2991,7 +2991,7 @@ func _t_responsive_ui() -> void:
 		var screen: Vector2 = root.get_visible_rect().size
 		_check(screen.is_equal_approx(Vector2(1080, h)), "экран 1080×%d (получено %s)" % [h, str(screen)])
 
-		SaveManager.write(board._serialize_state())
+		SaveManager.write(board.saves.to_dict())
 		var menu = load("res://scenes/main_menu.tscn").instantiate()
 		root.add_child(menu)
 		var settings := SettingsPanel.new()
@@ -3121,14 +3121,14 @@ func _t_victory_screen() -> void:
 	await board._monster_attack(0, "spider")
 	_check(board.match_stats["monster_hits"] == [1, 1], "перенаправленная Шлемом атака считается сопернику")
 
-	var data: Dictionary = JSON.parse_string(JSON.stringify(board._serialize_state()))
+	var data: Dictionary = JSON.parse_string(JSON.stringify(board.saves.to_dict()))
 	board._reset_match_stats()
-	board._restore_state(data)
+	board.saves.restore(data)
 	_check(board.match_stats["monster_hits"] == [1, 1], "статистика восстановлена из сохранения")
 	data.erase("match_stats")
 	data.erase("ai_difficulty")
 	board.ai_difficulty = "novice"
-	board._restore_state(data)
+	board.saves.restore(data)
 	_check(board.match_stats == board._empty_match_stats() and board.ai_difficulty == "experienced", "старое сохранение: нули и «Опытный»")
 	p0 = board.players[0]
 	p1 = board.players[1]
@@ -3208,10 +3208,10 @@ func _t_ai_difficulty() -> void:
 	board.game_mode = "ai"
 	p1.is_ai = true
 	board.ai_difficulty = "novice"
-	var data: Dictionary = board._serialize_state()
+	var data: Dictionary = board.saves.to_dict()
 	_check(data["ai_difficulty"] == "novice" and "Против ИИ (Новичок)" in SaveManager.summary(data), "сложность в сохранении и сводке")
 	board.ai_difficulty = "experienced"
-	_check("Против ИИ (Опытный)" in SaveManager.summary(board._serialize_state()), "сводка «Опытный»")
+	_check("Против ИИ (Опытный)" in SaveManager.summary(board.saves.to_dict()), "сводка «Опытный»")
 	for level in [["novice", "ИИ · Новичок"], ["experienced", "ИИ · Опытный"]]:
 		board.ai_difficulty = level[0]
 		board.cards.rebuild_chips(1, p1)
@@ -3307,13 +3307,13 @@ func _t_onboarding() -> void:
 	var old_limit: int = session.turn_time_limit
 	session.turn_time_limit = 45
 	board._game_started = true
-	board.force_timer_in_tests = true
-	_check(not board._should_tick_turn_timer(), "пока подсказка открыта, таймер стоит")
+	board.timer.force_in_tests = true
+	_check(not board.timer.should_tick_turn_timer(), "пока подсказка открыта, таймер стоит")
 	var shown: Control = board.onboarding.popup
 	board.onboarding.popup = null
-	_check(board._should_tick_turn_timer(), "без подсказки тот же таймер идёт")
+	_check(board.timer.should_tick_turn_timer(), "без подсказки тот же таймер идёт")
 	board.onboarding.popup = shown
-	board.force_timer_in_tests = false
+	board.timer.force_in_tests = false
 	board._game_started = old_started
 	session.turn_time_limit = old_limit
 	var map: Rect2 = board.hud.get_map_container().get_global_rect()
@@ -3555,7 +3555,7 @@ func _t_localization() -> void:
 	SaveManager.force_enabled = true
 	board.game_mode = "ai"
 	p1.is_ai = true
-	var summary: String = SaveManager.summary(board._serialize_state())
+	var summary: String = SaveManager.summary(board.saves.to_dict())
 	_check(_no_russian(summary) and "vs AI" in summary, "сводка сохранения: %s" % summary.get_slice("\n", 0))
 	SaveManager.force_enabled = false
 
@@ -3941,7 +3941,7 @@ func _t_post_game_controls() -> void:
 		_check(board.is_modal_open and values == ["summary", "rules", "encyclopedia", "settings", "restart", "menu", "resume"] and not board.results_button.visible, "%s: меню законченной партии %s" % [who, str(values)])
 		board._modal_selected.emit("summary")
 		await _frames()
-		board._autosave()
+		board.saves.write()
 		_check(board.victory.overlay.visible and not board.is_modal_open and not SaveManager.exists(), "%s: «Итоги матча» открывают статистику, сохранения нет" % who)
 		board.victory.overlay.visible = false
 
@@ -3950,17 +3950,17 @@ func _t_post_game_controls() -> void:
 	board._game_started = true
 	board.game_over = false
 	_human(false) # оконный автотест
-	SaveManager.write(board._serialize_state())
+	SaveManager.write(board.saves.to_dict())
 	_check(SaveManager.exists() and board.is_auto_test, "перед финишем под автотестом сохранение есть")
 	await board._move_player_to(0, 90)
 	_check(board.game_over and not SaveManager.exists(), "победа под автотестом удаляет сохранение")
 	# выход в меню из законченной партии (меню ≡ и экран итогов вызывают _save_before_menu)
-	SaveManager.write(board._serialize_state())
-	board._save_before_menu()
+	SaveManager.write(board.saves.to_dict())
+	board.saves.before_menu()
 	_check(not SaveManager.exists(), "выход из законченной партии не оставляет «Продолжить»")
 	board.game_over = false
 	_human(true)
-	board._save_before_menu()
+	board.saves.before_menu()
 	_check(SaveManager.exists(), "выход из идущей партии по-прежнему сохраняет её")
 	SaveManager.delete()
 	board.game_over = true
@@ -4623,25 +4623,25 @@ func _t_pace_22_12() -> void:
 	board.add_child(link)
 	_setup(10, 12)
 	_human(true)
-	board.force_timer_in_tests = true
+	board.timer.force_in_tests = true
 	board._game_started = true
 	board.is_busy = false
 	board.is_modal_open = true
 	board._modal_who = -1
 	board.pause_menu.is_open = true
-	_check(not board._should_tick_turn_timer(), "за одним столом меню паузы останавливает таймер")
+	_check(not board.timer.should_tick_turn_timer(), "за одним столом меню паузы останавливает таймер")
 	board.net = link
-	_check(board._should_tick_turn_timer(), "по сети меню паузы таймер не останавливает")
+	_check(board.timer.should_tick_turn_timer(), "по сети меню паузы таймер не останавливает")
 	board.is_modal_open = false
 	board.pause_menu.is_open = false
-	board._sync_turn_timer()
-	var before: float = board._turn_time_left
-	board._tick_ms = Time.get_ticks_msec() - 5000
+	board.timer.sync_turn_timer()
+	var before: float = board.timer.turn_left
+	board.timer.tick_ms = Time.get_ticks_msec() - 5000
 	board._process(0.01)
-	_check(before - board._turn_time_left > 4.5, "по сети время, пока вкладка была свёрнута, засчитано (%.1f с)" % (before - board._turn_time_left))
+	_check(before - board.timer.turn_left > 4.5, "по сети время, пока вкладка была свёрнута, засчитано (%.1f с)" % (before - board.timer.turn_left))
 	board.net = null
 	link.queue_free()
-	board.force_timer_in_tests = false
+	board.timer.force_in_tests = false
 	_human(false)
 	_setup(0, 0)
 
@@ -5071,16 +5071,16 @@ func _t_seed() -> void:
 
 	board._seed_game(7)
 	_take_rolls(3)
-	var saved: Dictionary = JSON.parse_string(JSON.stringify(board._serialize_state()))
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(board.saves.to_dict()))
 	var expected: Array = _take_rolls(10)
 	board._seed_game(999)
-	board._restore_state(saved)
+	board.saves.restore(saved)
 	_check(board.game_seed == 7 and _take_rolls(10) == expected, "после сохранения и загрузки броски продолжаются те же")
 
 	for key in ["seed", "rng_rules", "rng_choices"]:
 		saved.erase(key)
 	_check(SaveManager.validate(saved), "старое сохранение без номера партии проходит проверку")
-	board._restore_state(saved)
+	board.saves.restore(saved)
 	_check(board.game_seed > 0, "…и получает новый номер")
 
 func _deal(seed_no: int) -> Array:
@@ -5114,7 +5114,7 @@ func _drive_humans(max_steps: int) -> Dictionary:
 			seen["answers"] += 1
 			board._modal_selected.emit(pick)
 			continue
-		if board.is_busy or board._auto_skip_running or board._timeout_pending:
+		if board.is_busy or board._auto_skip_running or board.timer.pending:
 			continue
 		var p = board.players[board.current_turn]
 		if p.skip_turns > 0 and board.turn_phase == board.TurnPhase.PRE_ROLL:
@@ -5128,17 +5128,17 @@ func _drive_humans(max_steps: int) -> Dictionary:
 			board.hero_panel.on_portrait_pressed(board.current_turn)
 		elif steps % 7 == 0:
 			seen["timeout"] += 1
-			board._on_turn_timeout()
+			board.timer.on_turn_timeout()
 		else:
 			board._on_roll_button_pressed()
 			if steps % 11 == 0 and board.is_busy and not board.is_modal_open:
 				seen["timeout"] += 1
-				board._on_turn_timeout() # время вышло во время движения
+				board.timer.on_turn_timeout() # время вышло во время движения
 	return seen
 
 # Состояние партии для сравнения: без того, что зависит от способа игры и устройства
 func _snapshot() -> String:
-	var state: Dictionary = board._serialize_state()
+	var state: Dictionary = board.saves.to_dict()
 	for key in ["rng_choices", "recent_events", "decisions"]:
 		state.erase(key)
 	return JSON.stringify(state)
@@ -5155,30 +5155,30 @@ func _t_replay() -> void:
 	_check(board.game_over and seen["panel"] > 0 and seen["timeout"] > 0 and seen["answers"] > 0,
 		"партия за людей доиграна: окно героя %d, тайм-ауты %d, ответы %d, шагов %d" % [seen["panel"], seen["timeout"], seen["answers"], seen.get("steps", 0)])
 
-	var record: Dictionary = JSON.parse_string(JSON.stringify(board.game_record()))
+	var record: Dictionary = JSON.parse_string(JSON.stringify(board.replayer.game_record()))
 	var played: String = _snapshot()
 	var written: String = JSON.stringify(DecisionLog.from_entries(record["decisions"]).entries)
-	var ok: bool = await board.replay_record(record)
-	_check(ok and board.game_over, "повтор по записи проходит до конца (%s)" % board.replay_error)
+	var ok: bool = await board.replayer.replay_record(record)
+	_check(ok and board.game_over, "повтор по записи проходит до конца (%s)" % board.replayer.replay_error)
 	_check(_snapshot() == played, "после повтора состояние партии то же")
 	_check(JSON.stringify(board.decision_log.entries) == written, "повтор записывает те же решения")
 
 	var broken: Dictionary = record.duplicate(true)
 	broken["decisions"].insert(0, {"a": "reaction", "p": 0, "v": "__pass__"})
-	ok = await board.replay_record(broken)
-	_check(not ok and not board.replay_error.is_empty() and board.replay == null, "испорченная запись замечена, повтор выключен")
+	ok = await board.replayer.replay_record(broken)
+	_check(not ok and not board.replayer.replay_error.is_empty() and board.replay == null, "испорченная запись замечена, повтор выключен")
 
 	# сохранение посреди партии не теряет запись
 	board.next_seed = 32
 	await board.start_new_game(true)
 	await _drive_humans(20)
 	await _wait_idle(board.current_turn)
-	var saved: Dictionary = JSON.parse_string(JSON.stringify(board._serialize_state()))
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(board.saves.to_dict()))
 	var before: String = JSON.stringify(board.decision_log.entries)
-	board._restore_state(saved)
-	_check(JSON.stringify(board.decision_log.entries) == before and not board.game_record().is_empty(), "запись решений переживает сохранение и загрузку")
+	board.saves.restore(saved)
+	_check(JSON.stringify(board.decision_log.entries) == before and not board.replayer.game_record().is_empty(), "запись решений переживает сохранение и загрузку")
 	saved.erase("decisions")
-	board._restore_state(saved)
-	_check(board.game_record().is_empty() and board._serialize_state()["decisions"] == null, "у старого сохранения записи нет, и это видно")
+	board.saves.restore(saved)
+	_check(board.replayer.game_record().is_empty() and board.saves.to_dict()["decisions"] == null, "у старого сохранения записи нет, и это видно")
 	_human(false)
 

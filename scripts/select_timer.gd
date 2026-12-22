@@ -2,7 +2,7 @@ class_name SelectTimer
 extends VBoxContainer
 # Остаток времени на выбор внутри полноэкранных экранов драфта (герой, артефакт): подпись и полоска.
 # Обычное окно показывает то же в _modal_timer_box, но экран выбора закрывает его целиком.
-# Время считает игра (GameBoard._refresh_modal_timer), здесь только рисуется.
+# Время считает игра (TurnTimer.refresh_modal_timer), здесь только рисуется.
 
 var _label: Label
 var _bar: ColorRect

@@ -34,7 +34,7 @@ func open() -> void:
 	if blocked():
 		return
 	is_open = true
-	while not (board.net != null and board._timeout_pending): # время хода вышло — меню больше не показываем
+	while not (board.net != null and board.timer.pending): # время хода вышло — меню больше не показываем
 		var opts: Array = [
 			{"label": I18n.t("pause.resume"), "value": "resume", "gold": true},
 			{"label": I18n.t("menu.rules"), "value": "rules"},
@@ -67,7 +67,7 @@ func open() -> void:
 				continue
 			"restart":
 				if board.game_over or await _confirm_in_game(I18n.t("pause.restart_title"), I18n.t("pause.restart_text"), I18n.t("pause.restart")):
-					if board._save_enabled():
+					if board.saves.enabled():
 						SaveManager.delete()
 					is_open = false
 					await board.start_new_game(false)
@@ -75,11 +75,11 @@ func open() -> void:
 				continue
 			"menu":
 				if board.net != null and not board.game_over and board.net_error.is_empty():
-					if not await board._confirm_online_leave():
+					if not await board.online.confirm_leave():
 						continue
 					OnlineSave.delete()
 					await board.net.leave()
-				board._save_before_menu()
+				board.saves.before_menu()
 				var sess: Node = board._session()
 				if sess != null:
 					sess.go_to_menu()

@@ -63,7 +63,7 @@ func build() -> void:
 	again_button = again
 	var menu := UITheme.make_button(I18n.t("victory.menu"), "stone", 30, 90.0)
 	menu.set_meta("i18n_key", "victory.menu")
-	menu.pressed.connect(board._on_draft_menu_pressed)
+	menu.pressed.connect(board.draft.leave_to_menu)
 	vb.add_child(menu)
 	var view := UITheme.make_button(I18n.t("victory.board"), "stone", 30, 90.0)
 	view.set_meta("i18n_key", "victory.board")
@@ -75,7 +75,7 @@ func show(p: PlayerState, note: String = "") -> void:
 	if board.net != null:
 		OnlineSave.delete() # партия окончена, возвращаться некуда
 		board.net.finish() # партия сыграна: сервер больше ничего не присуждает (после неявки уже закрыта)
-	var lost: bool = (board.game_mode == "ai" and p.is_ai) or board._is_remote(board.players.find(p))
+	var lost: bool = (board.game_mode == "ai" and p.is_ai) or board.online.is_remote(board.players.find(p))
 	header.text = I18n.t("victory.lose") if lost else I18n.t("victory.win")
 	again_button.visible = board.net == null
 	portrait.texture = ArtAssets.hero_portrait(p.hero_id)

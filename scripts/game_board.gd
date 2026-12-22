@@ -1,11 +1,7 @@
 extends Node2D
 
-const AUTO_TEST_SPEED: float = 3.0
 const SESSION_SCRIPT := preload("res://scripts/game_session.gd")
-const AUTO_TEST_HERO_CHANCE: float = 0.2 # шанс применить силу героя перед ходом в автотесте
-const AUTO_TEST_DEFER_CHANCE: float = 0.5 # шанс придержать силу или артефакт на ход после движения
 const MAX_CHAIN_DEPTH: int = MoveRules.MAX_CHAIN_DEPTH
-const REPLAY_TIME_SCALE: float = 40.0 # повтор партии идёт без зрителя
 const CHOICES_SEED_SALT: int = 0x2545F4914F6CDD1D # разводит два потока случайности одной партии
 
 # --- Камера и зоны поля ---
@@ -16,14 +12,12 @@ const PAUSE_K: float = 0.6 # темп пауз после событий: дол
 signal _modal_selected(value: Variant)
 signal _intro_done
 signal _net_halt # не срабатывает никогда: на нём замирает партия, которую нельзя продолжать
-const NET_SILENT_NOTICE: float = 20.0 # с какой секунды тишины соперника показывать отсчёт до победы по неявке
 
 const TurnPhase = GameState.TurnPhase # до броска / после движения (до «ЗАВЕРШИТЬ ХОД»)
 const AUTO_SKIP_PAUSE: float = 0.6 # баннер «пропускает ход» (быстрее прежних 1.05 с)
 # Паузы стартового драфта в игровых секундах (на 1x в жизни на четверть дольше)
 const DRAFT_PICK_PAUSE: float = 0.4 # между выборами людей; не даёт двойному клику выбрать за второго
 const DRAFT_AI_PAUSE: float = 1.2 # чтобы успеть прочитать, что взял ИИ
-const RECENT_SAVED: int = 10
 const TOKEN_SPREAD: float = 15.0 # разведение фишек в стороны, когда они на одной клетке
 
 @onready var path_p1_node: Node2D = $Cells/Patch_P1
@@ -54,7 +48,6 @@ var _move_effect: String: # артефакт, чей эффект заменяе
 var _in_draft: bool = false
 # --- подсказки первой партии ---
 var game_mode: String = "hotseat" # "hotseat" | "ai": режим текущей партии
-var _ai_turn_running: bool = false
 var overlay_layer: CanvasLayer # энциклопедия, памятка, настройки и подтверждения поверх всего
 var _game_started: bool = false # драфт и вступление завершены: состояние можно сохранять
 var skeleton_markers_root: Node2D
@@ -64,7 +57,6 @@ var fx: CombatFX # слой CombatVFXLayer поверх героев
 var world_animator: WorldAnimator # живая карта: атмосфера, чудища, объекты и миньоны Волны А3
 var dice_overlay: DiceOverlay # анимация кубика поверх области карты
 var _intro_active: bool = false
-var _tick_ms: int = 0 # часы таймера хода в партии по сети
 var _wait_skip: bool = false
 var phrases: PhraseOverlay = null # крупные фразы и комбо
 var _waiting_readable: bool = false
@@ -72,6 +64,13 @@ var force_cinematic: bool = false # тест анимаций камеры бе�
 
 # «Пульт» правил к экрану (scripts/core/rules/rules_view.gd; рабочая версия — scripts/presentation/board_view.gd)
 var view: RulesView = BoardView.new(self)
+var saves := MatchSave.new(self) # сохранение партии
+var draft := MatchDraft.new(self) # выбор героев
+var ai_player := AiPlayer.new(self) # ход и ответы ИИ
+var autotest := AutoTest.new(self) # автотест
+var replayer := MatchReplay.new(self) # повтор партии по записи
+var online := OnlineMatch.new(self) # партия по сети
+var timer := TurnTimer.new(self) # время на ход и на ответ
 var intro := MatchIntro.new(self) # вступление партии
 var cards := PlayerCards.new(self) # карточки игроков
 var hero_panel := HeroPanel.new(self) # окно героя и портреты
@@ -108,27 +107,13 @@ var turn_phase: int:
 var highlight_layer: BoardHighlights
 var symbols_overlay: Sprite2D # SymbolsOverlay (assets/PvP_Symbols.png)
 var end_turn_highlighted: bool = false # кнопка «ЗАВЕРШИТЬ ХОД» выделена: действий нет
-var force_timer_in_tests: bool = false
 var _turn_executing: bool = false
 var _auto_skip_running: bool = false
 var _skip_announced: bool = false
-var _turn_time_left: float = 0.0
-var _turn_timer_key: String = "" # «номер хода:игрок», для которого заведён таймер
-var _turn_timer_limit: int = 0
-var _turn_timed_out: bool = false
 var _monster_pending: bool: # ходящий встал в логово: чудище нападёт в конце хода, если он не уйдёт
 	get: return state.monster_pending
 	set(value): state.monster_pending = value
-var _timeout_pending: bool = false # ждём освобождения партии, чтобы сделать автоход
 var _modal_who: int = -1 # кому адресовано открытое окно или выбор цели
-var _modal_timeout_call: Callable # чем закрыть окно по тайм-ауту; считается, только если время вышло
-const REACTION_TIME_LIMIT: float = 15.0 # на окно соперника: реакция или выбор не в свой ход
-const DRAFT_PICK_LIMIT: float = 60.0 # на выбор героя или артефакта в драфте партии по сети
-var _reaction_time_left: float = 0.0
-var _reaction_timer_limit: float = 0.0
-var _modal_timer_box: VBoxContainer # остаток времени внутри модального окна
-var _modal_timer_label: Label
-var _modal_timer_bar: ColorRect
 
 var current_turn: int:
 	get: return state.current_turn
@@ -141,16 +126,9 @@ var game_over: bool: # партия окончена (не сохраняетс�
 var is_auto_test: bool = false
 var net: NetSession = null # партия по сети; null — обычная
 var net_error: String = "" # непустая — сетевая партия остановлена
-var _net_banner: Label # полоса «нет связи» / «соперник не на связи»
 var _skipped_turn: bool: # идущий ход пропущен: Кукла Вуду на нём не тратится (не сохраняется)
 	get: return state.skipped_turn
 	set(value): state.skipped_turn = value
-var _rejoin_cover: CanvasLayer # занавес «Возвращаем вас в партию…»
-var _replay_speed: float = 1.0 # скорость игры до повтора
-var _replay_live: bool = false # повтор записи закончился посреди действия и передал партию живой игре
-var _net_waiting: bool = false # уже ждём действие соперника
-var _auto_running: bool = false # идёт цикл _run_auto_test (сценарии ставят is_auto_test и без него)
-var auto_defer_chance: float = AUTO_TEST_DEFER_CHANCE # 0 — боты играют всё сразу (прогоны баланса)
 var _cell_pending: bool: # эффект клетки ходящего ждёт конца хода
 	get: return state.cell_pending
 	set(value): state.cell_pending = value
@@ -165,12 +143,10 @@ var rng_choices := GameRng.new()
 # Решения партии (scripts/decisions/decision_log.gd): по номеру и записи партия проигрывается заново
 var decision_log := DecisionLog.new()
 var replay: DecisionLog = null # не null — идёт повтор: решения берутся из записи
-var replay_error: String = ""
 var _auto_draft: bool = false # был ли драфт случайным с самого начала (входит в запись партии)
 # Тестовые подстановки (tests/scenarios.gd): значения кубика и ответы на модальные окна по порядку
 var test_rolls: Array[int] = []
 var test_choices: Array = []
-var bot_smart: bool = false # осмысленные боты (tests/autorun.gd): силы, артефакты и реакции применяются всегда
 var event_log: Array: # журнал для статистики баланса: {kind: got|used|hero, player, id}
 	get: return state.event_log
 	set(value): state.event_log = value
@@ -203,7 +179,7 @@ func _ready() -> void:
 	cam.move_to(cam.whole_center(), cam.fit_zoom(), 0.0)
 	
 	roll_button.pressed.connect(_on_roll_button_pressed)
-	auto_test_button.pressed.connect(_on_auto_test_button_pressed)
+	auto_test_button.pressed.connect(autotest.toggle)
 	hud.opponent_pressed.connect(func(): hero_panel.on_portrait_pressed(1 - hero_panel.viewer_idx()))
 	hud.inventory_pressed.connect(func(): hero_panel.on_portrait_pressed(hero_panel.viewer_idx()))
 	hud.artifacts_pressed.connect(func(): hero_panel.on_portrait_pressed(hero_panel.viewer_idx(), true))
@@ -222,13 +198,13 @@ func _ready() -> void:
 		game_mode = "ai"
 		ai_difficulty = sess.ai_difficulty
 	if sess != null and sess.mode == sess.MODE_ONLINE:
-		_setup_online(sess.online)
+		online.setup(sess.online)
 		if bool(sess.online.get("again", false)):
-			_rejoin_game() # вернулись в начатую партию: запись придёт с сервера
+			online.rejoin() # вернулись в начатую партию: запись придёт с сервера
 		else:
 			start_new_game()
 	elif sess != null and sess.mode == sess.MODE_CONTINUE and not SaveManager.read().is_empty():
-		_continue_game(SaveManager.read())
+		saves.resume(SaveManager.read())
 	else:
 		start_new_game()
 
@@ -262,7 +238,7 @@ func _notification(what: int) -> void:
 	# Сворачивание или закрытие приложения: сохраняем партию, если сейчас не идёт ход
 	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST:
 		if not is_busy:
-			_autosave()
+			saves.write()
 
 func _exit_tree() -> void:
 	Engine.time_scale = 1.0
@@ -354,86 +330,8 @@ func _on_settings_pressed() -> void:
 
 # --- СОЗДАНИЕ МОДАЛЬНОГО ОКНА ---
 
-# Ответ бота на окно выбора: сценарные ответы теста (test_choices), решение BotAI или случайный вариант.
-# who — индекс игрока, которому адресовано окно (-1 — не определён).
-func _bot_answer(about: Dictionary, title: String, options: Array, who: int) -> Variant:
-	var valid: Array = options.filter(func(o): return not o.get("disabled", false) and not _is_cancel(o.get("value")))
-	if valid.is_empty():
-		return null
-	if not test_choices.is_empty():
-		var want: Variant = test_choices.pop_front()
-		if _is_cancel(want):
-			return want
-		for o in valid:
-			if typeof(o["value"]) == typeof(want) and o["value"] == want:
-				return want
-		print("ТЕСТ: ответ «%s» не найден среди вариантов окна «%s»" % [str(want), title])
-	var is_ai_player: bool = who >= 0 and who < players.size() and players[who].is_ai
-	if bot_smart or is_ai_player:
-		var smart: Variant = BotAI.pick(self, who, about, valid)
-		if smart != null:
-			return smart
-	return rng_choices.pick(valid)["value"]
-
-# Плавная пауза в действиях ИИ (0.6–0.9 с). Таймер идёт со скоростью анимаций (1x/2x), в тестах пропускается.
-func _ai_pause() -> void:
-	if _fast_mode():
-		return
-	await _wait_readable(randf_range(0.6, 0.9), status_label.text)
-
-# Объявить выбор ИИ в статусе и выдержать паузу, чтобы игрок успел заметить действие
-func _ai_announce_choice(title: String, options: Array, value: Variant) -> void:
-	var label: String = ""
-	for o in options:
-		if typeof(o["value"]) == typeof(value) and o["value"] == value:
-			label = str(o["label"])
-	var short_name: String = label.get_slice("\n", 0)
-	var text: String = ""
-	if title.begins_with(I18n.t("modal.reaction_prefix")):
-		text = I18n.t("ai.answers") % short_name.get_slice(":", 0)
-	elif title.begins_with(I18n.t("modal.reroll_prefix")):
-		if typeof(value) == TYPE_BOOL and value:
-			text = I18n.t("ai.reroll")
-	elif value is String and GameData.HEROES.has(value):
-		text = I18n.t("ai.picks_hero") % GameData.hero_short(value)
-	elif value is String and GameData.ARTIFACTS.has(value):
-		text = I18n.t("ai.picks_artifact") % GameData.artifact_name(value)
-	if text.is_empty():
-		return
-	# в драфте о выбранном артефакте скажет сообщение о получении, здесь не повторяемся
-	if _in_draft and value is String and GameData.ARTIFACTS.has(value):
-		return
-	status_label.text = text
-	if _in_draft:
-		await _wait_readable(DRAFT_AI_PAUSE)
-	else:
-		await _ai_pause()
-
 func _is_ai_player(who: int) -> bool:
 	return who >= 0 and who < players.size() and players[who].is_ai
-
-# Перед выходом в меню: законченную партию не оставляем в «Продолжить», идущую сохраняем
-func _save_before_menu() -> void:
-	if net != null: # сетевая партия не сохраняется и чужое сохранение не трогает
-		return
-	if game_over:
-		SaveManager.delete()
-	elif _save_enabled():
-		_autosave()
-
-# «В главное меню» в драфте и на экране итогов (в драфте партия ещё не начата и не пишется)
-func _on_draft_menu_pressed() -> void:
-	if net != null and not game_over and net_error.is_empty():
-		if not await _confirm_online_leave():
-			return
-		OnlineSave.delete()
-		await net.leave() # выход — это сдача: соперник получает победу сразу
-	_save_before_menu()
-	var sess: Node = _session()
-	if sess != null:
-		sess.go_to_menu()
-	else:
-		get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
 
 func _set_main_buttons_disabled(disabled: bool) -> void:
 	roll_button.disabled = disabled
@@ -465,10 +363,10 @@ static func _random_seed() -> int:
 
 # Действие по своей воле: ход, конец хода, сила героя, артефакт (формат — в decision_log.gd)
 func do_command(command: Dictionary) -> void:
-	var share: bool = net != null and replay == null and not _is_remote(current_turn) # при повторе сервер всё это уже знает
+	var share: bool = net != null and replay == null and not online.is_remote(current_turn) # при повторе сервер всё это уже знает
 	decision_log.add_command(command)
 	if share: # вместе с отпечатком состояния: соперник сверит его со своим
-		_share_decision({"h": state_hash()})
+		online.share_decision({"h": state_hash()})
 	match str(command["c"]):
 		"turn":
 			await _execute_turn()
@@ -482,11 +380,11 @@ func do_command(command: Dictionary) -> void:
 # Вопрос игры окном выбора. about — {"kind": вид вопроса для BotAI и записи, …подробности};
 # "auto" / "ai" в нём — готовый ответ автотеста / ИИ там, где вопрос им не задаётся.
 func _decide(about: Dictionary, title: String, desc: String, options: Array, who: int, header_art: Texture2D = null, hero_line: String = "") -> Variant:
-	await _replay_end_check()
-	if replay == null and _is_remote(who):
-		return await _remote_answer(about, who, options)
+	await replayer.end_check()
+	if replay == null and online.is_remote(who):
+		return await online.remote_answer(about, who, options)
 	var replayed: bool = replay != null # ответ взят из записи: серверу его слать не нужно
-	var known: Array = _known_answer(about, who, options)
+	var known: Array = replayer.known_answer(about, who, options)
 	var value: Variant = null
 	if known.is_empty():
 		value = await modal.ask(title, desc, options, false, who, header_art, hero_line, about)
@@ -496,16 +394,16 @@ func _decide(about: Dictionary, title: String, desc: String, options: Array, who
 		await _net_halt
 	decision_log.add_answer(str(about["kind"]), who, value)
 	if net != null and not replayed:
-		_share_decision()
+		online.share_decision()
 	return value
 
 # То же для выбора клетки на карте
 func _decide_board(about: Dictionary, title: String, desc: String, options: Array, highlights: Array, who: int) -> Variant:
-	await _replay_end_check()
-	if replay == null and _is_remote(who):
-		return await _remote_answer(about, who, options)
+	await replayer.end_check()
+	if replay == null and online.is_remote(who):
+		return await online.remote_answer(about, who, options)
 	var replayed: bool = replay != null
-	var known: Array = _known_answer(about, who, options)
+	var known: Array = replayer.known_answer(about, who, options)
 	var value: Variant = null
 	if known.is_empty():
 		value = await picker.ask(title, desc, options, highlights, who, about)
@@ -515,134 +413,8 @@ func _decide_board(about: Dictionary, title: String, desc: String, options: Arra
 		await _net_halt
 	decision_log.add_answer(str(about["kind"]), who, value)
 	if net != null and not replayed:
-		_share_decision()
+		online.share_decision()
 	return value
-
-# Возврат в сетевую партию: запись кончилась посреди вопроса — дальше игра идёт вживую
-func _replay_end_check() -> void:
-	if replay == null or net == null or replay.has_next():
-		return
-	_replay_go_live()
-	if not net_error.is_empty():
-		await _net_halt
-
-# [значение], если спрашивать никого не нужно: идёт повтор или у бота ответ готов; иначе []
-func _known_answer(about: Dictionary, who: int, options: Array) -> Array:
-	if replay != null:
-		return [_replay_answer(str(about["kind"]), who, options)]
-	if is_auto_test and about.has("auto"):
-		return [about["auto"]]
-	if _is_ai_player(who) and about.has("ai"):
-		return [about["ai"]]
-	return []
-
-func _replay_answer(kind: String, who: int, options: Array) -> Variant:
-	var entry: Dictionary = replay.take()
-	if str(entry.get("a", "")) == kind and int(entry.get("p", -2)) == who:
-		var value: Variant = entry.get("v")
-		if _is_cancel(value):
-			return value
-		for o in options:
-			if not o.get("disabled", false) and typeof(o["value"]) == typeof(value) and o["value"] == value:
-				return value
-	_replay_fail("на вопрос «%s» игроку %d в записи: %s" % [kind, who, entry])
-	# ответ всё равно должен быть допустимым, чтобы действие дошло до конца и повтор остановился
-	for o in options:
-		if not o.get("disabled", false):
-			return o["value"]
-	return "__cancel__"
-
-func _replay_fail(text: String) -> void:
-	if replay_error.is_empty():
-		replay_error = text
-		print("ПОВТОР РАЗОШЁЛСЯ: " + text)
-
-# Запись партии для replay_record. {} — начало партии не записано (старое сохранение)
-func game_record() -> Dictionary:
-	if not decision_log.complete:
-		return {}
-	return {"build": BuildInfo.STAMP, "seed": game_seed, "mode": game_mode, "ai_difficulty": ai_difficulty,
-		"auto_draft": _auto_draft, "decisions": decision_log.entries.duplicate(true)}
-
-# Проиграть записанную партию заново (в тестах; в онлайне — вернуть соперника после обрыва связи).
-# Возвращает false, если повтор разошёлся с записью. Партия остаётся там, где запись кончилась.
-func replay_record(record: Dictionary) -> bool:
-	_replay_speed = Engine.time_scale
-	_replay_live = false
-	Engine.time_scale = REPLAY_TIME_SCALE
-	replay = DecisionLog.from_entries(record["decisions"])
-	replay_error = ""
-	game_mode = str(record["mode"])
-	ai_difficulty = str(record["ai_difficulty"])
-	next_seed = int(record["seed"])
-	await start_new_game(bool(record["auto_draft"]))
-	while replay != null and replay_error.is_empty() and replay.has_next() and not game_over:
-		var command: Dictionary = replay.take()
-		if not command.has("c"):
-			_replay_fail("ждали действие, в записи %s" % command)
-			break
-		if net != null and command.has("h") and str(command["h"]) != state_hash():
-			_replay_fail("отпечаток состояния перед действием %s не совпал: правила этой версии другие" % command)
-			break
-		command = command.duplicate()
-		command.erase("h")
-		await _apply_command(command)
-	if _replay_live: # запись кончилась посреди действия, дальше партия пошла сама (_replay_go_live)
-		return replay_error.is_empty()
-	if replay_error.is_empty() and replay.has_next():
-		_replay_fail("партия закончилась, а в записи остались решения")
-	replay = null
-	Engine.time_scale = _replay_speed
-	_prepare_turn_ui()
-	return replay_error.is_empty()
-
-# Запись сетевой партии кончилась, а партия продолжается: дальше решения принимаются вживую
-func _replay_go_live() -> void:
-	replay = null
-	_replay_live = true
-	Engine.time_scale = _replay_speed
-	_show_rejoin_cover(false)
-	if not net.forfeit_entry().is_empty(): # партия, пока нас не было, закончилась неявкой или сдачей
-		_on_net_forfeit(net.forfeit_entry())
-
-# Вернуться в начатую партию: сервер хранит все решения, игра на этом устройстве проходит их заново
-# (тем же повтором, что и в тестах) и на последнем решении переходит в обычную партию.
-func _rejoin_game() -> void:
-	_show_rejoin_cover(true)
-	var record: Dictionary = {"seed": net.seed_value, "mode": "online", "ai_difficulty": ai_difficulty, "auto_draft": false,
-		"decisions": net.log_entries()}
-	var ok: bool = await replay_record(record)
-	_show_rejoin_cover(false)
-	if not ok and net_error.is_empty():
-		_net_fail("запись партии не повторилась: " + replay_error, "online.rejoin_failed")
-		return
-	if not net.forfeit_entry().is_empty() and not game_over:
-		_on_net_forfeit(net.forfeit_entry())
-
-# Занавес на время возврата: игра за ним быстро проходит запись партии
-func _show_rejoin_cover(on: bool) -> void:
-	if not on:
-		if _rejoin_cover != null:
-			_rejoin_cover.queue_free()
-			_rejoin_cover = null
-		return
-	if _rejoin_cover != null:
-		return
-	var layer := CanvasLayer.new()
-	layer.layer = 50
-	var back := ColorRect.new()
-	back.color = UITheme.SLATE_DARK
-	back.set_anchors_preset(Control.PRESET_FULL_RECT)
-	back.mouse_filter = Control.MOUSE_FILTER_STOP
-	layer.add_child(back)
-	var label: Label = UITheme.make_label(I18n.t("online.rejoining"), 44, UITheme.PARCHMENT)
-	label.set_anchors_preset(Control.PRESET_FULL_RECT)
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	back.add_child(label)
-	add_child(layer)
-	_rejoin_cover = layer
 
 # Действие не с кнопки (повтор, сеть). Сила и артефакт — как из окна героя: партия на это время занята
 func _apply_command(command: Dictionary) -> void:
@@ -658,150 +430,9 @@ func _apply_command(command: Dictionary) -> void:
 # Оба телефона ведут одну и ту же партию и пересылают друг другу только решения (scripts/net/net_session.gd).
 # Решение принимает тот, кому оно адресовано; второй ждёт его из сети вместо окна.
 
-func _setup_online(data: Dictionary) -> void:
-	net = NetSession.new()
-	add_child(net)
-	net.setup(data)
-	net.failed.connect(func(reason: String): _net_fail("обмен прерван: " + reason, "online.lost"))
-	net.forfeit.connect(_on_net_forfeit)
-	net.start_sync() # с этой минуты сервер знает, что мы на связи
-	_build_net_banner()
-	game_mode = "online"
-	next_seed = net.seed_value
-
-# Игрок who играет на другом телефоне
-func _is_remote(who: int) -> bool:
-	return net != null and who >= 0 and who != net.player
-
-# Отправить сопернику только что записанное решение
-func _share_decision(extra: Dictionary = {}) -> void:
-	var index: int = decision_log.entries.size() - 1
-	var entry: Dictionary = decision_log.entries[index].duplicate()
-	entry.merge(extra)
-	net.send(index, entry)
-
 # Отпечаток партии без того, что у телефонов может различаться
 func state_hash() -> String:
-	return GameState.hash_of(_serialize_state())
-
-# Ответ соперника на вопрос игры: ждём его из сети и записываем, как свой
-func _remote_answer(about: Dictionary, who: int, options: Array) -> Variant:
-	status_label.text = I18n.t("online.wait_opponent")
-	var entry: Dictionary = await net.wait_entry(decision_log.entries.size())
-	if str(entry.get("c", "")) == "forfeit":
-		await _net_halt # партию заканчивает _on_net_forfeit
-	var kind: String = str(about["kind"])
-	var value: Variant = entry.get("v")
-	var fits: bool = str(entry.get("a", "")) == kind and int(entry.get("p", -2)) == who and (_is_cancel(value) \
-		or options.any(func(o): return not o.get("disabled", false) and typeof(o["value"]) == typeof(value) and o["value"] == value))
-	if not fits:
-		if not entry.is_empty():
-			_net_fail("партии разошлись: на вопрос «%s» игроку %d пришло %s" % [kind, who, entry], "online.desync")
-		await _net_halt
-	decision_log.add_answer(kind, who, value)
-	return value
-
-# Ход соперника: его действия приходят из сети по одному
-func _net_take_command() -> void:
-	if _net_waiting or net == null or not net_error.is_empty() or game_over or is_busy \
-			or not _game_started or not _is_remote(current_turn):
-		return
-	_net_waiting = true
-	var entry: Dictionary = await net.wait_entry(decision_log.entries.size())
-	# пока открыто меню или окно, чужое действие подождёт
-	while is_modal_open or pause_menu.is_open or overlay_layer.get_child_count() > 0:
-		await get_tree().process_frame
-	_net_waiting = false
-	if entry.is_empty() or str(entry.get("c", "")) == "forfeit": # пусто — обмен окончен; неявку обрабатывает _on_net_forfeit
-		return
-	if not entry.has("c") or str(entry.get("h", "")) != state_hash():
-		_net_fail("партии разошлись: перед действием соперника %s состояние другое" % entry, "online.desync")
-		return
-	var command: Dictionary = entry.duplicate()
-	command.erase("h")
-	await _apply_command(command)
-
-# Сервер дописал в партию победу по неявке или сдачу: партия окончена, все ждущие вопросы замирают
-func _on_net_forfeit(entry: Dictionary) -> void:
-	if game_over or not net_error.is_empty():
-		return
-	var loser: int = int(entry.get("p", -1))
-	var why: String = str(entry.get("why", "silence"))
-	if loser < 0 or loser >= players.size():
-		return
-	net_error = "forfeit" # так же, как остановка по ошибке: решения и окна больше ничего не пишут, но без сообщения об ошибке
-	game_over = true
-	_set_main_buttons_disabled(true)
-	highlight_layer.clear()
-	if is_modal_open:
-		_modal_selected.emit("__cancel__") # открытое окно или выбор клетки закрываем: итог важнее
-	var mine: bool = loser == net.player
-	var key: String = "online.forfeit_%s_%s" % ["lose" if mine else "win", "left" if why == "left" else "silence"]
-	var note: String = I18n.t(key) % (net.forfeit_after / 60) if key.ends_with("lose_silence") else I18n.t(key)
-	print("ПОБЕДА ПО НЕЯВКЕ: проиграл игрок %d (%s)" % [loser + 1, why])
-	feed.push(I18n.t("log.forfeit_%s" % ("left" if why == "left" else "silence")) % players[loser].display_name())
-	player_info.close()
-	cell_hints.close()
-	victory.show(players[1 - loser], note)
-	_prepare_turn_ui()
-
-# Узкая полоса сверху: «нет связи» или «соперник не на связи, победа через…»; обновляется дважды в секунду
-func _build_net_banner() -> void:
-	if _net_banner != null:
-		return
-	_net_banner = UITheme.make_label("", 26, UITheme.PARCHMENT)
-	_net_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_net_banner.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_net_banner.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	_net_banner.offset_top = 238.0
-	_net_banner.offset_bottom = 294.0
-	_net_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_net_banner.add_theme_stylebox_override("normal", UITheme.box(Color(UITheme.SLATE_DARK, 0.92), UITheme.GOLD, 3, 10, Vector4(24, 10, 24, 10)))
-	_net_banner.add_theme_color_override("font_color", UITheme.GOLD_LIGHT)
-	_net_banner.visible = false
-	hud_layer.add_child(_net_banner)
-	var timer := Timer.new()
-	timer.wait_time = 0.5
-	timer.ignore_time_scale = true
-	timer.timeout.connect(_refresh_net_banner)
-	_net_banner.add_child(timer)
-	timer.start()
-
-func _refresh_net_banner() -> void:
-	if _net_banner == null or net == null:
-		return
-	var text: String = _net_status_text()
-	_net_banner.visible = not text.is_empty() and not game_over
-	_net_banner.text = text
-
-# Что сказать игроку о связи; пусто — всё хорошо
-func _net_status_text() -> String:
-	if net.offline_seconds() >= 4.0:
-		return I18n.t("online.offline")
-	var silent: float = net.silent_now()
-	if silent >= NET_SILENT_NOTICE:
-		var left: int = maxi(0, int(ceil(float(net.forfeit_after) - silent)))
-		return I18n.t("online.peer_silent") % ("%d:%02d" % [left / 60, left % 60])
-	return ""
-
-# Подтверждение выхода из сетевой партии: выход — это сдача
-func _confirm_online_leave() -> bool:
-	var was_modal: bool = is_modal_open
-	is_modal_open = true
-	var ok: bool = await UITheme.confirm(overlay_layer, I18n.t("online.leave_title"), I18n.t("online.leave_text") % (net.forfeit_after / 60), I18n.t("online.leave_yes"), I18n.t("online.leave_no"))
-	is_modal_open = was_modal
-	return ok
-
-# Продолжать нельзя: показываем причину и отпускаем только в меню
-func _net_fail(log_text: String, message_key: String) -> void:
-	if not net_error.is_empty():
-		return
-	OnlineSave.delete() # продолжать нечего: возвращаться в эту партию больше не из чего
-	net_error = log_text
-	print("СЕТЬ: " + log_text)
-	_set_main_buttons_disabled(true)
-	await modal.ask(I18n.t("online.stopped"), I18n.t(message_key), [{"label": I18n.t("victory.menu"), "value": "menu"}])
-	_on_draft_menu_pressed()
+	return GameState.hash_of(saves.to_dict())
 
 # --- НОВАЯ ПАРТИЯ И ДРАФТ ---
 func start_new_game(auto_draft: bool = false) -> void:
@@ -856,7 +487,7 @@ func start_new_game(auto_draft: bool = false) -> void:
 	var mode_name: String = {"ai": "против ИИ", "online": "по сети"}.get(game_mode, "2 игрока")
 	print("=== НОВАЯ ПАРТИЯ №%d (%s) ===" % [game_seed, mode_name])
 	_in_draft = true
-	await _run_draft(auto_draft)
+	await draft.run(auto_draft)
 	_in_draft = false
 	modal.draft_menu_button.visible = false
 	await intro.play()
@@ -864,59 +495,6 @@ func start_new_game(auto_draft: bool = false) -> void:
 	_game_started = true
 	is_busy = false
 	_prepare_turn_ui() # здесь же происходит первое автосохранение
-
-func _run_draft(force_random: bool = false) -> void:
-	var free_heroes: Array[String] = []
-	for hid in GameData.HEROES.keys():
-		free_heroes.append(hid)
-	
-	var quick_random: bool = force_random or is_auto_test
-	
-	# 1. Выбор героев
-	for i in players.size():
-		if quick_random and not players[i].is_ai:
-			var hid: String = rng_rules.pick(free_heroes)
-			_assign_hero(players[i], hid)
-			free_heroes.erase(hid)
-			continue
-		
-		var opts: Array = []
-		if i == 0 and net == null: # в сети каждый выбирает только за себя
-			opts.append({"label": I18n.t("draft.random"), "value": "__random_all__"})
-		for hid in free_heroes:
-			opts.append({
-				"label": "%s — «%s»\n%s" % [GameData.hero_name(hid), GameData.hero_ability(hid), GameData.hero_desc(hid)],
-				"value": hid,
-				"card": modal.hero_card(hid)
-			})
-		
-		var chosen = await _decide({"kind": "hero"}, I18n.t("draft.hero_title") % I18n.player_name(players[i].base_name), I18n.t("draft.hero_desc"), opts, i,
-			null, I18n.t("draft.player_line") % [i + 1, I18n.player_name(players[i].base_name)])
-		if chosen == "__random_all__":
-			quick_random = true
-			var hid: String = rng_rules.pick(free_heroes)
-			_assign_hero(players[i], hid)
-			free_heroes.erase(hid)
-		else:
-			_assign_hero(players[i], chosen)
-			free_heroes.erase(chosen)
-	
-	# 2. Выбор 1 стартового артефакта каждому игроку
-	for i in players.size():
-		if quick_random and not players[i].is_ai:
-			var aid: String = rng_rules.pick(_artifact_pool(false))
-			available_artifacts.erase(aid)
-			_give_artifact(i, aid)
-			print("Старт: %s получил «%s»" % [players[i].display_name(), GameData.ARTIFACTS[aid]["name"]])
-		else:
-			await _grant_artifact_choice(i, I18n.t("draft.artifact_title") % players[i].display_name(), true)
-
-func _assign_hero(p: PlayerState, hid: String) -> void:
-	p.hero_id = hid
-	p.hero_uses = GameData.HEROES[hid]["uses"]
-	print("Герой: %s -> %s" % [p.base_name, GameData.HEROES[hid]["name"]])
-	if p.actor != null:
-		p.actor.configure(hid, _token_color(p), p.sprite.texture)
 
 func _build_route(branch_node: Node2D) -> Array[Vector2]:
 	var route: Array[Vector2] = []
@@ -944,15 +522,15 @@ func _prepare_turn_ui() -> void:
 	
 	var p: PlayerState = players[current_turn]
 	var post: bool = turn_phase == TurnPhase.POST_MOVE
-	var remote: bool = _is_remote(current_turn)
+	var remote: bool = online.is_remote(current_turn)
 	_set_main_buttons_disabled(is_auto_test or replay != null or p.is_ai or remote)
 	auto_test_button.disabled = p.is_ai or net != null
 	if _follow_enabled():
 		cam.view_zone(cam.zone_of(p.step))
-	_autosave()
+	saves.write()
 	if hud.fullscreen and not post and not p.is_ai and not remote:
 		hud.set_fullscreen(false) # начался ход игрока: ему нужны кнопки
-	_sync_turn_timer()
+	timer.sync_turn_timer()
 	
 	hero_panel.refresh_slots()
 	_refresh_turn_texts()
@@ -964,9 +542,9 @@ func _prepare_turn_ui() -> void:
 	if is_auto_test or replay != null: # ходы ведёт _run_auto_test или replay_record
 		return
 	if remote:
-		_net_take_command.call_deferred()
+		online.take_command.call_deferred()
 	elif p.is_ai: # ход ИИ начинается сам
-		_ai_take_turn.call_deferred()
+		ai_player.take_turn.call_deferred()
 	elif not post and p.skip_turns > 0 and not _auto_skip_running:
 		_set_main_buttons_disabled(true)
 		hud.set_roll_text(I18n.t("hud.skipping"))
@@ -981,11 +559,11 @@ func _refresh_turn_texts() -> void:
 	if game_mode == "ai":
 		turn_title = I18n.t("hud.ai_turn") if p.is_ai else I18n.t("hud.your_turn")
 	elif net != null:
-		turn_title = I18n.t("hud.opp_turn") if _is_remote(current_turn) else I18n.t("hud.your_turn")
+		turn_title = I18n.t("hud.opp_turn") if online.is_remote(current_turn) else I18n.t("hud.your_turn")
 	hud.set_turn_status(turn_title, _turn_number())
 
 	hud.set_roll_mode(post)
-	if _is_remote(current_turn):
+	if online.is_remote(current_turn):
 		hud.set_roll_text(I18n.t("online.waiting"))
 	elif post:
 		hud.set_roll_text(I18n.t("hud.end_turn"))
@@ -1033,7 +611,7 @@ func _on_language_changed(_lang: String) -> void:
 func _auto_skip_turn() -> void:
 	var idx: int = current_turn
 	var p: PlayerState = players[idx]
-	if game_over or is_auto_test or is_busy or is_modal_open or _timeout_pending or p.is_ai \
+	if game_over or is_auto_test or is_busy or is_modal_open or timer.pending or p.is_ai \
 			or turn_phase != TurnPhase.PRE_ROLL or p.skip_turns <= 0:
 		_auto_skip_running = false
 		return
@@ -1086,8 +664,8 @@ func _end_turn() -> void:
 	_set_main_buttons_disabled(true)
 	await TurnRules.finish(ctx) # атака чудища, сброс одноходовых эффектов, передача хода
 	_turn_executing = false
-	_turn_timed_out = false
-	_timeout_pending = false
+	timer.timed_out = false
+	timer.pending = false
 	is_busy = false
 	_prepare_turn_ui()
 
@@ -1097,8 +675,8 @@ func _reset_turn_state() -> void:
 	_turn_executing = false
 	_auto_skip_running = false
 	_skip_announced = false
-	_turn_timed_out = false
-	_timeout_pending = false
+	timer.timed_out = false
+	timer.pending = false
 	_monster_pending = false
 	_cell_pending = false
 	state.turn_ending = false
@@ -1106,7 +684,7 @@ func _reset_turn_state() -> void:
 	state.linked = false
 	if phrases != null:
 		phrases.clear()
-	_turn_timer_key = ""
+	timer.turn_key = ""
 	_set_end_turn_highlight(false)
 
 # Номер идущего хода: до броска он ещё не посчитан в turn_count
@@ -1131,7 +709,7 @@ func _set_end_turn_highlight(on: bool) -> void:
 # --- ОБРАБОТЧИКИ КНОПОК ---
 func _on_roll_button_pressed() -> void:
 	if is_auto_test or replay != null or is_busy or is_modal_open or (not game_over and players[current_turn].is_ai) \
-			or (net != null and (game_over or _is_remote(current_turn))):
+			or (net != null and (game_over or online.is_remote(current_turn))):
 		return
 	if game_over:
 		await start_new_game(false)
@@ -1144,106 +722,6 @@ func _on_roll_button_pressed() -> void:
 # Служебные кнопки (автотест) есть в редакторе и Debug-сборках, в Release скрыты
 func _dev_tools_enabled() -> bool:
 	return OS.is_debug_build() or OS.has_feature("editor")
-
-func _on_auto_test_button_pressed() -> void:
-	if not _dev_tools_enabled() or is_modal_open:
-		return
-	if is_auto_test:
-		_stop_auto_test()
-		return
-	if is_busy:
-		return
-	
-	is_auto_test = true
-	Engine.time_scale = AUTO_TEST_SPEED
-	auto_test_button.text = I18n.t("dev.stop")
-	_set_main_buttons_disabled(true)
-	
-	if game_over:
-		await start_new_game(true)
-	elif turn_phase == TurnPhase.POST_MOVE:
-		await do_command({"c": "end"})
-	
-	_run_auto_test()
-
-func _run_auto_test() -> void:
-	_auto_running = true
-	while is_auto_test and not game_over:
-		# Силу героя можно применить и в чужой ход, поэтому перед каждым ходом
-		# каждый герой с доступной силой пробует её применить
-		for i in players.size():
-			if i == current_turn and players[i].skip_turns == 0 and rng_choices.chance(auto_defer_chance):
-				continue # ходящий придержит силу до хода после движения
-			is_busy = true
-			await _auto_hero_power(i)
-			is_busy = false
-			if game_over or not is_auto_test:
-				break
-		if game_over or not is_auto_test:
-			break
-
-		is_busy = true
-		await _auto_artifacts(current_turn)
-		is_busy = false
-		if game_over or not is_auto_test:
-			break
-		
-		await do_command({"c": "turn"})
-		if is_auto_test and not game_over:
-			await get_tree().create_timer(0.35).timeout
-	
-	_auto_running = false
-	_stop_auto_test()
-
-# Бот автотеста применяет силу героя, если она доступна
-func _auto_hero_power(idx: int) -> void:
-	var use: bool = BotAI.should_use_hero(self, idx) if bot_smart else (_hero_power_block_reason(idx).is_empty() and rng_choices.chance(AUTO_TEST_HERO_CHANCE))
-	if use:
-		print("Автотест: %s применяет силу героя" % players[idx].display_name())
-		await do_command({"c": "hero", "p": idx})
-
-# Бот автотеста играет артефакты: умный — все подходящие, обычный — с шансом 40% один случайный.
-# До броска часть придерживается (auto_defer_chance), чтобы прогоны проходили и ход после движения.
-func _auto_artifacts(idx: int) -> void:
-	var p: PlayerState = players[idx]
-	var before_roll: bool = turn_phase == TurnPhase.PRE_ROLL
-	if (before_roll and p.skip_turns > 0) or not (bot_smart or rng_choices.chance(0.4)):
-		return
-	var usable: Array = []
-	if bot_smart:
-		usable = BotAI.artifacts_to_play(self, idx)
-	else:
-		for aid in p.artifacts:
-			if _artifact_block_reason(idx, aid).is_empty():
-				usable.append(aid)
-		if not usable.is_empty():
-			usable = [rng_choices.pick(usable)]
-	for aid in usable:
-		if game_over or not is_auto_test:
-			return
-		if not (aid in p.artifacts) or not _artifact_block_reason(idx, aid).is_empty():
-			continue
-		if before_roll and rng_choices.chance(auto_defer_chance):
-			continue
-		await do_command({"c": "artifact", "p": idx, "id": aid})
-		if p.fixed_roll > 0 and turn_phase == TurnPhase.PRE_ROLL: # «Мантия»: число назначено, сразу идём
-			return
-
-# Ход после движения у бота автотеста (у человека это кнопки до «ЗАВЕРШИТЬ ХОД»)
-func _auto_post_move(idx: int) -> void:
-	await _auto_hero_power(idx)
-	if not game_over and is_auto_test:
-		await _auto_artifacts(idx)
-
-func _stop_auto_test() -> void:
-	is_auto_test = false
-	_apply_anim_speed()
-	auto_test_button.text = I18n.t("dev.start")
-	# в окне после финиша автотеста статистика открывается сразу; прогонам без окна она не нужна
-	if game_over and DisplayServer.get_name() != "headless":
-		victory.overlay.visible = true
-	if not is_busy and not is_modal_open:
-		_prepare_turn_ui()
 
 # --- КНОПКИ ГЕРОЕВ И ОКНО ГЕРОЯ ---
 
@@ -1291,13 +769,13 @@ func _execute_turn_body() -> void:
 		is_busy = false
 		_prepare_turn_ui()
 		return
-	if _turn_timed_out: # время вышло: игра сама завершает ход — обычным действием, оно попадёт в запись
+	if timer.timed_out: # время вышло: игра сама завершает ход — обычным действием, оно попадёт в запись
 		await do_command({"c": "end"})
 		return
 	if is_auto_test:
 		# боты цикла автотеста играют и ход после движения; сценарии завершают ход сразу
-		if _auto_running:
-			await _auto_post_move(idx)
+		if autotest.running:
+			await autotest.auto_post_move(idx)
 			if game_over:
 				is_busy = false
 				_prepare_turn_ui()
@@ -1306,7 +784,7 @@ func _execute_turn_body() -> void:
 			await do_command({"c": "end"})
 			return
 	if p.is_ai:
-		await _ai_finish_turn()
+		await ai_player.finish_turn()
 		return
 	is_busy = false
 	_prepare_turn_ui()
@@ -1512,14 +990,7 @@ static func _turns_word(n: int) -> String:
 
 func _process(delta: float) -> void:
 	onboarding.layout()
-	# отсчёт идёт в реальном времени, скорость анимаций 2x его не ускоряет
-	var real_dt: float = delta / maxf(Engine.time_scale, 0.001)
-	var now_ms: int = Time.get_ticks_msec()
-	var gap: float = float(now_ms - _tick_ms) / 1000.0
-	if net != null and _tick_ms > 0 and gap > real_dt + 0.05: # на медленном кадре и в свёрнутой вкладке delta урезана, и отсчёт по сети вставал
-		real_dt = gap
-	_tick_ms = now_ms
-	_tick_turn_timer(real_dt)
+	timer.tick(delta)
 	if pause_button != null:
 		pause_button.disabled = pause_menu.blocked()
 	if results_button != null:
@@ -1536,143 +1007,6 @@ func _process(delta: float) -> void:
 	cam.update_turn_follow(delta)
 	cards.update()
 
-# --- АВТОСОХРАНЕНИЕ И ВОССТАНОВЛЕНИЕ ПАРТИИ ---
-# Файл user://autosave.json: см. scripts/save_manager.gd. В headless и в автотесте запись отключена.
-func _save_enabled() -> bool:
-	return SaveManager.enabled() and not is_auto_test and replay == null and net == null
-
-func _autosave() -> void:
-	if not _save_enabled() or not _game_started or game_over or players.size() < 2:
-		return
-	SaveManager.write(_serialize_state())
-
-func _serialize_state() -> Dictionary:
-	var d: Dictionary = state.to_dict()
-	d["save_version"] = SaveManager.SAVE_VERSION
-	d["mode"] = game_mode
-	d["ai_difficulty"] = ai_difficulty
-	d["seed"] = game_seed
-	d["rng_rules"] = rng_rules.state_text()
-	d["rng_choices"] = rng_choices.state_text()
-	d["auto_draft"] = _auto_draft
-	d["decisions"] = decision_log.entries.duplicate(true) if decision_log.complete else null
-	d["recent_events"] = feed.recent_events.slice(maxi(0, feed.recent_events.size() - RECENT_SAVED)).duplicate(true)
-	return d
-
-# Восстановить состояние из словаря (уже проверенного SaveManager.validate). Числа из JSON — float, приводим к int.
-func _restore_state(d: Dictionary) -> void:
-	game_over = false
-	victory.overlay.visible = false
-	game_mode = str(d.get("mode", "hotseat"))
-	# номер партии и положение в потоках случайности; в старых сохранениях их нет — берём новый номер
-	var saved_seed: int = int(d.get("seed", 0))
-	_seed_game(saved_seed if saved_seed != 0 else _random_seed())
-	if d.has("rng_rules") and d.has("rng_choices"):
-		rng_rules.restore(str(d["rng_rules"]))
-		rng_choices.restore(str(d["rng_choices"]))
-	_auto_draft = bool(d.get("auto_draft", false))
-	var saved_decisions: Variant = d.get("decisions")
-	decision_log = DecisionLog.from_entries(saved_decisions if saved_decisions is Array else [])
-	decision_log.complete = saved_decisions is Array
-	ai_difficulty = "novice" if str(d.get("ai_difficulty", "")) == "novice" else "experienced"
-	onboarding.reset()
-	_clear_traps()
-	var left_route: Array[Vector2] = _build_route(path_p1_node)
-	var right_route: Array[Vector2] = _build_route(path_p2_node)
-	players = []
-	for pd in d["players"]:
-		var base: String = str(pd.get("base_name", "Синий Л"))
-		var sprite: Sprite2D = map_layers.sprite_for_color(base)
-		var left: bool = str(pd["side"]) == "left"
-		var p := PlayerState.new(base, str(pd["side"]), sprite, left_route if left else right_route, Vector2(-TOKEN_SPREAD, 0) if left else Vector2(TOKEN_SPREAD, 0))
-		p.apply_dict(pd)
-		p.sprite.global_position = p.route[p.step] + p.offset
-		map_layers.make_actor(p)
-		players.append(p)
-	for t in d["traps"]:
-		_spawn_trap(int(t["step"]), int(t["owner_idx"]), str(t["type"]))
-	_reset_turn_state()
-	state.apply_dict(d) # остальное состояние: пул, ход и его фаза, счётчики, журнал баланса
-	feed.recent_events.clear()
-	for e in d.get("recent_events", []):
-		feed.recent_events.append({"turn": int(e.get("turn", 0)), "text": str(e.get("text", ""))})
-	feed.refresh()
-	status_label.text = ""
-	cards.card_sig = ["", ""]
-	cards.card_active = [-1, -1]
-
-# Продолжить партию из сохранения: без драфта и вступления
-func _continue_game(d: Dictionary) -> void:
-	is_busy = true
-	_restore_state(d)
-	print("=== ПАРТИЯ ВОССТАНОВЛЕНА (ход %d) ===" % turn_count)
-	cam.view_mode = cam.ZONE_ALL
-	cam.view_zone(cam.zone_of(players[current_turn].step), Vector2.INF, 0.0)
-	_game_started = true
-	is_busy = false
-	_prepare_turn_ui()
-
-# --- ХОД ИИ (режим «Против ИИ») ---
-# Бот ходит как игрок: сила героя, артефакты, бросок. Каждое действие объявляется в статусе и
-# предваряется паузой 0.6–0.9 с, чтобы человек успевал следить. Решения принимает BotAI.
-func _ai_take_turn() -> void:
-	if _ai_turn_running or game_over or is_auto_test or replay != null or players.size() < 2:
-		return
-	var idx: int = current_turn
-	var p: PlayerState = players[idx]
-	if not p.is_ai or is_busy or is_modal_open:
-		return
-	_ai_turn_running = true
-	is_busy = true
-	_set_main_buttons_disabled(true)
-	if turn_phase == TurnPhase.POST_MOVE: # партия восстановлена после движения бота
-		_ai_turn_running = false
-		await _ai_finish_turn()
-		return
-	if p.skip_turns == 0:
-		await _ai_actions(idx)
-	if game_over:
-		_ai_turn_running = false
-		is_busy = false
-		_prepare_turn_ui()
-		return
-	if p.skip_turns > 0:
-		status_label.text = I18n.t("ai.skips")
-		await _show_skip_toast(p)
-	else:
-		status_label.text = I18n.t("ai.rolls")
-		await _ai_pause()
-	_ai_turn_running = false
-	await do_command({"c": "turn"})
-
-# Сила героя и артефакты бота (до броска или после движения)
-func _ai_actions(idx: int) -> void:
-	var p: PlayerState = players[idx]
-	if BotAI.should_use_hero(self, idx):
-		status_label.text = I18n.t("ai.power") % GameData.hero_ability(p.hero_id)
-		await _ai_pause()
-		await do_command({"c": "hero", "p": idx})
-	for aid in BotAI.artifacts_to_play(self, idx):
-		if game_over:
-			break
-		if not (aid in p.artifacts) or not _artifact_block_reason(idx, aid).is_empty():
-			continue
-		status_label.text = I18n.t("ai.plays") % GameData.artifact_name(aid)
-		await _ai_pause()
-		await do_command({"c": "artifact", "p": idx, "id": aid})
-		if p.fixed_roll > 0 and turn_phase == TurnPhase.PRE_ROLL: # «Мантия»: число назначено, сразу идём
-			break
-
-# Фаза после движения у бота: доиграть карты и завершить ход
-func _ai_finish_turn() -> void:
-	is_busy = true
-	await _ai_actions(current_turn)
-	if game_over:
-		is_busy = false
-		_prepare_turn_ui()
-		return
-	await do_command({"c": "end"})
-
 # --- ОНБОРДИНГ ПЕРВОЙ ПАРТИИ ---
 
 # --- ВЫБОР ЦЕЛИ НА КАРТЕ ---
@@ -1680,148 +1014,3 @@ func _ai_finish_turn() -> void:
 # --- СВЕДЕНИЯ ОБ ИГРОКЕ ---
 
 # --- КРУПНЫЕ ФРАЗЫ И КОМБО ---
-
-# --- ЛИМИТ ВРЕМЕНИ НА ХОД ---
-func _turn_limit() -> int:
-	if net != null: # по сети лимит один для обоих и задан создателем комнаты
-		return int(net.options.get("turn", 45))
-	var sess: Node = _session()
-	return sess.turn_time_limit if sess != null else 45
-
-# Новый ход (или новый лимит в настройках) — полный запас времени
-func _sync_turn_timer() -> void:
-	var key: String = "%d:%d" % [_turn_number(), current_turn]
-	var limit: int = _turn_limit()
-	if key != _turn_timer_key or limit != _turn_timer_limit:
-		_turn_timer_key = key
-		_turn_timer_limit = limit
-		_turn_time_left = float(limit)
-
-# Относится ли сейчас таймер к партии: ход человека, есть лимит
-func _timer_applies() -> bool:
-	return _turn_limit() > 0 and _game_started and not game_over and not is_auto_test and replay == null \
-		and players.size() == 2 and not players[current_turn].is_ai and not _is_remote(current_turn)
-
-func _should_tick_turn_timer() -> bool:
-	if onboarding.popup != null: # пока игрок читает подсказку, время не идёт
-		return false
-	if not _timer_applies() or _turn_timed_out or _intro_active or (net == null and overlay_layer.get_child_count() > 0):
-		return false
-	if DisplayServer.get_name() == "headless" and not force_timer_in_tests:
-		return false
-	# в окне — только если оно адресовано ходящему; анимации и чужие реакции время не тратят
-	if is_modal_open:
-		return _modal_who == current_turn or (net != null and pause_menu.is_open) # по сети меню паузы время не останавливает
-	return not is_busy
-
-func _tick_turn_timer(real_dt: float) -> void:
-	if hud == null or overlay_layer == null:
-		return
-	var applies: bool = _timer_applies()
-	if applies:
-		_sync_turn_timer()
-	if _should_tick_turn_timer():
-		_turn_time_left -= real_dt
-		if _turn_time_left <= 0.0:
-			_on_turn_timeout()
-	# окно соперника: свой отсчёт, основной таймер ходящего в это время стоит
-	if _reaction_active() and _reaction_time_left > 0.0:
-		_reaction_time_left -= real_dt
-		if _reaction_time_left <= 0.0:
-			_on_reaction_timeout()
-	hud.set_turn_timer(_turn_time_left, float(_turn_limit()), _timer_applies() and not _skip_pending())
-	_refresh_modal_timer()
-	if _timeout_pending and not is_busy and not is_modal_open:
-		_run_timeout_action()
-
-func _on_turn_timeout() -> void:
-	_turn_time_left = 0.0
-	_turn_timed_out = true
-	feed.push(I18n.t("timer.auto") % players[current_turn].display_name())
-	print("Время вышло: %s" % players[current_turn].display_name())
-	player_info.close()
-	cell_hints.close()
-	if not _turn_executing:
-		_timeout_pending = true
-	if pause_menu.is_open: # только по сети: соперник ждёт, меню и открытые из него окна закрываются
-		for ov in overlay_layer.get_children():
-			if ov.has_signal("closed"):
-				ov.emit_signal("closed")
-		if is_modal_open and overlay_layer.get_child_count() == 0:
-			_modal_selected.emit("resume")
-	elif is_modal_open and _modal_who == current_turn:
-		_modal_selected.emit(_modal_timeout_call.call())
-
-# Ходящий пропускает этот ход: статичный остаток времени в плашке не показываем
-func _skip_pending() -> bool:
-	if _auto_skip_running:
-		return true
-	return turn_phase == TurnPhase.PRE_ROLL and not _turn_executing and players[current_turn].skip_turns > 0
-
-func _start_reaction_timer() -> void:
-	_reaction_timer_limit = DRAFT_PICK_LIMIT if _in_draft else minf(REACTION_TIME_LIMIT, float(_turn_limit()))
-	_reaction_time_left = _reaction_timer_limit
-
-# Открыто окно живого не ходящего игрока (в том числе во время хода ИИ).
-# В драфте партии по сети то же окно выбора своего героя или артефакта: на него есть DRAFT_PICK_LIMIT.
-func _reaction_active() -> bool:
-	if _turn_limit() <= 0 or game_over or is_auto_test or _intro_active or overlay_layer.get_child_count() > 0:
-		return false
-	if DisplayServer.get_name() == "headless" and not force_timer_in_tests:
-		return false
-	if _in_draft:
-		return net != null and is_modal_open and _modal_who >= 0 and not _is_remote(_modal_who)
-	if not _game_started:
-		return false
-	return is_modal_open and _modal_who >= 0 and _modal_who != current_turn and not _is_ai_player(_modal_who)
-
-# Пропускается только эта реакция: ход текущего игрока продолжается
-func _on_reaction_timeout() -> void:
-	_reaction_time_left = 0.0
-	var who_name: String = players[_modal_who].display_name()
-	if _in_draft:
-		feed.push(I18n.t("timer.pick_over") % who_name)
-		print("Время на выбор вышло: %s" % who_name)
-	else:
-		feed.push(I18n.t("timer.react_over") % who_name)
-		print("Время реакции вышло: %s" % who_name)
-	_modal_selected.emit(_modal_timeout_call.call())
-
-func _refresh_modal_timer() -> void:
-	if _modal_timer_box == null:
-		return
-	var reaction: bool = _reaction_active()
-	var own: bool = is_modal_open and _modal_who == current_turn and _timer_applies()
-	_modal_timer_box.visible = reaction or own
-	if not _modal_timer_box.visible:
-		_show_screen_timer("", 0.0, false)
-		return
-	var left: float = _reaction_time_left if reaction else _turn_time_left
-	var total: float = _reaction_timer_limit if reaction else float(_turn_limit())
-	var secs: int = ceili(maxf(left, 0.0))
-	var alarm: bool = secs <= (5 if reaction and not _in_draft else 10)
-	var caption: String = I18n.t("timer.turn")
-	if reaction:
-		caption = I18n.t("timer.pick") if _in_draft else I18n.t("timer.react")
-	_modal_timer_label.text = "%s: %d:%02d" % [caption, secs / 60, secs % 60]
-	_modal_timer_label.add_theme_color_override("font_color", Color("#FF5040") if alarm else Color("#F9D87E"))
-	_modal_timer_bar.color = Color("#E5372A") if alarm else Color("#E6B34A")
-	_modal_timer_bar.anchor_right = clampf(left / total, 0.0, 1.0)
-	_show_screen_timer(_modal_timer_label.text, left / total, alarm)
-
-# Те же время и полоска на полноэкранных экранах выбора героя и артефакта (они закрывают обычное окно целиком)
-func _show_screen_timer(text: String, fraction: float, alarm: bool) -> void:
-	if modal.hero_select != null:
-		modal.hero_select.set_timer(text, fraction, alarm)
-	if modal.artifact_select != null:
-		modal.artifact_select.set_timer(text, fraction, alarm)
-
-# Автоход: до броска — бросок и движение (без POST_MOVE), после движения — конец хода
-func _run_timeout_action() -> void:
-	_timeout_pending = false
-	if game_over:
-		return
-	if turn_phase == TurnPhase.POST_MOVE:
-		await do_command({"c": "end"})
-	else:
-		do_command({"c": "turn"})

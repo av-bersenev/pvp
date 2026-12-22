@@ -23,7 +23,7 @@ func on_portrait_pressed(player_idx: int, only_artifacts: bool = false) -> void:
 		return
 	if board._intro_active or board.is_modal_open or board.victory.overlay.visible:
 		return
-	var can_act: bool = player_idx == board.current_turn and not board.players[player_idx].is_ai and not board._is_remote(player_idx) \
+	var can_act: bool = player_idx == board.current_turn and not board.players[player_idx].is_ai and not board.online.is_remote(player_idx) \
 		and not (board.is_busy or board.game_over or board.is_auto_test or board.replay != null or board._auto_skip_running)
 	if can_act:
 		open(player_idx, only_artifacts)

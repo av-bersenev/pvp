@@ -87,21 +87,21 @@ func ask(title: String, desc: String, options: Array, highlights: Array, who: in
 	var grid: bool = highlights.any(func(h): return h["kind"] == "trap")
 	if board.is_auto_test:
 		await board.get_tree().create_timer(0.15).timeout
-		return board._bot_answer(about, title, options, who)
+		return board.ai_player.bot_answer(about, title, options, who)
 	if board._is_ai_player(who):
-		var ai_value: Variant = board._bot_answer(about, title, options, who)
-		await board._ai_announce_choice(title, options, ai_value)
+		var ai_value: Variant = board.ai_player.bot_answer(about, title, options, who)
+		await board.ai_player.announce(title, options, ai_value)
 		return ai_value
 	if not board.test_choices.is_empty():
-		return board._bot_answer(about, title, options, who)
-	if board._turn_timed_out and who == board.current_turn:
+		return board.ai_player.bot_answer(about, title, options, who)
+	if board.timer.timed_out and who == board.current_turn:
 		return "__cancel__"
 
 	board.player_info.close()
 	board.cell_hints.close()
 	board._modal_who = who
-	board._modal_timeout_call = func() -> Variant: return "__cancel__"
-	board._start_reaction_timer()
+	board.timer.answer_on_timeout = func() -> Variant: return "__cancel__"
+	board.timer.start_reaction_timer()
 	board.is_modal_open = true
 	board._set_main_buttons_disabled(true)
 	choice = highlights
