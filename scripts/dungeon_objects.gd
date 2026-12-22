@@ -28,17 +28,18 @@ const CATAPULT_CELL: int = 53
 const BALLISTA_CELL: int = 75
 
 # id друга → место и масштаб в его пикселях поля 1407×2048 (game / game_scale из placement.json)
+const MOB_GROW: float = 1.35 # мобы крупнее, чем у друга: на общем виде были мелкими (список 22.12, Г5)
 const UNITS: Dictionary = {
 	"ThreadSpider": {"pos": Vector2(675, 1237), "scale": 0.4}, # паучок на нити; не чудище «Паук» из логова 44–47
-	"BlueMage": {"pos": Vector2(731, 1334), "scale": 0.36},
-	"WallEyes": {"pos": Vector2(780, 1298), "scale": 0.413},
-	"Bat": {"pos": Vector2(724, 1506), "scale": 0.406},
-	"LowerEyes": {"pos": Vector2(729, 1604), "scale": 0.406},
+	"BlueMage": {"pos": Vector2(731, 1334), "scale": 0.36 * MOB_GROW, "nudge": Vector2(0, -10)},
+	"WallEyes": {"pos": Vector2(780, 1298), "scale": 0.413 * MOB_GROW},
+	"Bat": {"pos": Vector2(724, 1506), "scale": 0.406 * MOB_GROW},
+	"LowerEyes": {"pos": Vector2(729, 1604), "scale": 0.406 * MOB_GROW},
 	"Sword": {"pos": Vector2(800, 1581), "scale": 0.412},
-	"Catapult53": {"pos": Vector2(1361, 1542), "scale": 0.45},
-	"Ballista75": {"pos": Vector2(159, 1841), "scale": 0.57},
-	"FlyingBook": {"pos": Vector2(304, 1825), "scale": 0.41},
-	"FinishCup": {"pos": Vector2(1303, 1958), "scale": 0.52, "nudge": Vector2(16, 0)}, # nudge — сдвиг в мире: без него левая ручка кубка заходит на кружок клетки 90
+	"Catapult53": {"pos": Vector2(1361, 1542), "scale": 0.8, "nudge": Vector2(-84, 24)},
+	"Ballista75": {"pos": Vector2(159, 1841), "scale": 1.18, "nudge": Vector2(12, -6)},
+	"FlyingBook": {"pos": Vector2(304, 1825), "scale": 0.5, "nudge": Vector2(85, -25)},
+	"FinishCup": {"pos": Vector2(1303, 1958), "scale": 0.52, "nudge": Vector2(16, -45)}, # nudge — сдвиг в мире: без него левая ручка кубка заходит на клетку 90
 }
 # где у друга лежит спрайт внутри узла-обёртки (учтено смещение рисунка в кадре механизма)
 const CATAPULT_OFFSET := Vector2(-35, -11)

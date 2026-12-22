@@ -9,7 +9,7 @@ const RING := preload("res://assets/shaders/hero_ring.gdshader")
 const OUTLINE := preload("res://assets/shaders/hero_outline.gdshader")
 const FADE: float = 0.25 # с, переход свечения при смене хода
 const PULSE_SPEED: float = 4.15
-const RADIUS: float = 34.0 # горизонтальный радиус кольца в единицах мира
+const RADIUS: float = 42.0 # горизонтальный радиус кольца в единицах мира
 const PAD: float = 0.08 # поле вокруг кадра под контур, доля кадра
 
 var team: Color = Color.WHITE

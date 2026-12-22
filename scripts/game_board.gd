@@ -12,6 +12,7 @@ const CHOICES_SEED_SALT: int = 0x2545F4914F6CDD1D # разводит два по
 const WORLD_W: float = 1080.0
 const TOTAL_H: float = 2979.0 * WORLD_W / 2048.0 # 1570.96 — высота единой карты PvP_Map.png в мире
 const MOUNTAIN_H: float = 1692.0 * WORLD_W / 2048.0 # 892.27 — Y стыка Горы и Подземелья
+const HEAD_ROOM: float = 95.0 # запас над картой (рисунок полей MapMargin): герой и стрелка на верхней клетке 19 справа видны целиком
 const DUNGEON_H: float = TOTAL_H - MOUNTAIN_H # 678.69
 const START_OVERHANG: float = 24.0 # «СТАРТ» слегка нависает над стыком: зона «Гора» захватывает его целиком
 const ZONE_ZOOM: float = 1.6 # крупность камеры на зоне
@@ -275,7 +276,7 @@ func _ready() -> void:
 	auto_test_button.text = I18n.t("dev.autotest")
 	if _session() != null:
 		_session().language_changed.connect(_on_language_changed)
-	_camera_to(Vector2(WORLD_W / 2.0, TOTAL_H / 2.0), _fit_zoom(), 0.0)
+	_camera_to(_zone_rect(ZONE_ALL).get_center(), _fit_zoom(), 0.0)
 	
 	roll_button.pressed.connect(_on_roll_button_pressed)
 	auto_test_button.pressed.connect(_on_auto_test_button_pressed)
@@ -2220,8 +2221,8 @@ func _circle_points(radius: float, count: int = 24) -> PackedVector2Array:
 		pts.append(Vector2(cos(a), sin(a)) * radius)
 	return pts
 
-# Клетка 90 (Финиш): белый круг с ободом и подпись. Кубок — большой живой (DungeonObjects, Партия 21.12) стоит рядом;
-# без его листов на круге рисуется маленький процедурный кубок
+# Клетка 90 (Финиш): только подпись. Кубок — большой живой (DungeonObjects, Партия 21.12) стоит рядом;
+# без его листов рисуется маленький процедурный кубок
 func _build_finish_marker() -> void:
 	finish_marker = Node2D.new()
 	finish_marker.name = "FinishMarker"
@@ -2230,16 +2231,6 @@ func _build_finish_marker() -> void:
 	var big_cup: bool = ArtAssets.world_texture(DungeonObjects.CUP_FILE) != null
 	var gold := Color(1.0, 0.82, 0.15)
 	var dark := Color(0.45, 0.3, 0.0)
-	var disc := Polygon2D.new()
-	disc.polygon = _circle_points(27.0, 32)
-	disc.color = Color(1, 1, 1, 0.85)
-	finish_marker.add_child(disc)
-	var ring := Line2D.new()
-	ring.points = _circle_points(27.0, 32)
-	ring.closed = true
-	ring.width = 4.0
-	ring.default_color = dark
-	finish_marker.add_child(ring)
 	if not big_cup:
 		# чаша, ножка и основание кубка
 		for shape in [
@@ -2440,10 +2431,10 @@ func _zone_title(step: int) -> String:
 
 func _zone_rect(zone: String) -> Rect2:
 	if zone == ZONE_MOUNTAIN:
-		return Rect2(0, 0, WORLD_W, MOUNTAIN_H + START_OVERHANG)
+		return Rect2(0, -HEAD_ROOM, WORLD_W, MOUNTAIN_H + START_OVERHANG + HEAD_ROOM)
 	if zone == ZONE_DUNGEON:
 		return Rect2(0, MOUNTAIN_H, WORLD_W, DUNGEON_H)
-	return Rect2(0, 0, WORLD_W, TOTAL_H)
+	return Rect2(0, -HEAD_ROOM, WORLD_W, TOTAL_H + HEAD_ROOM)
 
 # Масштаб, при котором весь стол помещается в окно
 func _fit_zoom() -> float:
@@ -2460,7 +2451,7 @@ func _clamped_center(target: Vector2, rect: Rect2, zoom: float) -> Vector2:
 	# зона ниже окна: не показывать пустоту за краем поля
 	var world: Rect2 = _zone_rect(ZONE_ALL)
 	if world.size.y > half.y * 2.0:
-		c.y = clampf(c.y, half.y, world.size.y - half.y)
+		c.y = clampf(c.y, world.position.y + half.y, world.end.y - half.y)
 	return c
 
 func _camera_to(pos: Vector2, zoom: float, duration: float = 0.9) -> void:

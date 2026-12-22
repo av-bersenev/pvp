@@ -22,8 +22,8 @@ void fragment(){
     for(int i=0;i<12;i++){
         float a=float(i)*0.5235987756;
         vec2 d=vec2(cos(a),sin(a))*delta;
-        inner=max(inner,coverage(p+d*mix(0.75,1.55,strength)));
-        outer=max(outer,coverage(p+d*mix(1.60,2.7,strength)));
+        inner=max(inner,coverage(p+d*mix(0.75,2.3,strength)));
+        outer=max(outer,coverage(p+d*mix(1.60,3.7,strength)));
     }
     float light=smoothstep(0.12,0.8,inner);
     vec3 ink=mix(vec3(0.015,0.033,0.08),team.rgb,light*mix(0.62,1.0,strength));

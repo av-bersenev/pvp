@@ -488,7 +488,7 @@ func _process(delta: float) -> void:
 	_highlight.instant = fast_mode
 	_highlight.ring_on = show_ground_ring and fx_ground
 	_highlight.outline_on = not _fx_masked and not (_anim.animation in SMOKE_ANIMS)
-	if is_stunned or has_shield or has_guard or has_shadow or _flash_a > 0.0:
+	if is_active or is_stunned or has_shield or has_guard or has_shadow or _flash_a > 0.0:
 		queue_redraw()
 		_over.queue_redraw()
 
@@ -524,6 +524,8 @@ func _draw_ellipse(c: Vector2, r: Vector2, color: Color, filled: bool, width: fl
 func _draw_over(o: Node2D) -> void:
 	var tall: bool = uses_sprites()
 	var c := Vector2(0, -42.0 if tall else MEDAL_Y)
+	if is_active and visible: # стрелка над героем, чей сейчас ход
+		_draw_turn_arrow(o, Vector2(0, (-96.0 if tall else -52.0) - (12.0 if is_stunned else 0.0) + 4.0 * sin(_time * 4.0)))
 	var shield_r: float = 40.0 if tall else 34.0
 	var guard_r: float = 44.0 if tall else 38.0
 	if has_shadow:
@@ -546,6 +548,15 @@ func _draw_over(o: Node2D) -> void:
 	if _flash_a > 0.0:
 		o.draw_circle(c, _flash_r, Color(_flash_color, _flash_a * 0.5))
 		o.draw_arc(c, _flash_r, 0.0, TAU, 40, Color(_flash_color, _flash_a), 3.0, true)
+
+# Стрелка вниз цвета игрока с тёмным ободом; at — остриё
+func _draw_turn_arrow(o: Node2D, at: Vector2) -> void:
+	var pts := PackedVector2Array([Vector2(0, 0), Vector2(-14, -15), Vector2(-6, -15), Vector2(-6, -27), Vector2(6, -27), Vector2(6, -15), Vector2(14, -15)])
+	for i in pts.size():
+		pts[i] += at
+	o.draw_colored_polygon(pts, _highlight.team)
+	pts.append(pts[0])
+	o.draw_polyline(pts, Color(0.02, 0.03, 0.08), 3.0, true)
 
 func _draw_star(o: Node2D, at: Vector2, r: float, color: Color) -> void:
 	var pts := PackedVector2Array()

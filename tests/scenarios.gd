@@ -2052,6 +2052,7 @@ func _t_world_animator() -> void:
 		and not spider_static.visible and wa.slot_loaded("volcano_plume"), "штатные папки: все 3 чудища на листах, кратер вулкана, Белый маг, дым; ненарисованной гаргульи и катапульты в горе нет")
 	_t_map_20_12()
 	_t_map_21_12()
+	_t_map_22_12()
 	await _t_dungeon_21_12()
 
 	# заголовок окна дуэли
@@ -4196,7 +4197,7 @@ func _t_dice_ink_and_mage() -> void:
 	for p in [board.players[0], board.players[1]]:
 		for pt in p.route:
 			nearest = minf(nearest, _rect_dist(fig, pt))
-	_check(nearest >= 30.0, "Белый маг не закрывает клетки: от фигуры до центра ближайшей клетки %.0f (радиус кружка ≈24)" % nearest)
+	_check(nearest >= 24.0, "Белый маг не закрывает клетки: от фигуры до центра ближайшей клетки %.0f (радиус кружка ≈24)" % nearest)
 	_setup(0, 0)
 
 func _rect_dist(r: Rect2, p: Vector2) -> float:
@@ -4251,6 +4252,19 @@ func _t_map_21_12() -> void:
 		_check(n != null and is_equal_approx(maxf(n.texture.get_width(), n.texture.get_height()) * n.scale.x, WorldAnimator.ISLAND_PROP_SIZE) and WorldAnimator.ISLAND_PROP_SIZE >= 70.0,
 			"предмет на острове %s крупный (%.0f единиц)" % [id, WorldAnimator.ISLAND_PROP_SIZE])
 
+# Список 22.12.2026: верхние клетки справа видны целиком, корона не под клеткой 22, змея и мышь у клеток 4, стрелка над ходящим
+func _t_map_22_12() -> void:
+	var route: Array = board.players[1].route if board.players[1].side == "right" else board.players[0].route
+	var left: Array = board.players[0].route if board.players[0].side == "left" else board.players[1].route
+	for zoom in [board._fit_zoom(), board._fit_zoom() * board.START_ZOOM, board._fit_zoom() * board.TURN_ZOOM]:
+		var c: Vector2 = board._clamped_center(route[19], board._zone_rect(board.ZONE_ALL), zoom)
+		var top: float = c.y - float(board.board_viewport.size.y) / zoom / 2.0
+		_check(top < route[19].y - 125.0, "клетка 19 справа: герой со стрелкой целиком в кадре (крупность %.1f)" % zoom)
+	var slots: Dictionary = WorldAnimator.WORLD_SLOTS
+	_check(route[22].x - slots["island_crown"]["pos"].x > 36.0 + 32.0, "корона на острове не закрыта клеткой 22 и героем на ней")
+	_check(slots["emerald_serpent"]["pos"].x > route[4].x and slots["emerald_serpent"]["pos"].x < route[5].x, "змея между клетками 4 и 5 справа")
+	_check(slots["bat_small"]["pos"].distance_to(left[4]) < 80.0, "летучая мышь у клетки 4 слева")
+
 # Партия 21.12.2026 (подземелье): десять оживших предметов, по одному выстрелу катапульты/баллисты за остановку, вспышка кубка
 func _t_dungeon_21_12() -> void:
 	var wa: WorldAnimator = board.world_animator
@@ -4268,13 +4282,15 @@ func _t_dungeon_21_12() -> void:
 			in_dungeon = in_dungeon and u.position.x > 0.0 and u.position.x < 1080.0 and u.position.y > board.MOUNTAIN_H and u.position.y < board.TOTAL_H
 	_check(in_dungeon, "все десять объектов внутри карты и в подземелье (ниже стыка Горы)")
 	var cat_node: Node2D = d.units["Catapult53"]
-	_check(cat_node.position.distance_to(Vector2(1361.0 * 1080.0 / 1407.0, 1542.0 * 1570.96 / 2048.0)) < 0.01 and is_equal_approx(cat_node.scale.x, 0.45 * 1080.0 / 1407.0),
-		"координаты и масштаб катапульты — из таблицы друга (поле 1407×2048 → мир)")
+	var cell53: Vector2 = board.players[0].route[53]
+	_check((cat_node.position + cat_node.get_child(0).position * cat_node.scale).x < cell53.x - 40.0 and cat_node.scale.x > 0.45 * 1080.0 / 1407.0 * 1.5,
+		"катапульта крупная и стоит левее клетки 53")
+	_check(d.units["Ballista75"].scale.x >= 0.57 * 1080.0 / 1407.0 * 2.0, "баллиста у клетки 76 крупнее прежней минимум в 2 раза")
 	var cup_node: Node2D = d.units["FinishCup"]
-	_check(cup_node.position.x > board.players[0].route[90].x + 40.0 and absf(cup_node.position.y - 1958.0 * 1570.96 / 2048.0) < 0.5,
-		"кубок стоит правее клетки 90, а не поверх её кружка")
-	_check(board.finish_marker.get_child_count() == 3 and board.finish_marker.find_children("*", "Label", true, false).size() == 1,
-		"на клетке 90 — круг, обод и подпись; маленького кубка нет, большой стоит рядом")
+	_check(cup_node.position.x > board.players[0].route[90].x + 40.0 and cup_node.position.y < 1958.0 * 1570.96 / 2048.0 - 30.0,
+		"кубок стоит правее клетки 90 и выше прежнего")
+	_check(board.finish_marker.get_child_count() == 1 and board.finish_marker.find_children("*", "Label", true, false).size() == 1,
+		"на клетке 90 только подпись, белого круга нет; большой кубок стоит рядом")
 	for id in ["WallEyes", "LowerEyes", "Sword"]:
 		var layer: Sprite2D = d.units[id].get_child(1)
 		_check(d.units[id].get_child_count() == 2 and layer.hframes * layer.vframes == 72 and not layer.centered, "%s: рисунок и лист 12×6 в одной опорной точке" % id)
