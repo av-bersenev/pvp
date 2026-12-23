@@ -63,6 +63,18 @@ const KING_ATTACK_GROW: float = 1.1 # Король Бездны и так во �
 const KING_FEET: float = 147.0 # от центра кадра до низа его фигуры, px листа
 var shared_route: Array[Vector2] = []
 var _time: float = 0.0
+# Король Бездны в покое: кадры листа idle — 0 глаза закрыты, 1 и 2 взгляд в стороны, 3 хохот
+const KING_GLANCE: float = 1.0 # раз в секунду переводит взгляд
+const KING_BLINK: float = 0.12
+const KING_BLINK_CHANCE: float = 0.3 # иногда моргает, когда переводит взгляд
+const KING_LAUGH_MIN: float = 10.0 # пауза между приступами смеха, секунд
+const KING_LAUGH_MAX: float = 20.0
+const KING_LAUGH: Array = [[3, 0.32], [0, 0.12], [3, 0.32], [0, 0.12], [3, 0.4]] # «ха-ха-ха»: кадр и сколько держится
+var _king_look: int = 1
+var _king_glance_in: float = KING_GLANCE
+var _king_blink: float = 0.0
+var _king_laugh_in: float = randf_range(KING_LAUGH_MIN, KING_LAUGH_MAX)
+var _king_laugh_t: float = -1.0 # сколько уже смеётся; меньше нуля — не смеётся
 var _monsters: Dictionary = {} # id -> {node, base_pos, base_scale, anim: AnimatedSprite2D, phase, attacking}
 var _slot_nodes: Dictionary = {} # id -> Node2D (спрайт слота)
 var _slot_base: Dictionary = {} # id -> Vector2
@@ -141,6 +153,31 @@ func _on_monster_anim_finished(mid: String) -> void:
 	var a: AnimatedSprite2D = e.get("anim", null)
 	if a != null and is_instance_valid(a) and a.animation == "attack":
 		a.play("idle")
+
+# Кадр покоя Короля Бездны через delta секунд настоящего времени
+func king_frame(delta: float) -> int:
+	if _king_laugh_t >= 0.0:
+		_king_laugh_t += delta
+		var t: float = _king_laugh_t
+		for part in KING_LAUGH:
+			if t < part[1]:
+				return part[0]
+			t -= part[1]
+		_king_laugh_t = -1.0
+		_king_laugh_in = randf_range(KING_LAUGH_MIN, KING_LAUGH_MAX)
+		_king_glance_in = KING_GLANCE
+		return _king_look
+	_king_laugh_in -= delta
+	if _king_laugh_in <= 0.0:
+		_king_laugh_t = 0.0
+		return KING_LAUGH[0][0]
+	_king_blink -= delta
+	_king_glance_in -= delta
+	if _king_glance_in <= 0.0:
+		_king_glance_in += KING_GLANCE
+		_king_look = 3 - _king_look
+		_king_blink = KING_BLINK if randf() < KING_BLINK_CHANCE else 0.0
+	return 0 if _king_blink > 0.0 else _king_look
 
 func monster_uses_sprites(mid: String) -> bool:
 	return _monsters.has(mid) and _monsters[mid]["anim"] != null
@@ -363,6 +400,9 @@ func _process(delta: float) -> void:
 		if e["attacking"]:
 			continue
 		var visual: Node2D = e["anim"] if e["anim"] != null else e["node"]
+		if mid == "abyss_king" and e["anim"] != null and e["anim"].animation == "idle" and e["anim"].sprite_frames.get_frame_count("idle") >= 4:
+			e["anim"].pause()
+			e["anim"].frame = king_frame(delta / maxf(Engine.time_scale, 0.01)) # от скорости анимаций не зависит
 		if e["anim"] == null: # статичная картинка: дыхание и лёгкое покачивание у каждого чудища в своей фазе
 			var k: float = sin(_time * 1.6 + e["phase"])
 			visual.scale = e["base_scale"] * Vector2(1.0 - 0.012 * k, 1.0 + 0.03 * k)

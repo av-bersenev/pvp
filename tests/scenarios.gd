@@ -4085,6 +4085,24 @@ func _t_polish_1217() -> void:
 	var king_anim: AnimatedSprite2D = wa._monsters["abyss_king"]["anim"]
 	var frame_bottom: float = king_anim.position.y + (339.0 - 192.0) * king_anim.scale.y
 	_check(frame_bottom > pit.position.y and frame_bottom < pit.end.y, "низ фигуры короля (%.0f) внутри полосы переднего слоя" % frame_bottom)
+	# Король Бездны: взгляд раз в секунду, смех раз в 10–20 секунд
+	var laughs: Array[float] = []
+	var glances: int = 0
+	var prev: int = wa.king_frame(0.0)
+	var look: int = prev
+	var end_at: float = 0.0
+	for i in 36000: # десять минут по 1/60 с
+		var fr: int = wa.king_frame(1.0 / 60.0)
+		if fr == 3 and prev != 3 and i / 60.0 - end_at > 2.0:
+			laughs.append(i / 60.0 - end_at)
+		if fr == 3:
+			end_at = i / 60.0
+		if fr in [1, 2] and fr != look:
+			glances += 1
+			look = fr
+		prev = fr
+	_check(laughs.size() >= 28 and laughs.slice(1).all(func(g): return g >= 9.9 and g <= 20.2), "Король Бездны смеётся раз в 10–20 с (за 10 минут %d раз)" % laughs.size())
+	_check(glances >= 500 and glances <= 600, "Король Бездны переводит взгляд раз в секунду (за 10 минут %d раз)" % glances)
 	# вулкан в жерле
 	var volcano: Dictionary = WorldAnimator.WORLD_SLOTS["volcano_vent"]
 	var corner: Vector2 = volcano["pos"] - Vector2(volcano["frame"]) * float(volcano["size"]) / 512.0 / 2.0
