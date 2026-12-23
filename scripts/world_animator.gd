@@ -58,6 +58,9 @@ var props: Node2D # MapProps
 var monsters_root: Node2D # DungeonMonsters (создан сценой)
 var left_route: Array[Vector2] = []
 const ATTACK_LIFT: float = 26.0 # на сколько чудище привстаёт в атаке
+const ATTACK_GROW: float = 1.22 # во сколько раз вырастает в атаке
+const KING_ATTACK_GROW: float = 1.1 # Король Бездны и так во весь пролёт: растёт меньше
+const KING_FEET: float = 147.0 # от центра кадра до низа его фигуры, px листа
 var shared_route: Array[Vector2] = []
 var _time: float = 0.0
 var _monsters: Dictionary = {} # id -> {node, base_pos, base_scale, anim: AnimatedSprite2D, phase, attacking}
@@ -164,10 +167,13 @@ func play_monster_attack(mid: String, target_pos: Vector2) -> void:
 	if a != null and a.sprite_frames.has_animation("attack"):
 		hold = clampf(a.sprite_frames.get_frame_count("attack") / a.sprite_frames.get_animation_speed("attack") / ArtifactFX.PACE - 0.2, 0.2, 1.0)
 	var lunge: Vector2 = home + (target_pos - home).limit_length(24.0) - Vector2(0, ATTACK_LIFT)
-	if mid == "abyss_king": # низ его фигуры спрятан за краем ямы: вверх нельзя, иначе виден срез
-		lunge = home + Vector2(clampf(target_pos.x - home.x, -14.0, 14.0), 4.0)
+	var grow: float = ATTACK_GROW
+	if mid == "abyss_king": # низ его фигуры спрятан за краем ямы: растёт от ямы вверх, низ остаётся на месте
+		grow = KING_ATTACK_GROW
+		var feet: float = KING_FEET * home_scale.y if a != null else 0.0
+		lunge = home + Vector2(clampf(target_pos.x - home.x, -14.0, 14.0), 4.0 - feet * (grow - 1.0))
 	tw.tween_property(visual, "position", lunge, 0.2).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tw.parallel().tween_property(visual, "scale", home_scale * 1.22, 0.2)
+	tw.parallel().tween_property(visual, "scale", home_scale * grow, 0.2)
 	tw.tween_interval(hold)
 	tw.tween_property(visual, "position", home, 0.28)
 	tw.parallel().tween_property(visual, "scale", home_scale, 0.28)

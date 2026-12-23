@@ -42,9 +42,9 @@ const RESTITUTION := 0.72
 const WALL_FRICTION := 0.9 # касательная скорость после удара о край
 const DAMP_FLIGHT := 0.6 # затухание exp(-k·dt) в полёте
 const DAMP_SETTLE := 16.0 # к концу докатывания (k растёт линейно за SETTLE_TIME): кубик плавно встаёт
-const ROLL_TIME_MIN := 1.15
-const ROLL_TIME_MAX := 1.30
-const MAX_ROLL_TIME := 1.55 # предохранитель: бросок никогда не затягивается
+const ROLL_TIME_MIN := 1.35
+const ROLL_TIME_MAX := 1.50
+const MAX_ROLL_TIME := 1.75 # предохранитель: бросок никогда не затягивается
 const SETTLE_TIME := 0.35 # последние секунды: кадры 21..31, грань выходит наверх
 const STEP := 1.0 / 120.0 # фиксированный шаг симуляции (одинаковый в плане и на экране)
 const IMPACT_MIN_SPEED := 140.0 # слабее — без искр и тряски
@@ -53,6 +53,7 @@ const FRAMES := 32
 const TUMBLE_FROM := 6 # кадры 0..5 исходника — кубик ещё влетает в кадр сверху (бросок «из руки»), их не показываем
 const TUMBLE_TO := 20
 const SETTLE_FROM := 21
+const EXTRA_SPINS := 2 # лишние обороты в полёте: листы других граней, выпавшая — только на последнем обороте
 # --- «сок» ---
 const SQUASH_NORMAL := 0.84
 const SQUASH_TANGENT := 1.14
@@ -130,6 +131,7 @@ class DieView extends RefCounted:
 	var squash: Node2D
 	var sprite: Node2D # AnimatedSprite2D (dice_ink) или FallbackDie
 	var value: int = 1
+	var spins: Array[int] = [] # чью грань крутить на каждом обороте; последняя — выпавшая
 	var squash_t: float = 1.0 # 0 — только что ударился, ≥1 — форма восстановлена
 	var squash_ang: float = 0.0
 	var tilt: float = 0.0
@@ -270,6 +272,9 @@ func _make_stage(title: String, accent: Color) -> Control:
 func _make_die(stage: Control, value: int) -> DieView:
 	var d := DieView.new()
 	d.value = clampi(value, 1, 6)
+	for i in EXTRA_SPINS:
+		d.spins.append(posmod(d.value - 1 + randi_range(1, 5), 6) + 1)
+	d.spins.append(d.value)
 	d.root = Node2D.new()
 	d.root.name = "Die"
 	d.glow = GlowDisc.new()
@@ -465,6 +470,7 @@ func _roll(stage: Control, dice: Array) -> void:
 		d.sprite.rotation = 0.0
 		d.squash.scale = Vector2.ONE
 		if d.sprite is AnimatedSprite2D:
+			_show_face(d.sprite, d.value)
 			(d.sprite as AnimatedSprite2D).frame = FRAMES - 1
 		else:
 			(d.sprite as FallbackDie).set_value(d.value)
@@ -503,17 +509,29 @@ func _roll_over(stage: Control, d: DieView, value: int) -> void:
 	sprite.rotation = 0.0
 	d.root.position = from + Vector2(side * ROLL_OVER_PATH, 0)
 
+# Лист нужной грани; нет файла — остаётся прежний
+func _show_face(sprite: AnimatedSprite2D, face: int) -> void:
+	var frames: SpriteFrames = ArtAssets.dice_frames(face)
+	if frames != null and sprite.sprite_frames != frames:
+		sprite.sprite_frames = frames
+		sprite.animation = "roll"
+
 func _update_die(d: DieView, b: Dictionary, flight_len: float, t: float, total: float, dt: float) -> void:
 	d.root.position = b["pos"]
 	var settle_at: float = total - SETTLE_TIME
 	# кадры: кувыркание по пройденному пути, на докатывании — плавный выход на грань
 	var frame: int
+	var face: int = d.value
 	if t < settle_at:
-		frame = TUMBLE_FROM + roundi((TUMBLE_TO - TUMBLE_FROM) * clampf(b["path"] / flight_len, 0.0, 1.0))
+		var turn: float = clampf(b["path"] / flight_len, 0.0, 1.0) * d.spins.size()
+		var lap: int = mini(int(turn), d.spins.size() - 1)
+		face = d.spins[lap]
+		frame = TUMBLE_FROM + roundi((TUMBLE_TO - TUMBLE_FROM) * (turn - lap))
 	else:
 		var u: float = clampf((t - settle_at) / SETTLE_TIME, 0.0, 1.0)
 		frame = SETTLE_FROM + floori((FRAMES - 1 - SETTLE_FROM) * ease(u, 0.6) + 0.0001)
 	if d.sprite is AnimatedSprite2D:
+		_show_face(d.sprite, face)
 		(d.sprite as AnimatedSprite2D).frame = clampi(frame, 0, FRAMES - 1)
 	elif t < settle_at and Engine.get_process_frames() % 4 == 0:
 		(d.sprite as FallbackDie).set_value(randi_range(1, 6))

@@ -1,6 +1,6 @@
 # Трекер арта и звука для друга (`docs/ART_AND_AUDIO.md`)
 
-Единый локальный трекер всей графики (нейросети / ChatGPT) и аудио (бесплатные библиотеки CC0 + нейросети) для игры **«ПвП: Портал в Подземелье»** (RU + EN). Зеркало в Notion с 2026-12-20 на паузе.
+Единый локальный трекер всей графики (нейросети / ChatGPT) и аудио (бесплатные библиотеки CC0 + нейросети) для игры **«ПвП: Портал в Подземелье»** (RU + EN). Краткая копия — в Notion (сверена 2026-12-23), главный — этот файл.
 
 - **Кто рисует / собирает звук:** друг.
 - **Кто ставит ТЗ другу, упаковывает спрайт-листы, проверяет файлы и подключает их в игру:** Claude Code (проверяет файлы в `assets/incoming/` — стиль, выравнивание кадров, прозрачность, размеры, вес, отсутствие текста/рамок и лицензию CC0 для аудио; даёт вердикт «принять / что перерисовать»).
@@ -212,10 +212,10 @@
 
 ## Сводный трекер волн
 
-### Волны 1–3 — Портреты, HUD, 17/18 артефактов, 3 чудища (`[x] В игре`)
+### Волны 1–3 — Портреты, HUD, 20/20 артефактов, 3 чудища (`[x] В игре`)
 - **Волна 1:** `hero_{charlie,jane,fatih,chuck,skyron,richard}.png`, `token_{blue,red}.png` — `[x]`
-- **Волна 2:** `icon_{die,menu,settings,zoom_in,zoom_out}.png`, `parchment_frame.png`, `app_icon.png` — `[x]` (`menu_bg.png` опционально `[ ]`)
-- **Волна 3:** 20/20 `art_*.png` (2026-12-21; Кукла Вуду и Гарпун клана Ветвей подключены с правилами), 3 `monster_{spider,ashborn,abyss_king}.png` — `[x]`, 3 бонусных в резерве `v1.1+`
+- **Волна 2:** `icon_{die,menu,settings,zoom_in,zoom_out}.png`, `parchment_frame.png`, `app_icon.png` — `[x]` (фон меню — партия 20.12.2026)
+- **Волна 3:** 20/20 `art_*.png` (2026-12-21; Кукла Вуду и Гарпун клана Ветвей подключены с правилами), 3 `monster_{spider,ashborn,abyss_king}.png` — `[x]` (бывший резерв — Кукла Вуду, Гарпун и Шлем сомнений — весь в игре)
 
 ---
 
@@ -224,7 +224,7 @@
 *Зачем пилот:* проверили реальный стиль и пропорции на карте — **героические пропорции (не чиби!)** приняты как эталон.
 *Сдача:* сетка **2×2 (`1024×1024`)** для 4 кадров, **3×2 (`1536×1024`)** для 6 кадров (или отдельные PNG), героические пропорции в полный рост (не чиби), ракурс **вправо / 3/4 вправо**, без текста и теней. В игру упаковываем `tools/pack_spritesheet.gd` в `256×256` на кадр (`assets/art/characters/`).
 - `[x]` `hero_charlie_idle.png` — покой/дыхание (**4 кадра**, 5–6 FPS, цикл)
-- `[ ]` `hero_charlie_run.png` — бег вправо (**6 кадров** 3×2, 10–12 FPS, цикл) — *ждём от друга*
+- `[ ]` `hero_charlie_run.png` — бег вправо, в игре **временный** лист из 6 кадров; *ждём от друга 8 кадров на прозрачном фоне*
 - `[x]` `hero_charlie_action.png` — боевой разворот с оскалом «Сторожевого пса» (**4 кадра**, 9–10 FPS)
 - `[x]` `hero_charlie_hit.png` — удар чудища/ловушки → 4-й кадр оглушён (**4 кадра**, 8 FPS)
 
@@ -251,11 +251,11 @@
 - **Покадровые (сетки 2×2 = 4 кадра → полоска PNG RGBA, 12 шт.):**
   - Вулкан: заменён 2026-12-23 на `obj_volcano_vent_anim.webp`; раньше `obj_volcano_plume_idle.png` — 16 из 48 кадров исходника, кадр `256×192`, полоска `4096×192`, 8 FPS (2026-12-16-01)
   - Призванный скелет Скайрона (`256×256` кадр, 2026-12-16-01): `[x]` `npc_skeleton_shadow_spawn.png` (8 к., 14 FPS), `[x]` `npc_skeleton_shadow_idle.png` (5 к., 6 FPS, цикл), `[x]` `npc_skeleton_shadow_despawn.png` (8 к., 14 FPS) — живой скелет вместо значка ловушки на карте и на диораме
-  - 8 миньонов Горы (`256×256` / `192×192` кадр): `[ ]` `npc_mountain_troll_idle.png`, `[ ]` `npc_bat_small_idle.png`, `[ ]` `npc_gargoyle_idle.png`, `[x]` `npc_white_mage_idle.png` (**итоговый лист друга 2026-12-17:** `npc_white_mage_idle_grid (1).png`, 4×3 кадра `256×256` на прозрачном фоне, `pack_spritesheet.gd --grid=4x3 --raw`; полоска `3072×256`, `7 × 0.65` FPS, тень-овал под ступнями; склон над клетками 17–18 левой ветки, тап — «?»; 2026-12-16-02), `[ ]` `npc_crimson_mystic_idle.png`, `[ ]` `npc_pink_drake_idle.png`, `[ ]` `npc_pink_imp_idle.png`, `[ ]` `npc_emerald_serpent_idle.png`
-  - Механизмы и дым (`256×256` кадр): `[ ]` `obj_catapult_left_anim.png`, `[ ]` `obj_catapult_right_anim.png`, `[ ]` `obj_smoke_puff_anim.png`
+  - 8 миньонов Горы (`256×256` / `192×192` кадр): `[x]` `npc_mountain_troll_idle.png`, `[x]` `npc_bat_small_idle.png`, `[ ]` `npc_gargoyle_idle.png`, `[x]` `npc_white_mage_idle.png` (**итоговый лист друга 2026-12-17:** `npc_white_mage_idle_grid (1).png`, 4×3 кадра `256×256` на прозрачном фоне, `pack_spritesheet.gd --grid=4x3 --raw`; полоска `3072×256`, `7 × 0.65` FPS, тень-овал под ступнями; склон над клетками 17–18 левой ветки, тап — «?»; 2026-12-16-02), `[x]` `npc_crimson_mystic_idle.png`, `[ ]` `npc_pink_drake_idle.png`, `[ ]` `npc_pink_imp_idle.png`, `[x]` `npc_emerald_serpent_idle.png`
+  - Механизмы и дым (`256×256` кадр): `[x]` `obj_catapult_left_anim.png` (клетки 53 и 16 справа), `[x]` `obj_ballista_anim.png` (75 и 13 слева; вместо `obj_catapult_right_anim.png`), `[x]` `obj_smoke_puff_anim.png`
 - **Статичные 1-кадровые PNG RGBA (оживляются кодом/шейдерами в 60 FPS, 11 шт.):**
-  - Гора: `[ ]` `obj_portal_vortex.png` (`384×384`), опц. `[ ]` `obj_watchtower.png` (`256×256`), 6 эмблем островов (`192×192`): `[ ]` `prop_island_{sword,bow,shield,skull,crown,grimoire}.png`
-  - Подземелье и ловушки (без текста!): `[ ]` `obj_dungeon_torch.png` (`192×192`), `[ ]` `obj_finish_cup.png` (`384×384`), `[ ]` `trap_skeleton.png` (`192×192`), `[ ]` `trap_joker.png` (`192×192`)
+  - Гора: `[x]` вихрь портала (`obj_portal_vortex_anim.png`), опц. `[ ]` `obj_watchtower.png` (`256×256`), 6 эмблем островов (`192×192`): `[x]` `prop_island_{sword,bow,shield,skull,crown,grimoire}.png`
+  - Подземелье и ловушки (без текста!): `[ ]` `obj_dungeon_torch.png` (`192×192`), `[x]` `obj_finish_cup.png` (`384×384`), скелет — живой (выше), `[ ]` `trap_joker.png` (`192×192`)
 
 ---
 

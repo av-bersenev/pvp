@@ -3772,7 +3772,7 @@ func _t_ui_v2() -> void:
 	var sl: Label = board.status_label
 	_check(sl.autowrap_mode == TextServer.AUTOWRAP_WORD_SMART and not sl.clip_text and sl.text_overrun_behavior == TextServer.OVERRUN_NO_TRIMMING
 		and sl.get_theme_font_size("font_size") == 30, "плашка события: перенос строк, без многоточия, 30 px")
-	_check(is_equal_approx(DiceOverlay.DIE_SCALE * ArtAssets.DICE_FRAME, 281.6) and is_equal_approx(DiceOverlay.HOLD_TURN, 0.8) and is_equal_approx(DiceOverlay.HOLD_DUEL, 1.2) and DiceOverlay.MAX_ROLL_TIME <= 1.55, "кубик ≈282 px, бросок не дольше 1.55 с, удержание 0.8 / 1.2 с")
+	_check(is_equal_approx(DiceOverlay.DIE_SCALE * ArtAssets.DICE_FRAME, 281.6) and is_equal_approx(DiceOverlay.HOLD_TURN, 0.8) and is_equal_approx(DiceOverlay.HOLD_DUEL, 1.2) and DiceOverlay.MAX_ROLL_TIME <= 1.75, "кубик ≈282 px, бросок не дольше 1.75 с, удержание 0.8 / 1.2 с")
 
 	# в быстром режиме паузы мгновенны
 	var t0: int = Time.get_ticks_msec()
@@ -4298,12 +4298,12 @@ func _t_dice_ink_and_mage() -> void:
 	for k in 30:
 		var plan: Dictionary = DiceOverlay.plan_roll(1, arena)
 		var e: Dictionary = plan["end"][0]
-		inside = inside and inner.has_point(e["pos"]) and plan["total"] >= 1.15 and plan["total"] <= 1.30
+		inside = inside and inner.has_point(e["pos"]) and plan["total"] >= 1.35 and plan["total"] <= 1.50
 		var v0: float = (plan["start"][0]["vel"] as Vector2).length()
 		inside = inside and v0 >= DiceOverlay.SPEED_MIN and v0 <= DiceOverlay.SPEED_MAX and plan["start"][0]["vel"].y < 0.0
 		if e["hits"] >= 1 and e["hits"] <= 2:
 			singles_ok += 1
-	_check(inside, "одиночный бросок: вверх 1400–1750 px/s, 1.15–1.30 с, кубик остаётся в арене")
+	_check(inside, "одиночный бросок: вверх 1400–1750 px/s, 1.35–1.50 с, кубик остаётся в арене")
 	_check(singles_ok >= 28, "одиночный бросок бьётся о края 1–2 раза (%d/30)" % singles_ok)
 	var duels_ok: int = 0
 	var no_overlap: bool = true
@@ -4350,7 +4350,8 @@ func _t_dice_ink_and_mage() -> void:
 	var roll_ms: int = Time.get_ticks_msec() - t0
 	_check(lr.get("frames", []) == [31] and lr["wall_hits"][0] >= 1 and inner.has_point(lr["end"][0]) and lr["moved"] > 300.0,
 		"бросок: отскок от края (%d), остановка внутри арены, последний кадр 31 — грань" % (lr["wall_hits"][0] if lr.has("wall_hits") and not lr["wall_hits"].is_empty() else -1))
-	_check(roll_ms >= 1000 and roll_ms <= 1900, "полёт и докатывание ~1.15–1.30 с (%d мс)" % roll_ms)
+	_check(die.get_child(1).get_child(0).sprite_frames == ArtAssets.dice_frames(4), "после лишних оборотов кубик лежит выпавшей гранью")
+	_check(roll_ms >= 1200 and roll_ms <= 2100, "полёт и докатывание ~1.35–1.50 с (%d мс)" % roll_ms)
 	await process_frame
 	var result: Label = stage.get_meta("result") if stage != null and stage.has_meta("result") else null
 	_check(result != null and result.text == "= 4" and result.get_theme_font_size("font_size") == 46, "после остановки — плашка итога «= 4», 46 px")
