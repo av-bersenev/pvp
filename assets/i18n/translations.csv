@@ -258,7 +258,6 @@ mark.skeleton,СК,SK
 mark.joker,ДЖ,JK
 mark.finish,ФИНИШ,FINISH
 log.shield_art,Щит героя отражает «%s»!,Hero's Shield blocks “%s”!
-fx.block,БЛОК,BLOCKED
 react.rod,Жезл чёрного короля: отменить «%s»,Black King's Rod: cancel “%s”
 react.shield,Щит героя: отразить «%s»,Hero's Shield: block “%s”
 react.pass,Пропустить,Pass
@@ -549,12 +548,9 @@ block.harpoon_guard, [Сторожевой пёс не пускает вперё
 chip.voodoo,Кукла Вуду,Voodoo
 note.voodoo,У врага артефактов: %d — в его ход он их не сыграет,The enemy holds %d artifact(s) — they cannot play them next turn
 note.harpoon,"Вы на кл. %d, враг на кл. %d — поменяетесь местами","You are on cell %d, the enemy on cell %d — you will swap"
-phrase.forward,ВПЕРЁД %d,FORWARD %d
-phrase.back,НАЗАД %d,BACK %d
-phrase.skip,ПРОПУСК ХОДА,SKIP A TURN
-phrase.skips,ПРОПУСК ×%d,SKIP ×%d
 phrase.cancel,ХОД ОТМЕНЁН,TURN CANCELLED
-phrase.ban,АРТЕФАКТЫ ПОД ЗАПРЕТОМ,ARTIFACTS BANNED
+phrase.block,ЩИТ,SHIELD
+phrase.ban,БЕЗ АРТЕФАКТОВ,NO ARTIFACTS
 phrase.die_up,+1 К БРОСКАМ,+1 TO ROLLS
 phrase.die_down,−1 К БРОСКАМ,−1 TO ROLLS
 phrase.reroll,ПЕРЕБРОС,REROLL

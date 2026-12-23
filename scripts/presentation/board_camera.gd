@@ -240,6 +240,10 @@ func clamped_center(target: Vector2, rect: Rect2, zoom: float) -> Vector2:
 			c.y = clampf(c.y, from, to)
 	return c
 
+# Камера сама едет к новому виду (подъезд к герою, возврат)
+func is_flying() -> bool:
+	return _tween != null and _tween.is_valid() and _tween.is_running()
+
 func move_to(pos: Vector2, zoom: float, duration: float = 0.9) -> void:
 	if _tween != null and _tween.is_valid():
 		_tween.kill()

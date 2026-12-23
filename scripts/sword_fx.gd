@@ -38,6 +38,9 @@ static func hero_arrive(step_count: int) -> float:
 static func total_time(step_count: int) -> float:
 	return tip_time(step_count) + 1.37
 
+func _enter_tree() -> void:
+	add_to_group("artifact_show") # крупные фразы ждут конца показа (BoardShows.on_stage)
+
 # parent — SubViewport поля; heroes — узел героев (затемнение кладётся прямо под него);
 # cells — центры клеток от стартовой до конечной включительно
 func start(host: Node, parent: Node, heroes: Node, cells: Array[Vector2]) -> void:

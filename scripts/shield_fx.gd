@@ -50,7 +50,6 @@ func start(host: Node, heroes: Node, victim: Vector2, source: Vector2, with_arro
 		sound_at(0.18, "pull")
 		sound_at(0.865, "release")
 		sound_at(1.098 + _late, "shards")
-	at(1.41 + _late, _announce)
 	sound_at(1.45 + _late, "success")
 	sound_at(2.07 + _late, "fade")
 	_tick()
@@ -85,12 +84,6 @@ func _impact() -> void:
 	var tw := flash.create_tween()
 	tw.tween_property(flash, "modulate:a", 0.0, 0.5)
 	tw.tween_callback(flash.queue_free)
-
-func _announce() -> void:
-	var text: Label = label(I18n.t("fx.block"), _center + Vector2(0, -78))
-	var tw := text.create_tween()
-	tw.tween_interval(1.25)
-	tw.tween_property(text, "modulate:a", 0.0, 0.3)
 
 func _tick() -> void:
 	set_dim(0.61, 0.0, 0.29, 2.14 + _late, 2.95 + _late)

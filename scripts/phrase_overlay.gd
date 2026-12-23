@@ -1,36 +1,49 @@
 class_name PhraseOverlay
 extends Control
-# Крупные фразы на поле: что случилось с героем («НАЗАД 4», «ПРОПУСК ХОДА ×2») и комбо хода под ней.
-# Простой вид до работы дизайнера (docs/BACKLOG.md, Д3 и Д4): всё оформление — в _build(), тексты — phrase.* в переводах.
-# Ничего не ждёт и не перехватывает нажатия: игра идёт дальше, фразы показываются по очереди.
+# Крупные рисованные фразы на поле: что случилось с героем («−2 КЛЕТКИ», «−1 ХОД») и комбо хода над ней.
+# Рисунки художника — InkFX от 23.12.2026: если есть готовая картинка с теми же словами, берётся она, иначе InkPhrase
+# собирает надпись из её деталей. Тексты — phrase.* в переводах.
+# Ничего не ждёт и не перехватывает нажатия. Чтобы не закрывать анимацию, фраза выходит после эффекта (held)
+# и встаёт на свободном месте поля: снизу или сверху, где нет героев.
 
-const SHOW: float = 1.15 # сколько видна последняя фраза
-const SHOW_QUEUED: float = 0.6 # то же, если за ней стоит следующая
+const SHOW: float = 1.5 # сколько видна последняя фраза
+const SHOW_QUEUED: float = 0.85 # то же, если за ней стоит следующая
 const FADE: float = 0.22
-const PLACE: float = 0.7 # высота на поле: ниже героя, который при приближении стоит посередине
+const GRACE: float = 0.12 # эффект может начаться чуть позже самого события: даём ему успеть
+const WIDTH: float = 0.72 # не шире этой доли поля
+const HEIGHT: float = 0.24 # и не выше этой
 const RAMPAGE_FROM: int = 4 # с этого комбо — «НЕУДЕРЖИМО»
-const SILENT: Array[String] = ["double", "block"] # эффект сам пишет результат: считаем, но фразу не повторяем
-const TINT: Dictionary = {1: Color("#8BE36B"), -1: Color("#FF6A55"), 0: Color("#F9D87E")}
+const SILENT: Array[String] = ["double"] # эффект сам пишет результат: считаем, но фразу не повторяем
+# готовые картинки (слова на них русские): вид, число, комбо → файл
+const PICTURES: Dictionary = {"skip:1:1": "lose_turn", "block:0:2": "shield", "forward:3:3": "forward", "back:3:3": "back"}
 
-var held: bool = false # идёт показ артефакта: фраза ждёт удара
+var held: bool = false # идёт показ, который фраза закрыла бы: ждём
+var yielding: bool = false # то же для фразы, которая уже на экране (отъезд камеры ей не мешает)
+var busy_areas: Callable # () -> Array[Rect2]: где на поле стоят герои
 var _queue: Array[Dictionary] = []
-var _box: VBoxContainer = null
+var _box: InkPhrase = null
+var _sparks: Array = [] # [направление, дальность, размер]
+var _item: Dictionary = {}
 var _age: float = 0.0
+var _wait: float = 0.0
+var _center := Vector2.ZERO
+var _fit: float = 1.0
 
 func _init() -> void:
 	name = "PhraseOverlay"
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 
-# Что написать крупно; пусто — фразы нет. total — сколько всего ходов герою теперь пропускать
-static func text_of(kind: String, amount: int, total: int = 0) -> String:
+# Что написать крупно; пусто — фразы нет
+static func text_of(kind: String, amount: int) -> String:
+	var n: int = absi(amount)
 	if kind in SILENT:
 		return ""
 	match kind:
 		"skip":
-			return I18n.t("phrase.skip") if maxi(amount, total) <= 1 else I18n.t("phrase.skips") % maxi(amount, total)
+			return "−%d %s" % [maxi(n, 1), I18n.word("plural.turn", maxi(n, 1)).to_upper()]
 		"forward", "back":
-			return I18n.t("phrase." + kind) % absi(amount)
+			return "%s%d %s" % ["+" if kind == "forward" else "−", n, I18n.word("plural.cell_acc", n).to_upper()]
 	return I18n.t("phrase." + kind)
 
 static func combo_text(combo: int) -> String:
@@ -38,11 +51,22 @@ static func combo_text(combo: int) -> String:
 		return ""
 	return I18n.t("phrase.rampage" if combo >= RAMPAGE_FROM else "phrase.combo") % combo
 
-func push(who: String, color: Color, kind: String, amount: int, total: int, combo: int) -> void:
-	var item := {"who": who, "color": color, "text": text_of(kind, amount, total), "tint": TINT[Fate.KINDS[kind]], "combo": combo}
-	if item["text"].is_empty() and combo < 2:
+static func picture_of(kind: String, amount: int, combo: int) -> String:
+	if I18n.locale() != "ru":
+		return ""
+	if kind == "skip":
+		amount = maxi(absi(amount), 1)
+	elif kind == "block":
+		amount = 0
+	return PICTURES.get("%s:%d:%d" % [kind, absi(amount), maxi(combo, 1)], "")
+
+func push(who: String, color: Color, kind: String, amount: int, combo: int) -> void:
+	var text: String = text_of(kind, amount)
+	if text.is_empty() and combo < 2:
 		return
-	_queue.append(item)
+	if is_idle():
+		_wait = GRACE
+	_queue.append({"who": who, "color": color, "text": text, "sign": Fate.KINDS[kind], "combo": combo, "picture": picture_of(kind, amount, combo)})
 
 func clear() -> void:
 	_queue.clear()
@@ -55,55 +79,83 @@ func _process(delta: float) -> void:
 	if _box != null:
 		_age += delta
 		var life: float = SHOW if _queue.is_empty() else SHOW_QUEUED
-		_box.scale = Vector2.ONE * (1.0 + 0.35 * (1.0 - smoothstep(0.0, 0.14, _age)))
-		_box.modulate.a = minf(smoothstep(0.0, 0.1, _age), 1.0 - smoothstep(life - FADE, life, _age))
-		_place()
+		if yielding: # начался новый эффект: фраза сразу гаснет и уступает ему место
+			_age = maxf(_age, life - FADE)
+		_animate(life)
 		if _age >= life:
 			_drop()
-	if _box == null and not held and not _queue.is_empty():
+	_wait = maxf(_wait - delta, 0.0)
+	if _box == null and not held and _wait <= 0.0 and not _queue.is_empty():
 		_build(_queue.pop_front())
 
 func _drop() -> void:
 	if _box != null:
 		_box.queue_free()
 		_box = null
+		queue_redraw()
 
 func _build(item: Dictionary) -> void:
+	_item = item
 	_age = 0.0
-	_box = VBoxContainer.new()
-	_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_box.add_theme_constant_override("separation", -6)
-	if not item["text"].is_empty():
-		_line(item["who"], 40, item["color"])
-		_line(item["text"], 104, item["tint"])
-	var combo: int = item["combo"]
-	if combo >= 2:
-		_line(combo_text(combo), 84 if combo >= RAMPAGE_FROM else 60, UITheme.GOLD_LIGHT)
+	_box = InkPhrase.new()
+	_box.setup(item["who"], item["color"], item["text"], combo_text(item["combo"]), item["sign"], item["picture"])
 	_box.modulate.a = 0.0
-	add_child(_box)
-	_place()
-
-func _line(text: String, font_size: int, color: Color) -> void:
-	var l: Label = UITheme.make_label(text, font_size, color, false)
-	l.add_theme_font_override("font", UITheme.bold_font())
-	l.add_theme_color_override("font_outline_color", UITheme.OUTLINE)
-	l.add_theme_constant_override("outline_size", roundi(font_size * 0.24))
-	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var wide: float = UITheme.bold_font().get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-	var room: float = _field().size.x - 60.0
-	if wide > room and room > 0.0: # длинная фраза на узком поле — мельче, но в одну строку
-		l.add_theme_font_size_override("font_size", floori(font_size * room / wide))
-	_box.add_child(l)
-
-func _place() -> void:
-	var field: Rect2 = _field()
-	_box.size = _box.get_combined_minimum_size()
 	_box.pivot_offset = _box.size * 0.5
-	_box.position = Vector2(field.get_center().x, field.position.y + field.size.y * PLACE) - _box.size * 0.5
+	add_child(_box)
+	var field: Rect2 = _field()
+	_fit = minf(field.size.x * WIDTH / _box.size.x, field.size.y * HEIGHT / _box.size.y)
+	_center = _free_place(field, _box.size * _fit)
+	_sparks.clear()
+	for i in 14 + mini(item["combo"], 5) * 5:
+		_sparks.append([Vector2.from_angle(i * 2.39996), 0.55 + 0.45 * absf(sin(i * 42.78)), 5.0 + 8.0 * absf(sin(i))])
 
-# Видимое поле: соседний SubViewportContainer карты
+# Снизу или сверху поля — там, где фраза меньше закрывает героев; поровну — снизу (эффекты чаще над головой)
+func _free_place(field: Rect2, box: Vector2) -> Vector2:
+	var areas: Array = busy_areas.call() if busy_areas.is_valid() else []
+	var best := Vector2.ZERO
+	var least: float = INF
+	for y in [field.end.y - box.y * 0.5 - 24.0, field.position.y + box.y * 0.5 + 24.0]:
+		var c := Vector2(field.get_center().x, y)
+		var covered: float = 0.0
+		for r in areas:
+			covered += Rect2(c - box * 0.5, box).intersection(r).get_area()
+		if covered < least - 1.0:
+			least = covered
+			best = c
+	return best
+
+# Появление рывком, у плохих событий — дрожь; потом медленно всплывает и гаснет
+func _animate(life: float) -> void:
+	var hit: float = sin(PI * clampf((_age - 0.05) / 0.2, 0.0, 1.0))
+	_box.scale = Vector2.ONE * _fit * (0.6 + 0.4 * smoothstep(0.0, 0.12, _age) + 0.08 * hit)
+	_box.modulate.a = minf(smoothstep(0.0, 0.1, _age), 1.0 - smoothstep(life - FADE, life, _age))
+	var shift := Vector2(hit * sin(_age * 90.0) * 7.0 if _item["sign"] < 0 else 0.0, -10.0 * _age)
+	_box.position = _center + shift - _box.size * 0.5
+	queue_redraw()
+
+# Искры разлетаются только вокруг самой фразы: вверх светлые звёздочки, вниз угольки
+func _draw() -> void:
+	if _box == null:
+		return
+	var k: float = clampf((_age - 0.05) / 0.6, 0.0, 1.0)
+	if k <= 0.0 or k >= 1.0:
+		return
+	var good: bool = _item["sign"] >= 0
+	var half: Vector2 = _box.size * _fit * 0.5
+	for s in _sparks:
+		var at: Vector2 = _center + s[0] * half * (0.5 + 0.65 * s[1] * (1.0 - pow(1.0 - k, 3.0))) + Vector2(0, (-26.0 if good else 26.0) * k)
+		var color := Color(Color("#FFF6C1") if good else Color("#FF7949"), (1.0 - k) * 0.9)
+		if good:
+			var star := PackedVector2Array()
+			for i in 8:
+				star.append(at + Vector2.from_angle(PI * i / 4.0) * s[2] * (0.24 if i % 2 else 1.0))
+			draw_colored_polygon(star, color)
+		else:
+			draw_line(at, at + s[0] * (26.0 * (1.0 - k) + 5.0), color, 3.0, true)
+
+# Свободное поле: карта без карточек игроков сверху и ленты снизу
 func _field() -> Rect2:
-	for c in get_parent().get_children():
-		if c is SubViewportContainer and c.visible:
-			return Rect2(c.position, c.size)
-	return Rect2(Vector2.ZERO, size)
+	var hud: Node = get_parent()
+	while hud != null and not hud.has_method("free_field"):
+		hud = hud.get_parent()
+	return hud.free_field() if hud != null else Rect2(Vector2.ZERO, size)

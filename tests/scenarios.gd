@@ -5089,9 +5089,15 @@ func _t_fate() -> void:
 	for lang in ["en", "ru"]:
 		TranslationServer.set_locale(lang)
 		for kind in Fate.KINDS:
-			var text: String = PhraseOverlay.text_of(kind, -4, 0)
+			var text: String = PhraseOverlay.text_of(kind, -4)
 			_check(text.is_empty() == (kind in PhraseOverlay.SILENT) and not text.begins_with("phrase."), "%s %s: «%s»" % [lang, kind, text])
-	_check(PhraseOverlay.text_of("back", -4) == "НАЗАД 4" and PhraseOverlay.text_of("skip", 1, 1) == "ПРОПУСК ХОДА" and PhraseOverlay.text_of("skip", 2, 5) == "ПРОПУСК ×5", "фразы: число клеток и всех пропусков")
+	_check(PhraseOverlay.text_of("back", -4) == "−4 КЛЕТКИ" and PhraseOverlay.text_of("forward", 5) == "+5 КЛЕТОК" and PhraseOverlay.text_of("skip", 1) == "−1 ХОД" and PhraseOverlay.text_of("skip", 2) == "−2 ХОДА", "фразы: число клеток и пропусков")
+	_check(PhraseOverlay.picture_of("back", -3, 3) == "back" and PhraseOverlay.picture_of("back", -3, 2).is_empty() and PhraseOverlay.picture_of("skip", 1, 0) == "lose_turn", "готовая картинка — только при точном совпадении слов")
+	for id in PhraseOverlay.PICTURES.values() + ["good_crest", "good_base", "good_wing", "bad_crest", "bad_base", "bad_wing"]:
+		_check(ResourceLoader.exists(InkPhrase.DIR + id + ".webp"), "рисунок надписи есть: " + id)
+	TranslationServer.set_locale("en")
+	_check(PhraseOverlay.text_of("skip", 2) == "−2 TURNS" and PhraseOverlay.picture_of("skip", 1, 1).is_empty(), "по-английски русских картинок нет")
+	TranslationServer.set_locale("ru")
 	_check(PhraseOverlay.combo_text(1).is_empty() and PhraseOverlay.combo_text(3) == "КОМБО ×3" and PhraseOverlay.combo_text(4) == "НЕУДЕРЖИМО ×4", "комбо: с двух, с четырёх — особая фраза")
 
 	# на экране: фраза ждёт удара, показывается одна за другой и убирается; в быстром режиме её нет
@@ -5106,16 +5112,31 @@ func _t_fate() -> void:
 		await process_frame
 	_check(board.phrases._box == null and board.phrases._queue.size() == 2, "фраза ждёт удара")
 	board.shows.marks_hold = false
-	var left: int = 20
+	var left: int = 90
 	while board.phrases._box == null and left > 0:
 		left -= 1
 		await process_frame
 	_check(board.phrases._box != null and board.phrases._queue.size() == 1, "после удара — первая фраза")
+	var spot := Rect2(board.phrases._center - board.phrases._box.size * board.phrases._fit * 0.5, board.phrases._box.size * board.phrases._fit)
+	_check(board.phrases._field().encloses(spot) and board.shows.hero_areas().all(func(r): return not r.intersects(spot)), "фраза внутри поля и не на героях (%s)" % spot)
 	var t: float = 0.0
 	while not board.phrases.is_idle() and t < 5.0:
 		await process_frame
 		t += root.get_process_delta_time()
 	_check(board.phrases.is_idle() and board.phrases.get_child_count() <= 1 and t < 3.0, "обе фразы показаны и убраны за %.1f с" % t)
+	# новый эффект на экране — фраза сразу уходит
+	board.ctx.impact(1, "back", -2)
+	left = 90
+	while board.phrases._box == null and left > 0:
+		left -= 1
+		await process_frame
+	board.shows.marks_hold = true
+	t = 0.0
+	while board.phrases._box != null and t < 3.0:
+		await process_frame
+		t += root.get_process_delta_time()
+	_check(board.phrases._box == null and t < 0.6, "фраза уступает место новому эффекту за %.1f с" % t)
+	board.shows.marks_hold = false
 	board.force_cinematic = false
 	_setup(40, 50)
 

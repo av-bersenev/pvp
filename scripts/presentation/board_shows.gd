@@ -281,8 +281,24 @@ func duel_dice(p_a: PlayerState, roll_a: int, p_b: PlayerState, roll_b: int, tit
 	if board.dice_overlay != null:
 		await board.dice_overlay.show_duel_roll(p_a.display_name(), board._token_color(p_a), roll_a, p_b.display_name(), board._token_color(p_b), roll_b, roll_a == roll_b, title)
 
+# Идёт показ, который крупная фраза закрыла бы: эффект артефакта, защита, кубики
+func on_stage() -> bool:
+	return marks_hold or _held or current_relic != null \
+		or (board.dice_overlay != null and not board.dice_overlay.is_idle()) \
+		or not board.get_tree().get_nodes_in_group("artifact_show").is_empty()
+
+# Где на экране поля стоят герои (вместе с табличкой пропусков над головой)
+func hero_areas() -> Array:
+	var out: Array = []
+	var view: Transform2D = board.board_viewport.get_canvas_transform()
+	var shift: Vector2 = board.board_viewport.get_parent().position # карта заходит под шапку
+	for p in board.players:
+		if p.token != null:
+			out.append(Rect2(shift + view * (p.token.sprite.global_position + Vector2(-45, -135)), Vector2(90, 165) * view.get_scale()))
+	return out
+
 func phrase(idx: int, kind: String, amount: int, combo: int) -> void:
 	if board._fast_mode() or board.phrases == null:
 		return
 	var p: PlayerState = board.players[idx]
-	board.phrases.push(GameData.hero_short(p.hero_id) if not p.hero_id.is_empty() else p.display_name(), UITheme.glow_color(board._token_color(p)), kind, amount, p.skip_turns, combo)
+	board.phrases.push(GameData.hero_short(p.hero_id) if not p.hero_id.is_empty() else p.display_name(), UITheme.glow_color(board._token_color(p)), kind, amount, combo)

@@ -27,6 +27,9 @@ var dim: Polygon2D
 var _host: Node
 var _events: Array = [] # [{t, call}]
 
+func _enter_tree() -> void:
+	add_to_group("artifact_show") # крупные фразы ждут конца показа (BoardShows.on_stage)
+
 # host — поле (переживает эффект и играет звуки); heroes — узел героев: затемнение и задний слой кладутся под него
 func setup(host: Node, heroes: Node, id: String) -> void:
 	_host = host

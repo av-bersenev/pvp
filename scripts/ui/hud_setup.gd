@@ -19,6 +19,7 @@ func build_overlays() -> void:
 	board.dice_overlay.free_field = board.cards.dice_field
 
 	board.phrases = PhraseOverlay.new()
+	board.phrases.busy_areas = board.shows.hero_areas
 	board.hud.get_board_overlay().add_child(board.phrases)
 
 func build_frame() -> void:

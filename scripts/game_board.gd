@@ -687,7 +687,8 @@ func _process(delta: float) -> void:
 	if players.size() < 2 or cards.names.size() < 2:
 		return
 	if phrases != null:
-		phrases.held = shows.marks_hold # фраза появляется с ударом
+		phrases.yielding = shows.on_stage()
+		phrases.held = phrases.yielding or cam.is_flying() # фраза выходит после эффекта, чтобы его не закрывать
 	hero_panel.refresh_slots()
 	map_layers.layout_tokens(delta)
 	map_layers.sync_actors()
