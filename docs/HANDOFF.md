@@ -7,7 +7,7 @@
 ## 2026-12-23 — Рисованные надписи InkFX: ходы, клетки, щит, комбо
 
 - **ID задачи:** `2026-12-23-02`
-- **Статус git:** локальный коммит в ветке `refactor/core`; не отправлено на GitHub и не выложено на сервер
+- **Статус git:** коммит в ветке `refactor/core`; отправлено на GitHub; на сервере версия `20261223-171441`
 - **Изменённые файлы:**
   - `scripts/phrase_overlay.gd`, `scripts/ink_phrase.gd`, `assets/shaders/ink_letters.gdshader` — новый вид фраз, выбор места и ожидание эффекта.
   - `tools/cut_ink_fx.gd`, `assets/art/fx/ink_words/` — картинки художника и детали рамок из них.
@@ -22,7 +22,7 @@
 ## 2026-12-23 — Партия файлов и список правок от 23 декабря
 
 - **ID задачи:** `2026-12-23-01`
-- **Статус git:** локальный коммит в ветке `refactor/core`; не отправлено на GitHub и не выложено на сервер
+- **Статус git:** коммит в ветке `refactor/core`; отправлено на GitHub; на сервере версия `20261223-171441`
 - **Изменённые файлы:**
   - `scripts/inventory_panel.gd`, `scripts/artifact_select.gd`, `scripts/ui/hero_panel.gd`, `player_info.gd`, `modal_window.gd` — новый инвентарь и выбор артефакта на клетке.
   - `scripts/hero_highlight.gd`, `scripts/hero_transfer.gd`, `assets/shaders/` — луч-подсветка и телепортация.
