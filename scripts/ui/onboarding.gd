@@ -1,7 +1,7 @@
 class_name Onboarding
 extends RefCounted
 # Обучение первой партии: разовые плашки-подсказки поверх карты.
-# Не появляются в автотесте, повторе, по сети и в headless (кроме force_onboarding_in_tests).
+# Не появляются в автотесте, повторе, по сети и в headless (кроме RunMode.allow("hints")).
 
 var board: Node2D # game_board.gd
 
@@ -12,7 +12,6 @@ const STEPS: Dictionary = {
 	"first_lair": ["hint.lair.title", "hint.lair.body"],
 }
 
-var force_in_tests: bool = false
 var popup: Control = null
 var current_step: String = "" # id открытой подсказки
 var seen: Dictionary = {} # id шага -> true в текущей партии
@@ -28,14 +27,14 @@ func _init(p_board: Node2D) -> void:
 func _possible() -> bool:
 	if board.is_auto_test or board.replay != null or board.game_over or board.net != null:
 		return false
-	return DisplayServer.get_name() != "headless" or force_in_tests
+	return RunMode.has("hints")
 
 func enabled() -> bool:
 	if not _possible():
 		return false
 	var sess: Node = board._session()
 	if sess == null:
-		return force_in_tests
+		return RunMode.forced("hints")
 	return not sess.onboarding_done
 
 func is_done() -> bool:

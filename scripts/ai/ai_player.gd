@@ -10,20 +10,12 @@ var bot_smart: bool = false # осмысленные боты (tests/autorun.gd)
 func _init(p_board: Node2D) -> void:
 	board = p_board
 
-# Ответ бота на окно выбора: сценарные ответы теста (test_choices), решение BotAI или случайный вариант.
+# Ответ бота на окно выбора: решение BotAI или случайный вариант.
 # who — индекс игрока, которому адресовано окно (-1 — не определён).
 func bot_answer(about: Dictionary, title: String, options: Array, who: int) -> Variant:
 	var valid: Array = options.filter(func(o): return not o.get("disabled", false) and not board._is_cancel(o.get("value")))
 	if valid.is_empty():
 		return null
-	if not board.test_choices.is_empty():
-		var want: Variant = board.test_choices.pop_front()
-		if board._is_cancel(want):
-			return want
-		for o in valid:
-			if typeof(o["value"]) == typeof(want) and o["value"] == want:
-				return want
-		print("ТЕСТ: ответ «%s» не найден среди вариантов окна «%s»" % [str(want), title])
 	var is_ai_player: bool = who >= 0 and who < board.players.size() and board.players[who].is_ai
 	if bot_smart or is_ai_player:
 		var smart: Variant = BotAI.pick(board, who, about, valid)

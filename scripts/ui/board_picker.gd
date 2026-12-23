@@ -82,7 +82,7 @@ func pick_trap_cell(player_idx: int, title: String, desc: String, from_cell: int
 	return await board._decide_board({"kind": "cell"}, title, desc, opts, marks, player_idx)
 
 # Выбор прямо на карте. Контракт тот же, что у _ask_modal: options/value, «__cancel__» — отмена.
-# Бот, автотест и сценарии (test_choices) отвечают без показа подсказки.
+# Бот и автотест отвечают без показа подсказки.
 func ask(title: String, desc: String, options: Array, highlights: Array, who: int, about: Dictionary = {}) -> Variant:
 	last_modal_options = options
 	last_board_highlights = highlights
@@ -94,8 +94,6 @@ func ask(title: String, desc: String, options: Array, highlights: Array, who: in
 		var ai_value: Variant = board.ai_player.bot_answer(about, title, options, who)
 		await board.ai_player.announce(title, options, ai_value)
 		return ai_value
-	if not board.test_choices.is_empty():
-		return board.ai_player.bot_answer(about, title, options, who)
 	if board.timer.timed_out and who == board.current_turn:
 		return "__cancel__"
 

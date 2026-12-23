@@ -49,7 +49,7 @@ func _run() -> void:
 	var link := NetSession.new()
 	root.add_child(link)
 	var sess: Node = root.get_node("GameSession")
-	OnlineSave.force_enabled = true # запомненная комната нужна для возврата в партию; файл у каждой стороны свой
+	RunMode.allow("online_save", true) # запомненная комната нужна для возврата в партию; файл у каждой стороны свой
 	OnlineSave.path = "user://test_online_%s_%s.json" % [_arg("room"), _arg("role")]
 	var rejoin: bool = not _arg("rejoin").is_empty()
 	var ok: bool = false

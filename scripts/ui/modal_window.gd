@@ -139,7 +139,7 @@ func build() -> void:
 	inventory.closed.connect(func(): answer("__cancel__"))
 	overlay.add_child(inventory)
 	
-	# Выход из драфта: отдельная кнопка вне options, чтобы не менять варианты выбора и test_choices
+	# Выход из драфта: отдельная кнопка вне options, чтобы не менять варианты выбора и ответы тестов
 	draft_recommend_button = UITheme.make_button(I18n.t("draft.recommended"), "gold", 30)
 	draft_recommend_button.set_meta("i18n_key", "draft.recommended")
 	draft_recommend_button.visible = false

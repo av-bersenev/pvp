@@ -1,5 +1,5 @@
 #!/bin/sh
-# Все проверки проекта одной командой: импорт, затем одновременно сценарии, два автопрогона
+# Все проверки проекта одной командой: импорт, затем одновременно сценарии, правила без сцены, два автопрогона
 # со случайными номерами партий (каждая ещё и повторяется по записи решений) и партии с постоянными
 # номерами, журнал которых сверяется с tests/golden/; одновременно с ними — онлайн (tools/test_net.sh).
 # Код выхода 0 — всё зелёное. Журналы лежат в $LOG_DIR (по умолчанию новая временная папка).
@@ -35,6 +35,7 @@ if [ "$failed" != 0 ]; then
 fi
 
 run scenarios --script res://tests/scenarios.gd &
+run rules --script res://tests/rules.gd &
 run autorun --script res://tests/autorun.gd -- --games=25 --replay &
 run autorun_ai --script res://tests/autorun.gd -- --games=10 --ai --replay &
 run hotseat --script res://tests/autorun.gd -- --games=20 --seed=1 --journal="$LOG_DIR/hotseat.txt" --trace="$LOG_DIR/hotseat.trace" --viewlog="$LOG_DIR/hotseat.view" &
@@ -43,7 +44,7 @@ run solo --script res://tests/autorun.gd -- --games=1 --seed=20 --journal="$LOG_
 { SKIP_IMPORT=1 LOG_DIR="$LOG_DIR" tools/test_net.sh >"$LOG_DIR/net.log" 2>&1; echo $? >"$LOG_DIR/net.code"; } &
 wait
 
-for name in scenarios autorun autorun_ai hotseat ai_novice solo net; do report "$name"; done
+for name in scenarios rules autorun autorun_ai hotseat ai_novice solo net; do report "$name"; done
 grep -E 'по сети|расхождение|FAIL' "$LOG_DIR/net.log"
 
 # последняя партия серии, сыгранная отдельно, обязана совпасть: иначе партию не повторить по номеру
@@ -87,7 +88,7 @@ for name in hotseat ai_novice; do
 		fi
 	fi
 done
-grep -hE '>>> СЦЕНАРИИ|>>> НОМЕРА|>>> ИТОГ|post_move|lair_escape' "$LOG_DIR"/scenarios.log "$LOG_DIR"/autorun.log "$LOG_DIR"/autorun_ai.log
+grep -hE '>>> СЦЕНАРИИ|БЕЗ СЦЕНЫ|>>> НОМЕРА|>>> ИТОГ|post_move|lair_escape' "$LOG_DIR"/scenarios.log "$LOG_DIR"/rules.log "$LOG_DIR"/autorun.log "$LOG_DIR"/autorun_ai.log
 grep -hE '  FAIL|!!! ИНВАРИАНТ' "$LOG_DIR"/*.log | head -20
 grep -hE 'SCRIPT ERROR' -A3 "$LOG_DIR"/*.log | head -20
 echo "Журналы: $LOG_DIR"

@@ -6,10 +6,9 @@ extends RefCounted
 
 const SAVE_VERSION: int = 1
 static var path: String = "user://autosave.json"
-static var force_enabled: bool = false # только для tests/scenarios.gd: проверка записи и чтения
 
 static func enabled() -> bool:
-	return force_enabled or DisplayServer.get_name() != "headless"
+	return RunMode.has("saves")
 
 static func exists() -> bool:
 	return enabled() and FileAccess.file_exists(path)

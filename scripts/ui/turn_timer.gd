@@ -9,7 +9,6 @@ const REACTION_TIME_LIMIT: float = 15.0 # на окно соперника: ре
 const DRAFT_PICK_LIMIT: float = 60.0 # на выбор героя или артефакта в драфте партии по сети
 
 var tick_ms: int = 0 # часы таймера хода в партии по сети
-var force_in_tests: bool = false
 var turn_left: float = 0.0
 var turn_key: String = "" # «номер хода:игрок», для которого заведён таймер
 var turn_limit_now: int = 0
@@ -61,7 +60,7 @@ func should_tick_turn_timer() -> bool:
 		return false
 	if not timer_applies() or timed_out or board._intro_active or (board.net == null and board.overlay_layer.get_child_count() > 0):
 		return false
-	if DisplayServer.get_name() == "headless" and not force_in_tests:
+	if not RunMode.has("timer"):
 		return false
 	# в окне — только если оно адресовано ходящему; анимации и чужие реакции время не тратят
 	if board.is_modal_open:
@@ -121,7 +120,7 @@ func start_reaction_timer() -> void:
 func reaction_active() -> bool:
 	if turn_limit() <= 0 or board.game_over or board.is_auto_test or board._intro_active or board.overlay_layer.get_child_count() > 0:
 		return false
-	if DisplayServer.get_name() == "headless" and not force_in_tests:
+	if not RunMode.has("timer"):
 		return false
 	if board._in_draft:
 		return board.net != null and board.is_modal_open and board._modal_who >= 0 and not board.online.is_remote(board._modal_who)

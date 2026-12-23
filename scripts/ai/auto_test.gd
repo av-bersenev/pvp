@@ -109,7 +109,7 @@ func stop() -> void:
 	board._apply_anim_speed()
 	board.auto_test_button.text = I18n.t("dev.start")
 	# в окне после финиша автотеста статистика открывается сразу; прогонам без окна она не нужна
-	if board.game_over and DisplayServer.get_name() != "headless":
+	if board.game_over and not RunMode.headless:
 		board.victory.overlay.visible = true
 	if not board.is_busy and not board.is_modal_open:
 		board.turn_screen.prepare()

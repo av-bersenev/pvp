@@ -2,14 +2,13 @@ class_name OnlineSave
 extends RefCounted
 # Запомненная сетевая партия (user://online_session.json): комната, своё место и ключ, номер партии и версия игры.
 # По ней можно вернуться после закрытой вкладки или перезапуска. Саму запись партии хранит сервер.
-# В headless-режиме (тесты) файла нет, пока tests не включат его (force_enabled) и не поменяют path.
+# В headless-режиме (тесты) файла нет, пока tests не включат его (RunMode.allow("online_save")) и не поменяют path.
 
 const MAX_AGE: int = 24 * 3600 # как долго сервер держит комнату без обращений
 static var path: String = "user://online_session.json"
-static var force_enabled: bool = false
 
 static func enabled() -> bool:
-	return force_enabled or DisplayServer.get_name() != "headless"
+	return RunMode.has("online_save")
 
 static func write(data: Dictionary) -> void:
 	if not enabled():

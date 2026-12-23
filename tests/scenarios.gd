@@ -5,12 +5,17 @@ extends SceneTree
 #   $GODOT --headless --path . --script res://tests/scenarios.gd
 # Код выхода 0 — все проверки прошли. Ошибки скриптов ищите grep'ом по SCRIPT ERROR.
 #
-# Приёмы: board.test_rolls — подмена значений кубика по порядку,
-#         board.test_choices — ответы на модальные окна по порядку (значение опции).
+# Приёмы: dice.rolls — подмена значений кубика по порядку (tests/core/scripted_rng.gd),
+#         person.answers — ответы на модальные окна по порядку, значения вариантов (tests/core/scripted_player.gd;
+#         в режиме человека он нажимает на клетки в настоящем выборе на карте),
+#         RunMode.allow — включить анимации, таймер, подсказки, запись файлов, которые без окна молчат.
 
+const ScriptedRng = preload("res://tests/core/scripted_rng.gd")
 const TEST_TIME_SCALE: float = 40.0
 
 var board: Node
+var dice := ScriptedRng.new()
+var person: AiPlayer
 var p0 # игрок 0 (всегда ходит первым в сценариях)
 var p1
 var failed: int = 0
@@ -34,8 +39,8 @@ func _setup(s0: int, s1: int) -> void:
 	board.current_turn = 0
 	board.turn_cancelled = false
 	board._reset_turn_state()
-	board.test_rolls.clear()
-	board.test_choices.clear()
+	dice.rolls.clear()
+	person.answers.clear()
 	board._clear_traps()
 	board._reset_match_stats()
 	board.ai_difficulty = "experienced"
@@ -62,12 +67,12 @@ func _setup(s0: int, s1: int) -> void:
 		p.hero_uses = 1
 
 func _rolls(values: Array) -> void:
-	board.test_rolls.clear()
+	dice.rolls.clear()
 	for v in values:
-		board.test_rolls.append(v)
+		dice.rolls.append(v)
 
 func _choices(values: Array) -> void:
-	board.test_choices = values.duplicate()
+	person.answers = values.duplicate()
 
 func _give(player_idx: int, aid: String) -> void:
 	board._give_artifact(player_idx, aid)
@@ -75,6 +80,11 @@ func _give(player_idx: int, aid: String) -> void:
 func _run() -> void:
 	TranslationServer.set_locale("ru") # RU-проверки не зависят от языка машины
 	board = load("res://scenes/game_board.tscn").instantiate()
+	board.rng_rules = dice
+	board.ctx.rng = dice
+	person = preload("res://tests/core/scripted_player.gd").new(board)
+	board.ai_player = person
+	process_frame.connect(person.tap)
 	root.add_child(board)
 	await process_frame
 	await process_frame
@@ -156,6 +166,7 @@ func _run() -> void:
 	await _t_rules_without_scene()
 	_t_old_saves() # после него: открытие образцов заменяет игроков, p0 и p1 тоже недействительны
 
+	process_frame.disconnect(person.tap)
 	print(">>> СЦЕНАРИИ: пройдено %d, провалено %d" % [passed, failed])
 	quit(1 if failed > 0 else 0)
 
@@ -506,14 +517,14 @@ func _t_stage3_artifacts() -> void:
 	_rolls([1, 6])
 	_choices([true])
 	r = await board._roll_dice_for(0, false)
-	_check(r == 1 and p0.artifact_charges["spellbook"] == 2 and board.test_choices.size() == 1, "в поединке Книга не предлагается")
+	_check(r == 1 and p0.artifact_charges["spellbook"] == 2 and person.answers.size() == 1, "в поединке Книга не предлагается")
 	_setup(10, 80)
 	_give(0, "spellbook")
 	p0.fixed_roll = 4
 	_rolls([6])
 	_choices([true])
 	r = await board._roll_dice_for(0, true)
-	_check(r == 4 and board.test_choices.size() == 1 and p0.artifact_charges["spellbook"] == 2, "назначенное Мантией число Книга не перебрасывает")
+	_check(r == 4 and person.answers.size() == 1 and p0.artifact_charges["spellbook"] == 2, "назначенное Мантией число Книга не перебрасывает")
 	_setup(10, 80)
 	_give(0, "spellbook")
 	_give(1, "black_king_rod")
@@ -528,7 +539,7 @@ func _t_stage3_artifacts() -> void:
 	_rolls([2])
 	_choices([true, true])
 	r = await board._roll_dice_for(0, true)
-	_check(r == 2 and board.test_choices.size() == 2 and p0.artifacts.size() == 2, "Кукла Вуду запрещает и Книгу, и Дракона после броска")
+	_check(r == 2 and person.answers.size() == 2 and p0.artifacts.size() == 2, "Кукла Вуду запрещает и Книгу, и Дракона после броска")
 
 	print("== Мантия фортуны")
 	_setup(10, 80)
@@ -600,7 +611,7 @@ func _t_stage3_artifacts() -> void:
 	_rolls([1, 5, 3])
 	_choices([true, false, false, true, "__pass__"]) # Книга 1→5, хватит; Фатих 5→3 (в автотесте отвечает сам); Книга нет, Дракон ×2, Сфера в запасе
 	await board._execute_turn()
-	_check(p0.step == 14 and board.test_choices.is_empty() and board.test_rolls.is_empty() and p1.hero_uses == 0, "все окна по очереди: 1 → 5 → 3 → ×2 = 6 шагов")
+	_check(p0.step == 14 and person.answers.is_empty() and dice.rolls.is_empty() and p1.hero_uses == 0, "все окна по очереди: 1 → 5 → 3 → ×2 = 6 шагов")
 	_setup(10, 80)
 	p1.hero_uses = 0
 	_give(0, "double_dragon")
@@ -816,7 +827,7 @@ func _t_stage4_reactions() -> void:
 	_rolls([3])
 	_choices(["silence_sphere"])
 	await board._execute_turn()
-	_check(p1.step == 50 and board.test_rolls.is_empty(), "ход отменён: кубик брошен, но герой не пошёл")
+	_check(p1.step == 50 and dice.rolls.is_empty(), "ход отменён: кубик брошен, но герой не пошёл")
 	_check(board.current_turn == 0 and p0.artifacts.is_empty(), "право хода перешло дальше, Сфера потрачена")
 	_check(p1.dice_modifier == 1, "эффекты, уже разыгранные в ход, остаются")
 	_setup(40, 50)
@@ -914,7 +925,7 @@ func _t_stage4_reactions() -> void:
 	_give(0, "void_lasso")
 	_choices(["void_lasso"])
 	await board._move_player_to(0, 41) # логова нет — окно не появляется
-	_check(board.test_choices.size() == 1 and "void_lasso" in p0.artifacts, "вне логова окно реакции не показывается")
+	_check(person.answers.size() == 1 and "void_lasso" in p0.artifacts, "вне логова окно реакции не показывается")
 
 	print("== Жезл чёрного короля")
 	_setup(40, 50)
@@ -948,7 +959,7 @@ func _t_stage4_reactions() -> void:
 	_setup(40, 50)
 	_give(0, "pathfinder_boots")
 	await board._use_artifact(0, "pathfinder_boots")
-	_check(p0.dice_modifier == 1 and board.test_choices.is_empty(), "без Жезла у соперника окна реакции нет")
+	_check(p0.dice_modifier == 1 and person.answers.is_empty(), "без Жезла у соперника окна реакции нет")
 
 # ---------------------------------------------------------------- Кукла Вуду и Гарпун клана Ветвей
 
@@ -1048,7 +1059,7 @@ func _t_voodoo_and_harpoon() -> void:
 	_give(1, "hero_shield")
 	_choices(["hero_shield"])
 	await board._monster_attack(1, mid)
-	_check(p1.skip_turns == skip and "hero_shield" in p1.artifacts and board.test_choices.size() == 1, "в свой ход проклятый не отвечает на удар чудища: Щит остался в руке")
+	_check(p1.skip_turns == skip and "hero_shield" in p1.artifacts and person.answers.size() == 1, "в свой ход проклятый не отвечает на удар чудища: Щит остался в руке")
 	_setup(40, lair)
 	p1.voodoo = true
 	board.current_turn = 0 # чудище бьёт не ходящего игрока в ход соперника
@@ -1098,7 +1109,7 @@ func _t_voodoo_and_harpoon() -> void:
 	_check(p0.token.sprite.global_position.is_equal_approx(p0.token.route[43] + p0.token.offset) and p1.token.sprite.global_position.is_equal_approx(p1.token.route[40] + p1.token.offset), "фишки стоят на новых клетках")
 	_setup(40, 43)
 	_give(0, "clan_harpoon")
-	board.is_auto_test = false # у человека подтверждение настоящее: в тесте отвечает test_choices
+	board.is_auto_test = false # у человека подтверждение настоящее
 	_choices(["__cancel__"])
 	used = await board._use_artifact(0, "clan_harpoon")
 	board.is_auto_test = true
@@ -1136,7 +1147,7 @@ func _t_voodoo_and_harpoon() -> void:
 	_setup(32, 34)
 	_give(0, "clan_harpoon")
 	await board._use_artifact(0, "clan_harpoon")
-	_check(p0.step == 34 and p1.step == 29 and p0.artifacts.is_empty() and board.test_choices.is_empty(),
+	_check(p0.step == 34 and p1.step == 29 and p0.artifacts.is_empty() and person.answers.is_empty(),
 		"обмен через 33 порталом не считается, окна выбора артефакта нет; клетка 32 отправляет соперника на 29")
 
 	# отмена реакциями
@@ -1171,7 +1182,7 @@ func _t_voodoo_and_harpoon() -> void:
 # следит, чтобы ни одна ветка пульта не падала (SCRIPT ERROR) и правила давали тот же итог.
 func _t_cinematic_view() -> void:
 	print("== Пульт правил в режиме с анимациями")
-	board.force_cinematic = true
+	RunMode.allow("motion", true)
 	_check(not board._fast_mode(), "быстрый режим выключен: эффекты настоящие")
 	_check(board.view is BoardView and board.view is RulesView, "у доски рабочий пульт")
 	board.draft.assign_hero(p0, "false_richard")
@@ -1258,7 +1269,7 @@ func _t_cinematic_view() -> void:
 	_check(board.game_over and board.victory.overlay.visible, "победа с эффектами: экран победы открыт")
 	board.victory.overlay.visible = false
 	board.game_over = false
-	board.force_cinematic = false
+	RunMode.allow("motion", false)
 	_setup(40, 50) # быстрый режим возвращается и у живой карты
 
 # Ядро состояния без сцены и без экрана: scripts/core/ (GameState, PlayerState, MatchStats)
@@ -1366,7 +1377,7 @@ func _t_rules_without_scene() -> void:
 	_check(ArtifactRules.voodoo_blocks(gs, 0) and not ArtifactRules.block_reason(gs, 0, "spellbook", true).is_empty(), "Кукла Вуду: в свой ход артефакты не играются")
 	gs.current_turn = 1
 	_check(not ArtifactRules.voodoo_blocks(gs, 0), "Кукла Вуду: в чужой ход можно")
-	ArtifactRules.consume(RulesContext.new(gs, RulesView.new(), GameRng.new(), [] as Array[int], {}), 0, "clan_harpoon")
+	ArtifactRules.consume(RulesContext.new(gs, RulesView.new(), GameRng.new(), {}), 0, "clan_harpoon")
 	_check("clan_harpoon" not in gs.players[0].artifacts and gs.event_log.back()["kind"] == "used" and gs.match_stats["artifacts_used"] == [1, 0], "расход артефакта: из руки, в журнал, в счётчик")
 
 	# силы героев
@@ -1381,11 +1392,11 @@ func _t_rules_without_scene() -> void:
 	_check(not HeroRules.power_block_reason(gs, 0).is_empty(), "силы нет — отказ")
 
 	# кубик: подставные значения, потом поток случайности
-	var rolls: Array[int] = [4, 2]
-	var rng := GameRng.new()
+	var rng := ScriptedRng.new()
+	rng.rolls = [4, 2]
 	rng.reseed(5)
-	var ctx := RulesContext.new(gs, RulesView.new(), rng, rolls, {})
-	_check(ctx.base_roll() == 4 and ctx.base_roll() == 2 and rolls.is_empty(), "бросок: сначала подставные значения")
+	var ctx := RulesContext.new(gs, RulesView.new(), rng, {})
+	_check(ctx.base_roll() == 4 and ctx.base_roll() == 2 and rng.rolls.is_empty(), "бросок: сначала подставные значения")
 	var r: int = ctx.base_roll()
 	_check(r >= 1 and r <= 6, "бросок: потом поток случайности")
 	ctx.stat("x")
@@ -1401,7 +1412,7 @@ func _t_rules_without_scene() -> void:
 	ts.players[1].step = 50
 	ts.current_turn = 0
 	ts.players[0].skip_turns = 2
-	var tctx := RulesContext.new(ts, RulesView.new(), GameRng.new(), [] as Array[int], {})
+	var tctx := RulesContext.new(ts, RulesView.new(), ScriptedRng.new(), {})
 	var out: int = await TurnRules.play(tctx, 0, false)
 	_check(out == TurnRules.Outcome.SKIPPED and ts.players[0].skip_turns == 1 and ts.skipped_turn and ts.turn_count == 1, "ход: пропуск уменьшает счётчик и помечает ход пропущенным")
 	ts.players[0].voodoo = true
@@ -1412,7 +1423,7 @@ func _t_rules_without_scene() -> void:
 	_check(not ts.players[1].guard_active, "конец хода: «Сторожевой пёс» снимается, когда соперник закончил свой ход")
 	ts.current_turn = 0
 	ts.players[0].skip_turns = 0
-	tctx.test_rolls.append(3)
+	tctx.rng.rolls.append(3)
 	out = await TurnRules.play(tctx, 0, false)
 	_check(out == TurnRules.Outcome.MOVED and ts.players[0].step == 43 and ts.turn_phase == GameState.TurnPhase.POST_MOVE, "ход: бросок 3 — герой на клетке 43, фаза «после движения»")
 	await TurnRules.finish(tctx)
@@ -1530,7 +1541,7 @@ func _t_stage1_navigation() -> void:
 	print("== Автосохранение")
 	_check(not SaveManager.enabled(), "в headless запись сохранения отключена")
 	_check(not board.saves.enabled(), "в автотесте автосохранение отключено")
-	SaveManager.force_enabled = true
+	RunMode.allow("saves", true)
 	SaveManager.path = "user://test_autosave.json"
 	_setup(40, 12)
 	board.turn_count = 17
@@ -1574,7 +1585,7 @@ func _t_stage1_navigation() -> void:
 	_check(SaveManager.read().is_empty() and not FileAccess.file_exists(SaveManager.path), "повреждённый файл безопасно удаляется")
 	SaveManager.write({"save_version": 1, "players": []})
 	_check(SaveManager.read().is_empty(), "файл неверной структуры отвергается")
-	SaveManager.force_enabled = false
+	RunMode.allow("saves", false)
 	SaveManager.path = "user://autosave.json"
 	p0 = board.players[0]
 	p1 = board.players[1]
@@ -1661,7 +1672,7 @@ func _t_stage2_ai() -> void:
 	board.is_auto_test = false
 	_give(1, "diamond_arrow")
 	board.current_turn = 1
-	board.test_rolls.append(3)
+	dice.rolls.append(3)
 	await board.ai_player.take_turn()
 	_check(board.current_turn == 0 and not board.is_busy and not board.is_modal_open, "ход бота завершён без окон для человека, ход перешёл человеку")
 	_check(p1.step == 13, "бот бросил кубик и прошёл 3 клетки")
@@ -2017,7 +2028,7 @@ func _t_hero_actor_and_fx() -> void:
 	var jane: AnimatedSprite2D = p0.token.actor.get_node("Body/Sprite")
 	_check(p0.token.sprite.global_position == p0.token.route[15] + p0.token.offset and jane.visible and jane.animation == "idle", "ход Джейн: сразу на финальной клетке, видна в idle")
 	var world_time: float = board.world_animator._time
-	board.force_cinematic = true
+	RunMode.allow("motion", true)
 	await board.moves.walk(p0, 15, 20)
 	await board.moves.jump(p0, 5)
 	_check(p0.token.sprite.global_position.is_equal_approx(p0.token.route[5] + p0.token.offset) and jane.visible and jane.animation == "idle", "то же с настоящей анимацией: ходьба и телепорт")
@@ -2026,7 +2037,7 @@ func _t_hero_actor_and_fx() -> void:
 	await board.moves.walk(p0, 5, 9)
 	_check(p0.token.sprite.global_position.is_equal_approx(p0.token.route[9] + p0.token.offset) and jane.animation == "idle" and p0.token.actor.state == HeroActor.State.IDLE,
 		"Фатих пролетает по маршруту и приземляется в idle")
-	board.force_cinematic = false
+	RunMode.allow("motion", false)
 	board.world_animator._time = world_time # атмосфера успела потикать, пока кино было включено
 	p0.token.actor.configure(hero_was, Color.RED, tex_token)
 	_setup(10, 12)
@@ -2364,7 +2375,7 @@ func _t_cell_30() -> void:
 		if board.turn_phase == board.TurnPhase.POST_MOVE and not board.is_busy:
 			break
 		await process_frame
-	_check("hero_shield" in p0.artifacts and board._cell_pending and board.test_rolls.size() == 2, "артефакт уже в руке, Между собойчик ждёт конца хода")
+	_check("hero_shield" in p0.artifacts and board._cell_pending and dice.rolls.size() == 2, "артефакт уже в руке, Между собойчик ждёт конца хода")
 	_check(board.turn_phase == board.TurnPhase.POST_MOVE and board.current_turn == 0, "ход в POST_MOVE")
 	_check(board._artifact_block_reason(0, "hero_shield").is_empty(), "полученный на 30 артефакт можно сразу применить")
 	await board._use_artifact(0, "hero_shield")
@@ -2378,7 +2389,7 @@ func _t_cell_30() -> void:
 			got = i
 		if duel < 0 and "Между собойчик" in t:
 			duel = i
-	_check(got >= 0 and duel > got and board.test_rolls.is_empty(), "в ленте сначала выдан артефакт, потом Между собойчик")
+	_check(got >= 0 and duel > got and dice.rolls.is_empty(), "в ленте сначала выдан артефакт, потом Между собойчик")
 	_human(false)
 
 func _t_build_stamp() -> void:
@@ -2490,19 +2501,19 @@ func _t_monster_escape() -> void:
 	_check(p0.skip_turns == 2, "в конце хода одна атака, а не две")
 
 	await _enter_lair(43, 2)
-	board.force_cinematic = true # без паузы чтения атака проходит мгновенно
+	RunMode.allow("motion", true) # без паузы чтения атака проходит мгновенно
 	board.turn_screen.on_roll_pressed()
 	_check(board.is_busy and board.roll_button.disabled, "на время атаки партия занята")
 	board.turn_screen.on_roll_pressed() # повторное нажатие игнорируется
 	await _wait_idle(1)
-	board.force_cinematic = false
+	RunMode.allow("motion", false)
 	_check(board.current_turn == 1 and p0.skip_turns == 2, "ничего не сделал — чудище напало, ход перешёл один раз")
 
 	var session: Node = root.get_node("GameSession")
 	var limit: int = session.turn_time_limit
 	session.turn_time_limit = 30
 	board._game_started = true
-	board.timer.force_in_tests = true
+	RunMode.allow("timer", true)
 	await _enter_lair(43, 2)
 	_give(0, "hero_shield")
 	board.timer.turn_left = 0.001
@@ -2510,7 +2521,7 @@ func _t_monster_escape() -> void:
 	await _wait_idle(1)
 	_check(board.current_turn == 1 and p0.skip_turns == 2 and "hero_shield" in p0.artifacts and not board.is_modal_open,
 		"таймаут в логове: атака, реакция пропущена, зависания нет")
-	board.timer.force_in_tests = false
+	RunMode.allow("timer", false)
 	session.turn_time_limit = limit
 
 	_setup(45, 10)
@@ -2757,7 +2768,7 @@ func _t_turn_timer() -> void:
 	_human(true)
 	_setup(10, 80)
 	board._game_started = true
-	board.timer.force_in_tests = true
+	RunMode.allow("timer", true)
 	board.turn_screen.prepare()
 	Engine.time_scale = 2.0
 	var before: float = board.timer.turn_left
@@ -2803,7 +2814,7 @@ func _t_turn_timer() -> void:
 	await _t_timer_indicator(session)
 	await _t_online_timers(session)
 
-	board.timer.force_in_tests = false
+	RunMode.allow("timer", false)
 	session.turn_time_limit = 45
 	_human(false)
 	_setup(0, 0)
@@ -3009,7 +3020,7 @@ func _t_responsive_ui() -> void:
 	var old_size: Vector2i = root.content_scale_size
 	var old_window: Vector2i = root.size
 	UITheme.safe_area_override = SAFE_TEST
-	SaveManager.force_enabled = true
+	RunMode.allow("saves", true)
 	SaveManager.path = "user://test_autosave.json"
 	_setup(10, 80)
 	for h in [1920, 2340, 2400]:
@@ -3096,7 +3107,7 @@ func _t_responsive_ui() -> void:
 		board.player_info.close()
 
 	UITheme.safe_area_override = Vector4(-1, -1, -1, -1)
-	SaveManager.force_enabled = false
+	RunMode.allow("saves", false)
 	SaveManager.path = "user://autosave.json"
 	root.content_scale_size = old_size
 	root.size = old_window
@@ -3305,7 +3316,7 @@ func _t_onboarding() -> void:
 	_check(board.onboarding.popup == null, "без принудительного флага в headless подсказок нет")
 
 	# «Рекомендуемый для новичка»
-	board.onboarding.force_in_tests = true
+	RunMode.allow("hints", true)
 	board._in_draft = true
 	board.available_artifacts.erase("pathfinder_boots")
 	board._grant_artifact_choice(0, "Стартовый артефакт", true)
@@ -3323,7 +3334,7 @@ func _t_onboarding() -> void:
 	_human(false)
 	_choices(["hero_shield"])
 	await board._grant_artifact_choice(0, "Стартовый артефакт", true)
-	_check("hero_shield" in p0.artifacts and board.test_choices.is_empty() and not board.modal.draft_recommend_button.visible, "test_choices работают как раньше")
+	_check("hero_shield" in p0.artifacts and person.answers.is_empty() and not board.modal.draft_recommend_button.visible, "ответы по порядку работают как раньше")
 
 	# шаги
 	_setup(10, 10)
@@ -3336,13 +3347,13 @@ func _t_onboarding() -> void:
 	var old_limit: int = session.turn_time_limit
 	session.turn_time_limit = 45
 	board._game_started = true
-	board.timer.force_in_tests = true
+	RunMode.allow("timer", true)
 	_check(not board.timer.should_tick_turn_timer(), "пока подсказка открыта, таймер стоит")
 	var shown: Control = board.onboarding.popup
 	board.onboarding.popup = null
 	_check(board.timer.should_tick_turn_timer(), "без подсказки тот же таймер идёт")
 	board.onboarding.popup = shown
-	board.timer.force_in_tests = false
+	RunMode.allow("timer", false)
 	board._game_started = old_started
 	session.turn_time_limit = old_limit
 	var map: Rect2 = board.hud.get_map_container().get_global_rect()
@@ -3401,7 +3412,7 @@ func _t_onboarding() -> void:
 	_check(session.onboarding_done, "настройки: выключены обратно")
 	panel.queue_free()
 
-	board.onboarding.force_in_tests = false
+	RunMode.allow("hints", false)
 	session.onboarding_done = old_done
 	board.onboarding.reset()
 	_human(false)
@@ -3581,12 +3592,12 @@ func _t_localization() -> void:
 			cells_ok = cells_ok and _no_russian(str(info["title"]) + str(info["zone"]) + str(info["lane"]) + str(info["effects"]))
 	_check(cells_ok, "подсказки всех клеток по-английски")
 
-	SaveManager.force_enabled = true
+	RunMode.allow("saves", true)
 	board.game_mode = "ai"
 	p1.is_ai = true
 	var summary: String = SaveManager.summary(board.saves.to_dict())
 	_check(_no_russian(summary) and "vs AI" in summary, "сводка сохранения: %s" % summary.get_slice("\n", 0))
-	SaveManager.force_enabled = false
+	RunMode.allow("saves", false)
 
 	_give(1, "spellbook")
 	_check(_no_russian(board.player_info.short_line(1)), "сведения об игроке по-английски")
@@ -3774,7 +3785,7 @@ func _t_ui_v2() -> void:
 	# не-быстрый режим: тап прерывает паузу (время игры = реальное)
 	var old_scale: float = Engine.time_scale
 	Engine.time_scale = 1.0
-	board.force_cinematic = true
+	RunMode.allow("motion", true)
 	var done: Array = [false]
 	var runner := func():
 		await board._wait_readable(4.0)
@@ -3811,7 +3822,7 @@ func _t_ui_v2() -> void:
 	await create_timer(0.5, true, false, true).timeout
 	_check(dice.is_idle() and Time.get_ticks_msec() - t2 < 2700, "тап закрывает кубик досрочно (%d мс)" % (Time.get_ticks_msec() - t2))
 	dice.fast_mode = true
-	board.force_cinematic = false
+	RunMode.allow("motion", false)
 	Engine.time_scale = old_scale
 
 func _t_turn_zoom() -> void:
@@ -3823,7 +3834,7 @@ func _t_turn_zoom() -> void:
 	# прямой вызов: приближение, слежение, возврат вида
 	_setup(40, 50)
 	_human(true)
-	board.force_cinematic = true
+	RunMode.allow("motion", true)
 	board.cam.view_mode = board.cam.ZONE_ALL
 	board.cam.view_zone(board.cam.ZONE_ALL, Vector2.INF, 0.0)
 	var base_zoom: float = cam.zoom.x
@@ -3861,13 +3872,13 @@ func _t_turn_zoom() -> void:
 	_check(cam.position.distance_to(goal) < 2.0, "камера доезжает за героем")
 	board.players[0].token.sprite.global_position = board.players[0].token.route[50] + board.players[0].token.offset
 	await board.cam.end_turn_zoom()
-	board.force_cinematic = false
+	RunMode.allow("motion", false)
 
 	# кубик бросается до приближения, приближение — при движении
 	_setup(1, 1)
 	_human(true)
-	board.force_cinematic = true
-	board.test_rolls.assign([2])
+	RunMode.allow("motion", true)
+	dice.rolls.assign([2])
 	board._execute_turn()
 	var dice_seen: bool = false
 	var zoom_seen: bool = false
@@ -3914,14 +3925,14 @@ func _t_turn_zoom() -> void:
 	_setup(1, 1)
 	_human(true)
 	board.players[0].skip_turns = 1
-	board.test_rolls.clear()
+	dice.rolls.clear()
 	board._execute_turn()
 	var skip_zoom: bool = false
 	for i in 40:
 		await process_frame
 		skip_zoom = skip_zoom or board.cam.turn_zoom_active
 	_check(not skip_zoom, "пропуск хода камеру не приближает")
-	board.force_cinematic = false
+	RunMode.allow("motion", false)
 	_setup(10, 12)
 	_human(false)
 	board._reset_turn_state()
@@ -3945,7 +3956,7 @@ func _t_post_game_controls() -> void:
 	print("== Меню ≡ и «Итоги» после конца партии")
 	var old_path: String = SaveManager.path
 	SaveManager.path = "user://test_autosave.json"
-	SaveManager.force_enabled = true
+	RunMode.allow("saves", true)
 	SaveManager.delete()
 	var old_started: bool = board._game_started
 	var old_safe: Vector4 = UITheme.safe_area_override
@@ -4030,7 +4041,7 @@ func _t_post_game_controls() -> void:
 	board.players[1].is_ai = false
 	board._game_started = old_started
 	SaveManager.delete()
-	SaveManager.force_enabled = false
+	RunMode.allow("saves", false)
 	SaveManager.path = old_path
 	_human(false)
 	_setup(0, 0)
@@ -4165,7 +4176,7 @@ func _t_wave_all() -> void:
 	board.map_layers.sync_actors()
 	await board.moves.walk(p0, 36, 41)
 	_check(p0.token.sprite.global_position == p0.token.route[41] + p0.token.offset, "быстрый режим: Ричард сразу на целевой клетке")
-	board.force_cinematic = true
+	RunMode.allow("motion", true)
 	Engine.time_scale = 1.0 # прыжок длится ~0.9 с: успеваем посмотреть его по кадрам
 	board.map_layers.sync_actors() # актёры узнают, что быстрый режим выключен
 	var mid_pos: Array = []
@@ -4191,7 +4202,7 @@ func _t_wave_all() -> void:
 	Engine.time_scale = TEST_TIME_SCALE
 	await board.moves.jump(p0, 50)
 	_check(p0.token.sprite.global_position.is_equal_approx(p0.token.route[50] + p0.token.offset) and p0.token.actor.state == HeroActor.State.IDLE, "телепорт Ричарда — тоже прыжок")
-	board.force_cinematic = false
+	RunMode.allow("motion", false)
 	p0.token.actor.configure(hero_was, Color.RED, tex_token)
 
 	# чудища: листы idle + attack на карте и на диораме
@@ -4221,7 +4232,7 @@ func _t_wave_all() -> void:
 	await process_frame
 	_check(not is_instance_valid(sk_node), "в быстром режиме сработавший скелет удаляется сразу")
 	board._clear_traps()
-	board.force_cinematic = true
+	RunMode.allow("motion", true)
 	Engine.time_scale = 1.0
 	board._spawn_trap(48, 0, "skeleton")
 	sk_node = board.traps[0]["node"]
@@ -4243,7 +4254,7 @@ func _t_wave_all() -> void:
 		await process_frame
 	_check(despawn_seen and not is_instance_valid(sk_node), "сработавший скелет уходит в дым (despawn), узел удаляется без остатка")
 	Engine.time_scale = TEST_TIME_SCALE
-	board.force_cinematic = false
+	RunMode.allow("motion", false)
 
 	# кратер вулкана и слой символов
 	var plume: Node2D = wa.slot_node("volcano_vent")
@@ -4316,7 +4327,7 @@ func _t_dice_ink_and_mage() -> void:
 	# живой бросок на экране (не fast_mode, реальное время)
 	var old_scale: float = Engine.time_scale
 	Engine.time_scale = 1.0
-	board.force_cinematic = true
+	RunMode.allow("motion", true)
 	dov.fast_mode = false
 	var t0: int = Time.get_ticks_msec()
 	dov.show_turn_roll("Тест", Color.RED, [4], 4, false, 0, 4)
@@ -4417,7 +4428,7 @@ func _t_dice_ink_and_mage() -> void:
 	_check(dov.is_idle(), "процедурный бросок тоже завершается")
 	ArtAssets.clear_dice_cache()
 	dov.fast_mode = true
-	board.force_cinematic = false
+	RunMode.allow("motion", false)
 	Engine.time_scale = old_scale
 
 	# Белый маг на склоне Горы
@@ -4623,7 +4634,7 @@ func _t_pace_22_12() -> void:
 	_setup(53, 60)
 	_human(true)
 	Engine.time_scale = 1.0
-	board.force_cinematic = true
+	RunMode.allow("motion", true)
 	board.world_animator.fast_mode = false
 	await board.cam.begin_turn_zoom(0)
 	board.shows.cell_shot(0, 1)
@@ -4660,7 +4671,7 @@ func _t_pace_22_12() -> void:
 	var seen := Rect2(board.camera.position - half, half * 2.0).grow(1.0)
 	_check(board.cam.view_mode == board.cam.ZONE_DUNGEON and seen.encloses(board.cam.zone_rect(board.cam.ZONE_DUNGEON)), "соперник в Подземелье, «Ловушка Джокера»: камера показывает всё Подземелье")
 	board.cam.view_zone(board.cam.ZONE_ALL, Vector2.INF, 0.0)
-	board.force_cinematic = false
+	RunMode.allow("motion", false)
 	Engine.time_scale = old_scale
 	# по сети меню паузы и свёрнутая вкладка время хода не останавливают
 	var link := NetSession.new()
@@ -4669,7 +4680,7 @@ func _t_pace_22_12() -> void:
 	board.add_child(link)
 	_setup(10, 12)
 	_human(true)
-	board.timer.force_in_tests = true
+	RunMode.allow("timer", true)
 	board._game_started = true
 	board.is_busy = false
 	board.is_modal_open = true
@@ -4687,7 +4698,7 @@ func _t_pace_22_12() -> void:
 	_check(before - board.timer.turn_left > 4.5, "по сети время, пока вкладка была свёрнута, засчитано (%.1f с)" % (before - board.timer.turn_left))
 	board.net = null
 	link.queue_free()
-	board.timer.force_in_tests = false
+	RunMode.allow("timer", false)
 	_human(false)
 	_setup(0, 0)
 
@@ -4786,7 +4797,7 @@ func _t_transfer() -> void:
 	print("== Телепортация частицами")
 	board.draft.assign_hero(p0, "charlie")
 	_setup(10, 40)
-	board.force_cinematic = true
+	RunMode.allow("motion", true)
 	board.map_layers.sync_actors()
 	var actor: HeroActor = p0.token.actor
 	var world_time: float = board.world_animator._time
@@ -4801,7 +4812,7 @@ func _t_transfer() -> void:
 	_check(p0.token.sprite.global_position.is_equal_approx(p0.token.route[18] + p0.token.offset), "и стоит на новой клетке")
 	_check(was[0], "между клетками герой был облаком частиц")
 	Engine.time_scale = old_scale
-	board.force_cinematic = false
+	RunMode.allow("motion", false)
 	board.world_animator._time = world_time
 	_setup(0, 0)
 
@@ -4866,8 +4877,8 @@ func _t_sword_fx() -> void:
 	_check(player != null and is_equal_approx(player.volume_db, linear_to_db(0.5)), "громкость из настроек")
 	session.sound_volume = 1.0
 	p0.artifacts.assign(["sword_of_honor"])
-	board.force_cinematic = true
-	board.test_choices = [3]
+	RunMode.allow("motion", true)
+	person.answers = [3]
 	var seen: Array = [false, 0.0]
 	var watch := func():
 		var fx: Array = board.board_viewport.find_children("*", "SwordFX", true, false)
@@ -4879,7 +4890,7 @@ func _t_sword_fx() -> void:
 	process_frame.disconnect(watch)
 	for i in 10:
 		await process_frame
-	board.force_cinematic = false
+	RunMode.allow("motion", false)
 	_check(seen[0] and seen[1] > 0.3, "эффект проигрался с затемнением (%.2f)" % seen[1])
 	_check(p0.step == 43 and p0.token.sprite.global_position.is_equal_approx(p0.token.route[43] + p0.token.offset) and "sword_of_honor" not in p0.artifacts, "герой на клетке 43, меч потрачен")
 	_check(board.board_viewport.find_children("*", "SwordFX", true, false).is_empty() and board.board_viewport.find_child("SwordDim", true, false) == null and board._move_effect == "", "временные узлы убраны")
@@ -4891,13 +4902,13 @@ func _watch_fx(action: Callable) -> Array:
 		for node in board.board_viewport.find_children("*", "ArtifactFX", true, false):
 			if node.effect_id not in seen:
 				seen.append(node.effect_id)
-	board.force_cinematic = true
+	RunMode.allow("motion", true)
 	process_frame.connect(watch)
 	await action.call()
 	process_frame.disconnect(watch)
 	for i in 5:
 		await process_frame
-	board.force_cinematic = false
+	RunMode.allow("motion", false)
 	return seen
 
 func _fx_clean() -> bool:
@@ -5012,7 +5023,7 @@ func _t_relic_fx() -> void:
 			if c[0] != "clan_harpoon": # в автотесте гарпун подтверждается сам
 				_choices(c[3])
 			var got: Array = await _watch_relic(func(): await board._use_artifact(0, c[0], true), skipped)
-			board.test_choices.clear()
+			person.answers.clear()
 			_check(got[0] == [c[0]] and c[4].call() and _fx_clean() and not board.shows.marks_hold and board.shows.current_relic == null, "%s%s: показ, итог, всё убрано (%s)" % [c[0], " с пропуском" if skipped else "", got])
 			_check(got[1] <= (0.6 if skipped else 2.55), "%s: длительность %.2f с" % [c[0], got[1]])
 	p1.voodoo = false
@@ -5043,13 +5054,13 @@ func _t_relic_fx() -> void:
 	p0.dice_modifier = 1
 	p1.skip_turns = 1
 	p1.voodoo = true
-	board.force_cinematic = true
+	RunMode.allow("motion", true)
 	board.map_layers.sync_actors()
 	_check(p0.token.actor._marks_front.die_mod == 1 and p1.token.actor._marks_front.skips == 1 and p1.token.actor._marks_front.banned, "следы: кольцо, число пропусков, запрет")
 	p1.skip_turns = 3
 	board.map_layers.sync_actors()
 	_check(p1.token.actor._marks_front.skips == 3, "над героем — сколько ходов он пропустит")
-	board.force_cinematic = false
+	RunMode.allow("motion", false)
 	board.map_layers.sync_actors()
 	_check(p0.token.actor._marks_front.die_mod == 0 and p1.token.actor._marks_front.skips == 0 and not p1.token.actor._marks_front.banned, "в быстром режиме следов нет")
 	p0.dice_modifier = 0
@@ -5121,7 +5132,7 @@ func _t_fate() -> void:
 	board.ctx.impact(1, "skip", 1)
 	_check(board.phrases.is_idle(), "в быстром режиме фраз нет")
 	_setup(40, 50)
-	board.force_cinematic = true
+	RunMode.allow("motion", true)
 	board.shows.marks_hold = true
 	board.ctx.impact(1, "skip", 1)
 	board.ctx.impact(1, "back", -2)
@@ -5154,7 +5165,7 @@ func _t_fate() -> void:
 		t += root.get_process_delta_time()
 	_check(board.phrases._box == null and t < 0.6, "фраза уступает место новому эффекту за %.1f с" % t)
 	board.shows.marks_hold = false
-	board.force_cinematic = false
+	RunMode.allow("motion", false)
 	_setup(40, 50)
 
 # [какие эффекты были, сколько секунд шёл показ, сколько раз ударили]; skipped — тапнуть, как только показ можно пропустить
@@ -5187,7 +5198,7 @@ func _t_seed() -> void:
 	print("== Номер партии (повторяемость)")
 	board.is_auto_test = true
 	board.game_mode = "hotseat"
-	board.test_rolls.clear()
+	dice.rolls.clear()
 	var first: Array = await _deal(4242)
 	var second: Array = await _deal(4242)
 	_check(first == second, "один номер партии — те же цвета, герои, артефакты и 20 бросков")
@@ -5279,8 +5290,8 @@ func _t_replay() -> void:
 	print("== Повтор партии по записи решений")
 	_human(true)
 	board.game_mode = "hotseat"
-	board.test_rolls.clear()
-	board.test_choices.clear()
+	dice.rolls.clear()
+	person.answers.clear()
 	board.next_seed = 31
 	await board.start_new_game(true)
 	var seen: Dictionary = await _drive_humans(2500) # партия идёт 220–540 шагов; лимит с запасом, иначе проверка мигает

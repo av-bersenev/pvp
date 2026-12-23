@@ -154,7 +154,7 @@ func _start_online_from_args() -> void:
 func resolved_language() -> String:
 	if language == "ru" or language == "en":
 		return language
-	if DisplayServer.get_name() == "headless":
+	if RunMode.headless:
 		return "ru" # тесты не зависят от локали машины
 	return "ru" if OS.get_locale_language().to_lower() == "ru" else "en"
 
@@ -176,7 +176,7 @@ var _build_stamp_cache: String = ""
 
 # Метка сборки: в редакторе на десктопе — свежие дата и хеш из git (кэшируется), иначе зашитая BuildInfo.STAMP
 func build_stamp() -> String:
-	if DisplayServer.get_name() == "headless" or not OS.has_feature("editor"):
+	if RunMode.headless or not OS.has_feature("editor"):
 		return BuildInfo.STAMP
 	if _build_stamp_cache.is_empty():
 		_build_stamp_cache = BuildInfo.STAMP
@@ -197,7 +197,7 @@ func go_to_menu() -> void:
 	get_tree().change_scene_to_file(MAIN_MENU_SCENE)
 
 func load_settings() -> void:
-	if DisplayServer.get_name() == "headless" or not FileAccess.file_exists(SETTINGS_PATH):
+	if RunMode.headless or not FileAccess.file_exists(SETTINGS_PATH):
 		return
 	var f := FileAccess.open(SETTINGS_PATH, FileAccess.READ)
 	if f == null:
@@ -216,7 +216,7 @@ func load_settings() -> void:
 	ai_difficulty = AI_NOVICE if str(data.get("ai_difficulty", "")) == AI_NOVICE else AI_EXPERIENCED
 
 func save_settings() -> void:
-	if DisplayServer.get_name() == "headless":
+	if RunMode.headless:
 		return
 	var f := FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
 	if f != null:

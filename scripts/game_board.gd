@@ -56,7 +56,6 @@ var _intro_active: bool = false
 var _wait_skip: bool = false
 var phrases: PhraseOverlay = null # крупные фразы и комбо
 var _waiting_readable: bool = false
-var force_cinematic: bool = false # тест анимаций камеры без окна: не пропускать их в headless
 
 # «Пульт» правил к экрану (scripts/core/rules/rules_view.gd; рабочая версия — scripts/presentation/board_view.gd)
 var view: RulesView = BoardView.new(self)
@@ -147,9 +146,6 @@ var rng_choices := GameRng.new()
 var decision_log := DecisionLog.new()
 var replay: DecisionLog = null # не null — идёт повтор: решения берутся из записи
 var _auto_draft: bool = false # был ли драфт случайным с самого начала (входит в запись партии)
-# Тестовые подстановки (tests/scenarios.gd): значения кубика и ответы на модальные окна по порядку
-var test_rolls: Array[int] = []
-var test_choices: Array = []
 var event_log: Array: # журнал для статистики баланса: {kind: got|used|hero, player, id}
 	get: return state.event_log
 	set(value): state.event_log = value
@@ -157,8 +153,8 @@ var turn_count: int: # ходов в текущей партии (включая
 	get: return state.turn_count
 	set(value): state.turn_count = value
 var play_stats: Dictionary = {} # счётчики событий партии для автотеста: ключ -> сколько раз
-# Что правилам нужно кроме состояния: пульт к экрану, случайность, тестовые лазейки (scripts/core/rules/rules_context.gd)
-var ctx := RulesContext.new(state, view, rng_rules, test_rolls, play_stats)
+# Что правилам нужно кроме состояния: пульт к экрану, случайность, счётчики (scripts/core/rules/rules_context.gd)
+var ctx := RulesContext.new(state, view, rng_rules, play_stats)
 
 func _ready() -> void:
 	camera = $Camera
@@ -195,7 +191,7 @@ func _ready() -> void:
 	
 	# Прямой запуск сцены (тесты, F6) идёт без главного меню: режим по умолчанию — сразу драфт
 	var sess: Node = _session()
-	if DisplayServer.get_name() != "headless":
+	if not RunMode.headless:
 		_apply_anim_speed()
 	if sess != null and sess.mode == sess.MODE_AI:
 		game_mode = "ai"
@@ -599,7 +595,7 @@ func _voodoo_blocks(player_idx: int) -> bool:
 func _spawn_trap(cell_idx: int, owner_idx: int, kind: String) -> void:
 	TrapRules.spawn(ctx, cell_idx, owner_idx, kind)
 
-# Один бросок d6 (в тестах значения можно подменить через test_rolls)
+# Один бросок d6
 func _base_roll() -> int:
 	return ctx.base_roll()
 
@@ -628,7 +624,7 @@ func _stat(key: String) -> void:
 
 # В автотесте и в headless (tests/) все анимации камеры и паузы вступления пропускаются
 func _fast_mode() -> bool:
-	return not force_cinematic and (is_auto_test or replay != null or DisplayServer.get_name() == "headless")
+	return not RunMode.forced("motion") and (is_auto_test or replay != null or RunMode.headless)
 
 # --- ЧИТАЕМЫЕ ПАУЗЫ ---
 # Пауза после события. С текстом длится не меньше clamp(1.4 + 0.022 * длина, 1.6, 2.8) с, чтобы сообщение успели прочитать.

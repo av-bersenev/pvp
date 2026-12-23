@@ -174,7 +174,7 @@ func _run() -> void:
 # --- возврат в начатую партию: запомненная комната, вход обратно, отказы, кнопка в меню ---
 func _rejoin_checks(results: Dictionary, host: OnlineLobby) -> void:
 	var sess: Node = root.get_node("GameSession")
-	OnlineSave.force_enabled = true
+	RunMode.allow("online_save", true)
 	OnlineSave.path = "user://test_online_lobby.json"
 	OnlineSave.delete()
 	var build: String = BuildInfo.STAMP

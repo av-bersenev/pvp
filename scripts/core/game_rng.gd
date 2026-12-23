@@ -18,6 +18,10 @@ func state_text() -> String:
 func restore(text: String) -> void:
 	_rng.state = text.to_int()
 
+# Кубик правил: 1–6
+func roll_die() -> int:
+	return range_i(1, 6)
+
 func range_i(from: int, to: int) -> int:
 	return _rng.randi_range(from, to)
 
