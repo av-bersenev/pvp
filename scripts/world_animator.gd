@@ -1,12 +1,12 @@
 class_name WorldAnimator
 extends Node2D
 # Живая карта. Монтируется между WorldMap и WorldCellsLayer и никогда не перекрывает кружки клеток, подсветку и фишки:
-#   • MapAmbientFX (под DungeonMonsters) — процедурная атмосфера: вихрь портала 33 и свечение 34, кратер вулкана,
-#     искры, падающие камешки, блики на наградах, пыль подземелья, паутина/угли/туман логов;
+#   • MapAmbientFX (под DungeonMonsters) — процедурная атмосфера: вихрь портала 33 и свечение 34,
+#     падающие камешки, блики на наградах, пыль подземелья, паутина/угли/туман логов;
 #   • MapProps (над DungeonMonsters) — спрайты объектов и миньонов Волны А3 из assets/art/world/ (подхватываются сами);
 #   • дыхание и атака трёх чудищ (покадровые листы Волны А2 или статичная картинка с «дыханием»);
 #   • DungeonObjects (внутри MapProps) — десять оживших предметов подземелья Партии 21.12: паучок, маг, глаза, мышь, меч,
-#     книга, катапульта на 53, баллиста на 75, финишный кубок; события on_hero_landed / play_victory.
+#     книга, катапульты на 53 и 16 справа, баллисты на 75 и 13 слева, финишный кубок; события on_hero_landed / play_victory.
 # В fast_mode (headless, автотест) ничего не рисуется и не тикает. Игра НЕ читает assets/incoming/:
 # координаты слотов запечены в WORLD_SLOTS (мир 1080 × 1570.96).
 
@@ -19,12 +19,12 @@ const MONSTER_NODES: Dictionary = {"spider": "Spider", "ash_born": "AshBorn", "a
 # size — сторона спрайта в мире. float — амплитуда парения. emote — тап-пасхалка у миньонов (npc_*).
 # Позиции сняты с PvP_Map.png (центры слотов); подгоняются правкой этой таблицы.
 const WORLD_SLOTS: Dictionary = {
-	"volcano_plume": {"file": "obj_volcano_plume_idle.png", "kind": "anim", "frame": Vector2i(256, 192), "fps": 8.0, "loop": true, "pos": Vector2(561, 150), "size": 440.0}, # озеро лавы (176×59 из кадра 256×192) ложится в жерло: центр (561, 230), ширина ≈270
-	"mountain_troll": {"file": "npc_mountain_troll_idle.png", "kind": "anim", "frame": Vector2i(256, 256), "fps": 5.0, "loop": true, "pos": Vector2(655, 405), "size": 124.0, "emote": "!"},
+	"volcano_vent": {"file": "obj_volcano_vent_anim.webp", "kind": "anim", "frame": Vector2i(512, 288), "fps": 12.0, "loop": true, "pos": Vector2(624.1, 149.5), "size": 531.7}, # лист 8×6; лава и дым нарисованы, левый верх кадра — точка (345, 0) карты художника 1040×1513
+	"mountain_troll": {"file": "npc_mountain_troll_idle.png", "kind": "anim", "frame": Vector2i(256, 256), "fps": 5.0, "loop": true, "pos": Vector2(690, 372), "size": 124.0, "emote": "!"},
 	"bat_small": {"file": "npc_bat_small_idle.png", "kind": "anim", "frame": Vector2i(192, 192), "fps": 8.0, "loop": true, "pos": Vector2(262, 738), "size": 88.0, "emote": "?"},
 	"gargoyle": {"file": "npc_gargoyle_idle.png", "kind": "anim", "frame": Vector2i(256, 256), "fps": 7.0, "loop": true, "pos": Vector2(800, 175), "size": 110.0, "emote": "!"},
-	"white_mage": {"file": "npc_white_mage_idle.png", "kind": "anim", "frame": Vector2i(256, 256), "fps": 7.0, "loop": true, "pos": Vector2(322, 501), "size": 100.0, "emote": "?", "shadow": true},
-	"crimson_mystic": {"file": "npc_crimson_mystic_idle.png", "kind": "anim", "frame": Vector2i(256, 256), "fps": 6.0, "loop": true, "pos": Vector2(760, 512), "size": 102.0, "emote": "♥"},
+	"white_mage": {"file": "npc_white_mage_idle.png", "kind": "anim", "frame": Vector2i(256, 256), "fps": 7.0, "loop": true, "pos": Vector2(353, 505), "size": 100.0, "emote": "?", "shadow": true},
+	"crimson_mystic": {"file": "npc_crimson_mystic_idle.png", "kind": "anim", "frame": Vector2i(256, 256), "fps": 6.0, "loop": true, "pos": Vector2(723, 610), "size": 102.0, "emote": "♥"},
 	"pink_drake": {"file": "npc_pink_drake_idle.png", "kind": "anim", "frame": Vector2i(192, 192), "fps": 6.0, "loop": true, "pos": Vector2(95, 845), "size": 86.0, "emote": "♥"},
 	"pink_imp": {"file": "npc_pink_imp_idle.png", "kind": "anim", "frame": Vector2i(192, 192), "fps": 8.0, "loop": true, "pos": Vector2(165, 828), "size": 73.0, "emote": "♥"},
 	"emerald_serpent": {"file": "npc_emerald_serpent_idle.png", "kind": "anim", "frame": Vector2i(256, 256), "fps": 6.0, "loop": true, "pos": Vector2(883, 782), "size": 108.0, "emote": "?"},
@@ -34,8 +34,8 @@ const WORLD_SLOTS: Dictionary = {
 	"island_sword": {"file": "prop_island_sword.png", "kind": "static", "pos": Vector2(108, 188), "size": ISLAND_PROP_SIZE, "float": 3.0},
 	"island_bow": {"file": "prop_island_bow.png", "kind": "static", "pos": Vector2(171, 181), "size": ISLAND_PROP_SIZE, "float": 3.0},
 	"island_shield": {"file": "prop_island_shield.png", "kind": "static", "pos": Vector2(232, 188), "size": ISLAND_PROP_SIZE, "float": 3.0},
-	"island_skull": {"file": "prop_island_skull.png", "kind": "static", "pos": Vector2(944, 221), "size": ISLAND_PROP_SIZE, "float": 3.0},
-	"island_crown": {"file": "prop_island_crown.png", "kind": "static", "pos": Vector2(899, 214), "size": ISLAND_PROP_SIZE, "float": 3.0},
+	"island_skull": {"file": "prop_island_skull.png", "kind": "static", "pos": Vector2(899, 214), "size": ISLAND_PROP_SIZE, "float": 3.0},
+	"island_crown": {"file": "prop_island_crown.png", "kind": "static", "pos": Vector2(944, 221), "size": ISLAND_PROP_SIZE, "float": 3.0},
 	"island_grimoire": {"file": "prop_island_grimoire.png", "kind": "static", "pos": Vector2(1041, 221), "size": ISLAND_PROP_SIZE, "float": 3.0},
 	"torch_1": {"file": "obj_dungeon_torch.png", "kind": "static", "pos": Vector2(655, 985), "size": 40.0, "torch": true},
 	"torch_2": {"file": "obj_dungeon_torch.png", "kind": "static", "pos": Vector2(868, 985), "size": 40.0, "torch": true},
@@ -154,7 +154,7 @@ func play_monster_attack(mid: String, target_pos: Vector2) -> void:
 	var visual: Node2D = e["anim"] if e["anim"] != null else e["node"]
 	var a: AnimatedSprite2D = e["anim"]
 	if a != null and a.sprite_frames.has_animation("attack"):
-		a.play("attack")
+		a.play("attack", ArtifactFX.PACE)
 	e["attacking"] = true
 	var home: Vector2 = e["base_pos"]
 	var home_scale: Vector2 = e["base_scale"]
@@ -162,15 +162,15 @@ func play_monster_attack(mid: String, target_pos: Vector2) -> void:
 	# привстаёт над клетками и замахивается, держится до конца листа attack, потом садится
 	var hold: float = 0.2
 	if a != null and a.sprite_frames.has_animation("attack"):
-		hold = clampf(a.sprite_frames.get_frame_count("attack") / a.sprite_frames.get_animation_speed("attack") - 0.16, 0.2, 0.8)
+		hold = clampf(a.sprite_frames.get_frame_count("attack") / a.sprite_frames.get_animation_speed("attack") / ArtifactFX.PACE - 0.2, 0.2, 1.0)
 	var lunge: Vector2 = home + (target_pos - home).limit_length(24.0) - Vector2(0, ATTACK_LIFT)
 	if mid == "abyss_king": # низ его фигуры спрятан за краем ямы: вверх нельзя, иначе виден срез
 		lunge = home + Vector2(clampf(target_pos.x - home.x, -14.0, 14.0), 4.0)
-	tw.tween_property(visual, "position", lunge, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tw.parallel().tween_property(visual, "scale", home_scale * 1.22, 0.16)
+	tw.tween_property(visual, "position", lunge, 0.2).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(visual, "scale", home_scale * 1.22, 0.2)
 	tw.tween_interval(hold)
-	tw.tween_property(visual, "position", home, 0.22)
-	tw.parallel().tween_property(visual, "scale", home_scale, 0.22)
+	tw.tween_property(visual, "position", home, 0.28)
+	tw.parallel().tween_property(visual, "scale", home_scale, 0.28)
 	await tw.finished
 	e["attacking"] = false
 
@@ -190,16 +190,17 @@ func reload_world() -> void:
 		var node: Node2D
 		if slot["kind"] == "anim":
 			var fs: Vector2i = slot["frame"]
-			var count: int = maxi(1, tex.get_width() / fs.x)
+			var columns: int = maxi(1, tex.get_width() / fs.x)
+			var rows: int = maxi(1, tex.get_height() / fs.y)
 			var sf := SpriteFrames.new()
 			sf.remove_animation("default")
 			sf.add_animation("anim")
 			sf.set_animation_speed("anim", float(slot["fps"]) * (NPC_FPS_MUL if slot.has("emote") else 1.0))
 			sf.set_animation_loop("anim", slot["loop"])
-			for i in count:
+			for i in columns * rows:
 				var at := AtlasTexture.new()
 				at.atlas = tex
-				at.region = Rect2(i * fs.x, 0, fs.x, mini(fs.y, tex.get_height()))
+				at.region = Rect2(i % columns * fs.x, i / columns * fs.y, fs.x, mini(fs.y, tex.get_height()))
 				sf.add_frame("anim", at)
 			var a := AnimatedSprite2D.new()
 			a.sprite_frames = sf
@@ -282,16 +283,16 @@ func _place_dungeon() -> void:
 	props.add_child(dungeon)
 	dungeon.build()
 
-# Герой остановился на клетке (конец хода, в том числе после телепорта): на 53 стреляет катапульта, на 75 баллиста
-func shooter_position(cell: int) -> Variant:
-	return dungeon.shooter_position(cell) if dungeon != null else null
+# Герой остановился на клетке (конец хода, в том числе после телепорта): стреляет машина, если она у этой клетки есть (DungeonObjects.SHOOTERS)
+func shooter_position(cell: int, side: String = "") -> Variant:
+	return dungeon.shooter_position(cell, side) if dungeon != null else null
 
 func shot_release(cell: int) -> float:
 	return dungeon.shot_release(cell) if dungeon != null else 0.0
 
-func on_hero_landed(cell: int) -> void:
+func on_hero_landed(cell: int, side: String = "") -> void:
 	if not fast_mode and dungeon != null:
-		dungeon.on_hero_landed(cell)
+		dungeon.on_hero_landed(cell, side)
 
 # Победа: кубок на финише вспыхивает на 2 секунды
 func play_victory() -> void:
@@ -377,11 +378,6 @@ func _draw_ambient(c: Node2D) -> void:
 	if fast_mode:
 		return
 	var t: float = _time
-	# вулкан: тёплое пульсирующее свечение кратера и восходящие угольки
-	var crater := Vector2(558, 232)
-	var pulse: float = 0.5 + 0.5 * sin(t * 1.7)
-	c.draw_circle(crater, 46.0 + 6.0 * pulse, Color(1.0, 0.45, 0.1, 0.18 + 0.12 * pulse))
-	_particles(c, crater, 16, 0.22, 110.0, 34.0, Color(1.0, 0.6, 0.2), 3.4, -1.0)
 	# падающие камешки левого парящего острова (слева от 20–22)
 	_particles(c, Vector2(120, 330), 5, 0.12, 130.0, 14.0, Color(0.55, 0.5, 0.7), 2.2, 1.0)
 	# блики на кристаллах и клетках наград

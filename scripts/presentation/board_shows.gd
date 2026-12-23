@@ -35,6 +35,80 @@ func play_shield(victim_idx: int, source: Vector2, with_arrow: bool, during: Cal
 		await shield.wait_end()
 	await board.cam.end_turn_zoom()
 
+# Между показом отменяемого артефакта и показом защиты камера не отъезжает на всю карту
+var _held: bool = false
+
+func hold_camera(idx: int) -> void:
+	if board._fast_mode() or _held:
+		return
+	_held = true
+	await board.cam.begin_turn_zoom(idx)
+
+func release_camera() -> void:
+	if _held:
+		_held = false
+		await board.cam.end_turn_zoom()
+
+# Артефакт, который отменят «Щитом героя» или «Жезлом»: сначала виден он сам, до мига удара, потом показ защиты.
+# Состояние партии не изменилось: ни удара, ни следов, ни движения фишек нет.
+func attempt(id: String, idx: int, choice: Dictionary, by: String) -> void:
+	if board._fast_mode():
+		return
+	var p: PlayerState = board.players[idx]
+	var opp: PlayerState = board.players[1 - idx]
+	var heroes: Node = p.token.sprite.get_parent()
+	var steps: int = int(choice["value"]) if choice.get("value") is int else 0
+	match id:
+		"diamond_arrow":
+			if by == "hero_shield": # щит ловит стрелу в полёте: выстрел показывает ShieldFX
+				return
+			await board.cam.begin_turn_zoom(1 - idx, hero_cell(idx))
+			var arrow := ArrowFX.new()
+			arrow.lead = board.cam.lead_to
+			var at_foe: Array[Vector2] = [hero_cell(1 - idx)]
+			arrow.start(board, heroes, opp.token.actor, at_foe, hero_cell(idx))
+			await arrow.until(arrow.hit_time() - 0.05)
+			if is_instance_valid(arrow):
+				arrow.stop()
+			await board.cam.end_turn_zoom()
+		"sword_of_honor", "portal_scroll", "lords_mark":
+			var target: PlayerState = opp if id == "lords_mark" else p
+			var to: int = board._resolve_destination(board.players.find(target), target.step + steps)["step"]
+			if to == target.step:
+				return
+			var cells: Array[Vector2] = []
+			for i in range(target.step, to + signi(to - target.step), signi(to - target.step)):
+				cells.append(target.token.route[i])
+			await board.cam.begin_turn_zoom(board.players.find(target))
+			var effect: Node
+			if id == "sword_of_honor":
+				effect = SwordFX.new()
+				effect.start(board, heroes.get_parent(), heroes, cells)
+				await board.get_tree().create_timer(SwordFX.HERO_START / ArtifactFX.PACE + 0.35).timeout
+			elif id == "portal_scroll":
+				effect = ScrollFX.new()
+				effect.start(board, heroes, p.token.actor, cells[0], cells[cells.size() - 1], to - p.step)
+				await effect.until(ScrollFX.SWAP * 0.5)
+			else:
+				effect = MarkFX.new()
+				effect.start(board, heroes, opp.token.actor, cells, to - opp.step)
+				await effect.until(MarkFX.WALK_START)
+			if is_instance_valid(effect):
+				effect.stop()
+			await board.cam.end_turn_zoom()
+		"fortune_mantle":
+			await play_mantle(steps)
+		"chief_talisman":
+			await relic(id, idx, {"monster": GameData.monster_near(opp.step), "halt": true})
+		"clan_harpoon":
+			await relic(id, idx, {"a": p.step, "b": opp.step, "halt": true})
+		"joker_trap":
+			await relic(id, idx, {"cells": choice["cells"], "halt": true})
+		"spellbook", "double_dragon", "hero_shield":
+			await board._wait_readable(0.5) # герой уже показал, что играет карту; новое число до отмены не раскрываем
+		_:
+			await relic(id, idx, {"halt": true})
+
 func relic(id: String, idx: int, data: Dictionary = {}) -> void:
 	var p: PlayerState = board.players[idx]
 	var opp: PlayerState = board.players[1 - idx]
@@ -52,6 +126,9 @@ func relic(id: String, idx: int, data: Dictionary = {}) -> void:
 	effect.me_cell = hero_cell(idx)
 	effect.foe_cell = hero_cell(1 - idx)
 	effect.hit = func():
+		if data.get("halt", false): # артефакт отменяют
+			effect.halted = true
+			return
 		marks_hold = false
 		if RELIC_HIT.has(id):
 			struck.play_hit(RELIC_HIT[id])
@@ -104,13 +181,11 @@ func relic(id: String, idx: int, data: Dictionary = {}) -> void:
 	current_relic = null
 	marks_hold = false
 	if id == "clan_harpoon":
-		p.token.sprite.global_position = p.token.route[data["b"]] + p.token.offset
-		opp.token.sprite.global_position = opp.token.route[data["a"]] + opp.token.offset
+		var halted: bool = data.get("halt", false)
+		p.token.sprite.global_position = p.token.route[data["a" if halted else "b"]] + p.token.offset
+		opp.token.sprite.global_position = opp.token.route[data["b" if halted else "a"]] + opp.token.offset
 	if not board.is_inside_tree():
 		return
-	if not frame.is_empty() and board.cam.turn_zoom_depth > 1: # снаружи приближение ещё идёт: вернуть обычную крупность
-		board.cam.lead_to(null)
-		board.cam.zoom_turn_camera(board.cam.fit_zoom() * board.cam.TURN_ZOOM)
 	if id not in RELIC_FLAT:
 		await board.cam.end_turn_zoom()
 
@@ -146,26 +221,27 @@ func _fade_cells(alpha: float) -> void:
 		if layer != null:
 			tw.tween_property(layer, "modulate:a", alpha, 0.15)
 
-# Выстрел катапульты (клетка 53) или баллисты (75): камера на механизме, потом едет за снарядом до соперника
+# Выстрел катапульты (53 и 16 справа) или баллисты (75 и 13 слева): камера на механизме, потом едет за снарядом до соперника
 func cell_shot(idx: int, opp_idx: int) -> void:
 	if board.world_animator == null:
 		return
 	var step: int = board.players[idx].step
+	var side: String = board.players[idx].side
 	if board._fast_mode():
-		board.world_animator.on_hero_landed(step)
+		board.world_animator.on_hero_landed(step, side)
 		return
-	var from: Variant = board.world_animator.shooter_position(step)
+	var from: Variant = board.world_animator.shooter_position(step, side)
 	if from == null:
 		return
 	board.cam.lead_to((from as Vector2).lerp(hero_cell(idx) + ArtifactFX.BODY, 0.35))
 	await board.cam.settle(0.3)
-	board.world_animator.on_hero_landed(step)
+	board.world_animator.on_hero_landed(step, side)
 	await board.get_tree().create_timer(board.world_animator.shot_release(step)).timeout
 	from = board.world_animator.dungeon.shot_exit(step) # отсюда снаряд продолжает полёт, начатый на листе
 	var to: Vector2 = hero_cell(opp_idx) + ArtifactFX.BODY
 	var gap: float = (from as Vector2).distance_to(to)
-	var flight: float = clampf(gap / 1100.0, 0.35, 0.9)
-	var bolt: bool = step == DungeonObjects.BALLISTA_CELL
+	var flight: float = clampf(gap / 950.0, 0.4, 1.0)
+	var bolt: bool = DungeonObjects.is_ballista(step)
 	var arc: float = 14.0 if bolt else clampf(gap * 0.25, 30.0, 120.0)
 	var shot: Sprite2D = board.world_animator.dungeon.make_projectile(step)
 	board.fx.add_child(shot)

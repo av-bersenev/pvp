@@ -82,7 +82,7 @@ static func finish(ctx: RulesContext) -> void:
 		state.monster_pending = false
 		var monster_id: String = GameData.monster_at(state.players[idx].step)
 		if not monster_id.is_empty():
-			await ctx.view.zoom_begin(idx)
+			await ctx.view.zoom_begin(idx, true)
 			await MonsterRules.attack(ctx, idx, monster_id)
 			await ctx.view.zoom_end()
 		else:
@@ -90,7 +90,7 @@ static func finish(ctx: RulesContext) -> void:
 	if state.cell_pending:
 		state.cell_pending = false
 		ctx.stat("cell_at_end")
-		await ctx.view.zoom_begin(idx)
+		await ctx.view.zoom_begin(idx, true)
 		await CellRules.resolve_late(ctx, idx, 0)
 		await ctx.view.zoom_end()
 	state.turn_ending = false

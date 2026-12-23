@@ -70,6 +70,10 @@ func impact(_idx: int, _kind: String, _amount: int, _combo: int) -> void:
 func relic(_id: String, _idx: int, _data: Dictionary = {}) -> void:
 	pass
 
+# async: артефакт, который сейчас отменят: его показ идёт до удара и обрывается. choice — что выбрал игрок {value, cells}, by — чем отменят
+func artifact_try(_aid: String, _idx: int, _choice: Dictionary, _by: String) -> void:
+	pass
+
 func shield(_victim_idx: int, _source_idx: int, _with_arrow: bool) -> void: # async
 	pass
 
@@ -83,7 +87,7 @@ func shake() -> void:
 	pass
 
 # --- камера ---
-func zoom_begin(_idx: int) -> void: # async
+func zoom_begin(_idx: int, _close: bool = false) -> void: # async; close — крупный план действия, иначе план ходьбы
 	pass
 
 func zoom_end() -> void: # async
@@ -142,7 +146,7 @@ func ask(_about: Dictionary, _title: String, _desc: String, _options: Array, _wh
 func ask_board(_about: Dictionary, _title: String, _desc: String, _options: Array, _marks: Array, _who: int) -> Variant: # async
 	return null
 
-func pick_trap_cell(_idx: int, _title: String, _desc: String, _from_cell: int, _picked: Array[int]) -> Variant: # async
+func pick_trap_cell(_idx: int, _title: String, _desc: String, _from_cell: int, _picked: Array[int], _banned: Array = []) -> Variant: # async
 	return null
 
 func artifact_pick_begin(_idx: int, _starter: bool) -> String: # оформление окна выбора; возвращает текст-подсказку

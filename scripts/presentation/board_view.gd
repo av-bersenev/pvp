@@ -102,10 +102,18 @@ func impact(idx: int, kind: String, amount: int, combo: int) -> void:
 func relic(id: String, idx: int, data: Dictionary = {}) -> void:
 	_log("relic", [id, idx, data])
 	await board.shows.relic(id, idx, data)
+	if id == "black_king_rod":
+		await board.shows.release_camera()
+
+func artifact_try(aid: String, idx: int, choice: Dictionary, by: String) -> void:
+	_log("artifact_try", [aid, idx, choice, by])
+	await board.shows.hold_camera(idx)
+	await board.shows.attempt(aid, idx, choice, by)
 
 func shield(victim_idx: int, source_idx: int, with_arrow: bool) -> void:
 	_log("shield", [victim_idx, source_idx, with_arrow])
 	await board.shows.play_shield(victim_idx, board.shows.hero_cell(source_idx), with_arrow)
+	await board.shows.release_camera()
 
 func monster_lunge(idx: int, monster_id: String) -> void:
 	_log("monster_lunge", [idx, monster_id])
@@ -124,10 +132,10 @@ func shake() -> void:
 	board.cam.shake()
 
 # --- камера ---
-func zoom_begin(idx: int) -> void:
-	_log("zoom_begin", [idx])
+func zoom_begin(idx: int, close: bool = false) -> void:
+	_log("zoom_begin", [idx, close])
 	var arrow: bool = board.state.move_effect == "diamond_arrow" # выстрел показываем от стрелка
-	await board.cam.begin_turn_zoom(idx, board.shows.hero_cell(1 - idx) if arrow else null)
+	await board.cam.begin_turn_zoom(idx, board.shows.hero_cell(1 - idx) if arrow else null, board.cam.TURN_ZOOM if close else board.cam.WALK_ZOOM)
 
 func zoom_end() -> void:
 	_log("zoom_end", [])
@@ -172,6 +180,8 @@ func portal_in(idx: int) -> void:
 		await board.moves.jump(p, GameData.PORTAL_TO)
 	else:
 		p.token.sprite.global_position = p.token.route[GameData.PORTAL_TO] + p.token.offset
+		board.map_layers.sync_actors()
+		await board.cam.settle(1.2) # героя ещё не видно: камера спокойно доезжает до выхода
 		await p.token.actor.play_portal_in(p.token.route[GameData.PORTAL_TO])
 
 func swap_jumps(idx: int, step_a: int, step_b: int) -> void:
@@ -256,15 +266,17 @@ func ask_board(about: Dictionary, title: String, desc: String, options: Array, m
 	_log("ask_board", [about.get("kind", ""), who, title, _values(options), marks.size()])
 	return await board._decide_board(about, title, desc, options, marks, who)
 
-func pick_trap_cell(idx: int, title: String, desc: String, from_cell: int, picked: Array[int]) -> Variant:
+func pick_trap_cell(idx: int, title: String, desc: String, from_cell: int, picked: Array[int], banned: Array = []) -> Variant:
 	_log("pick_trap_cell", [idx, from_cell, picked])
-	return await board.picker.pick_trap_cell(idx, title, desc, from_cell, picked)
+	return await board.picker.pick_trap_cell(idx, title, desc, from_cell, picked, banned)
 
 func artifact_pick_begin(idx: int, starter: bool) -> String:
 	_log("artifact_pick_begin", [idx, starter])
 	var desc: String = I18n.t("draft.pick_one")
-	board.modal.starter_choice = starter and not board.is_auto_test and not board._is_ai_player(idx) and not board.online.is_remote(idx)
-	if board.modal.starter_choice:
+	var human: bool = not board.is_auto_test and not board._is_ai_player(idx) and not board.online.is_remote(idx)
+	board.modal.starter_choice = starter and human
+	board.modal.reward_choice = human and not starter
+	if human:
 		var hero: String = board.players[idx].hero_id
 		board.modal.starter_line = I18n.t("draft.player_line") % [idx + 1, GameData.hero_short(hero).get_slice(" (", 0)]
 		board.modal.starter_portrait = ArtAssets.hero_portrait(hero)
@@ -275,6 +287,7 @@ func artifact_pick_begin(idx: int, starter: bool) -> String:
 func artifact_pick_end() -> void:
 	_log("artifact_pick_end", [])
 	board.modal.starter_choice = false
+	board.modal.reward_choice = false
 	board.modal.draft_recommend_button.visible = false
 
 func artifact_option(aid: String) -> Dictionary:

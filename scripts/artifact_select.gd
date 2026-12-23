@@ -1,10 +1,12 @@
 class_name ArtifactSelect
 extends Control
-# Экран выбора стартового артефакта (драфт, только для людей): предмет крупно на пьедестале, стрелки и свайп,
+# Экран выбора артефакта (только для людей): стартового в драфте и награды на клетке. Предмет крупно на пьедестале, стрелки и свайп,
 # ряд из 6 миниатюр, название, когда играется, описание и кнопки «Выбрать артефакт» / «Рекомендуемый для новичка».
 # Тексты берутся из игры (русский и английский). Окно живёт внутри modal_overlay и отвечает тем же значением,
 # что и обычная карточка выбора (id артефакта). Макет придумал друг (assets/incoming/21.12.2026/PvP/ArtifactSelect),
 # здесь он собран под тему игры; сцена с пьедесталом — та же, что у выбора героя.
+# Награда на клетке (on_map, макет «PvP 4» от 23.12.2026) показывается поверх затемнённой карты: пьедестал нарисован кодом,
+# тексты в тёмной панели, «Вернуться на карту» прячет окно на время — от награды отказаться нельзя.
 
 signal chosen(value: Variant)
 signal back_pressed
@@ -15,6 +17,7 @@ const BOTTOM_COLOR := Color("#020F21")
 const TOP_COLOR := Color("#02102B") # верхний край сцены: им закрашено небо над картинкой на высоких экранах
 const ITEM_CENTER := Vector2(530, 735) # центр предмета в координатах сцены; пьедестал (его верхний эллипс) около (525, 1040)
 const ITEM_EXTENT: float = 560.0 # большая сторона предмета
+const PEDESTAL := Vector2(530, 1040) # середина верхнего круга пьедестала на карте
 const FLOAT_AMPLITUDE: float = 10.0 # парение предмета
 const SHADOW_RECT := Rect2(290, 1000, 480, 78) # тень предмета на пьедестале
 const THUMB: float = 150.0
@@ -29,6 +32,10 @@ const ORDER: Array[String] = ["diamond_arrow", "sword_of_honor", "lords_mark", "
 var ids: Array = []
 var idx: int = 0
 var recommended: String = ""
+var on_map: bool = false # выбор награды на клетке: за окном видна карта
+var _fill: ColorRect
+var _stage: Sprite2D
+var _pedestal: Pedestal
 var choose_button: Button
 var recommend_button: Button
 var thumbs: Dictionary = {} # id -> Button (только видимые в ряду)
@@ -57,6 +64,7 @@ func _init() -> void:
 	fill.set_anchors_preset(Control.PRESET_FULL_RECT)
 	fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(fill)
+	_fill = fill
 	_sky = ColorRect.new()
 	_sky.color = TOP_COLOR
 	_sky.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -67,6 +75,10 @@ func _init() -> void:
 	stage.centered = false
 	stage.texture = load(STAGE_PATH)
 	_backdrop.add_child(stage)
+	_stage = stage
+	_pedestal = Pedestal.new()
+	_pedestal.position = PEDESTAL
+	_backdrop.add_child(_pedestal)
 	_radial = GradientTexture2D.new()
 	_radial.width = 256
 	_radial.height = 256
@@ -109,7 +121,11 @@ func _process(delta: float) -> void:
 	_place_item(sin(_t * 2.0) * FLOAT_AMPLITUDE)
 
 # available — id артефактов, из которых можно выбрать; recommended_id — «Рекомендуемый для новичка»
-func open(player_line: String, portrait: Texture2D, available: Array, recommended_id: String) -> void:
+func open(player_line: String, portrait: Texture2D, available: Array, recommended_id: String, over_map: bool = false) -> void:
+	on_map = over_map
+	for node in [_fill, _sky, _stage]:
+		node.visible = not on_map
+	_pedestal.visible = on_map
 	ids = _ordered(available)
 	recommended = recommended_id
 	_build(player_line, portrait)
@@ -189,7 +205,7 @@ func _fit_desc() -> void:
 
 # Ширина строки описания; пока экран не разложен (размер ещё не известен) — по полному макету
 func _desc_width() -> float:
-	return maxf(_desc.size.x, (size.x if size.x >= 300.0 else DESIGN.x) - 60.0)
+	return maxf(_desc.size.x, (size.x if size.x >= 300.0 else DESIGN.x) - (110.0 if on_map else 60.0))
 
 func _build(player_line: String, portrait: Texture2D) -> void:
 	if _content != null:
@@ -202,9 +218,19 @@ func _build(player_line: String, portrait: Texture2D) -> void:
 	col.add_theme_constant_override("separation", 10)
 	_content.add_child(col)
 
+	var head := VBoxContainer.new()
+	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	head.add_theme_constant_override("separation", 10)
+	if on_map: # поверх карты шапке нужна подложка: под ней видны панели партии
+		var bar := PanelContainer.new()
+		bar.add_theme_stylebox_override("panel", InventoryPanel.panel_style(14))
+		col.add_child(bar)
+		bar.add_child(head)
+	else:
+		col.add_child(head)
 	var top := HBoxContainer.new()
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	col.add_child(top)
+	head.add_child(top)
 	var back := HeroSelect.make_round_button("‹", 96.0, 20)
 	back.pressed.connect(func(): back_pressed.emit())
 	top.add_child(back)
@@ -219,14 +245,14 @@ func _build(player_line: String, portrait: Texture2D) -> void:
 	who.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	who.alignment = BoxContainer.ALIGNMENT_CENTER
 	who.add_theme_constant_override("separation", 14)
-	col.add_child(who)
+	head.add_child(who)
 	if portrait != null:
 		who.add_child(UITheme.make_art(portrait, 72.0, true, UITheme.SLATE_DARK))
 	var line_label := HeroSelect.make_text(player_line, 34, Color("#A9E8FF"), true)
 	line_label.autowrap_mode = TextServer.AUTOWRAP_OFF # в строке из портрета и подписи у метки нет заданной ширины
 	who.add_child(line_label)
 	_timer = SelectTimer.new()
-	col.add_child(_timer)
+	head.add_child(_timer)
 
 	# свободное место над пьедесталом: стрелки по краям, свайп по всей области
 	var stage_area := Control.new()
@@ -249,6 +275,14 @@ func _build(player_line: String, portrait: Texture2D) -> void:
 		arrow.offset_top = -52.0
 		arrow.offset_bottom = 52.0
 
+	if on_map: # ниже всё лежит в панели: на карте текст без подложки не читается
+		var plate := PanelContainer.new()
+		plate.name = "Panel"
+		plate.add_theme_stylebox_override("panel", InventoryPanel.panel_style(20))
+		col.add_child(plate)
+		col = VBoxContainer.new()
+		col.add_theme_constant_override("separation", 10)
+		plate.add_child(col)
 	_name = HeroSelect.make_text("", 51, UITheme.GOLD_LIGHT, true)
 	col.add_child(_name)
 	_timing = HeroSelect.make_text("", 36, Color("#6DE7FF"), true)
@@ -284,8 +318,11 @@ func _build(player_line: String, portrait: Texture2D) -> void:
 	choose_button = UITheme.make_plate_button(I18n.t("draft.choose_artifact"), true, 44, 110.0)
 	choose_button.pressed.connect(choose)
 	col.add_child(choose_button)
-	recommend_button = UITheme.make_plate_button(I18n.t("draft.recommended"), false, 28, 76.0)
-	recommend_button.pressed.connect(suggest)
+	recommend_button = UITheme.make_plate_button(I18n.t("inv.back" if on_map else "draft.recommended"), false, 34 if on_map else 28, 92.0 if on_map else 76.0)
+	if on_map:
+		recommend_button.pressed.connect(func(): back_pressed.emit())
+	else:
+		recommend_button.pressed.connect(suggest)
 	col.add_child(recommend_button)
 
 func _build_thumbs() -> void:
@@ -357,3 +394,30 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		_:
 			return
 	get_viewport().set_input_as_handled()
+
+# Круглый пьедестал на карте: синий верх с голубым кольцом, золотой кант и боковина
+class Pedestal extends Node2D:
+	const R := Vector2(400, 76)
+	const DEPTH: float = 62.0
+
+	func _ring(shift: float, k: float = 1.0) -> PackedVector2Array:
+		var out := PackedVector2Array()
+		for i in 64: # без повтора первой точки: замкнутый дважды круг не заливается
+			out.append(Vector2.from_angle(TAU * i / 64.0) * R * k + Vector2(0, shift))
+		return out
+
+	func _draw() -> void:
+		draw_colored_polygon(_ring(DEPTH), Color("#061227"))
+		draw_rect(Rect2(-R.x, 0, R.x * 2.0, DEPTH), Color("#061227"))
+		for i in 5:
+			var side := PackedVector2Array()
+			for j in 33:
+				side.append(Vector2.from_angle(PI * j / 32.0) * R + Vector2(0, DEPTH * (i + 1) / 5.0))
+			draw_polyline(side, Color("#2B5C94") if i < 4 else Color("#E6B34A"), 2.0 if i < 4 else 5.0, true)
+		draw_colored_polygon(_ring(0.0), Color("#0B2C55"))
+		draw_colored_polygon(_ring(0.0, 0.72), Color("#10457A"))
+		draw_colored_polygon(_ring(0.0, 0.42), Color("#1A66A6"))
+		for edge in [[1.0, Color("#E6B34A"), 6.0], [0.955, Color("#7FE8FF"), 3.0]]:
+			var line: PackedVector2Array = _ring(0.0, edge[0])
+			line.append(line[0])
+			draw_polyline(line, edge[1], edge[2], true)

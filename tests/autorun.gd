@@ -164,9 +164,10 @@ func _check_invariants(board: Node) -> void:
 	# Не более одной ловушки на клетку (скелеты и Джокер вместе)
 	var trap_cells: Dictionary = {}
 	for t in board.traps:
-		if trap_cells.has(t["cell"]):
+		var key: int = t["cell"] if t["cell"] >= GameData.SHARED_START else t["cell"] - 100 * (1 + int(t["owner"])) # на Горе у каждой ветки свои клетки
+		if trap_cells.has(key):
 			problems.append("две ловушки на клетке %d" % t["cell"])
-		trap_cells[t["cell"]] = true
+		trap_cells[key] = true
 
 	# Победитель стоит на финише
 	var winners: int = 0

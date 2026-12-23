@@ -1,20 +1,21 @@
 shader_type canvas_item;
 render_mode unshaded;
 uniform vec4 team : source_color;
-uniform float strength=0.0;
-uniform float enabled_amount=1.0;
-uniform float phase=0.0;
-void fragment(){
-    float pulse=0.5+0.5*sin(phase);
-    float r=length((UV-0.5)*2.9);
-    float d=abs(r-(0.96+strength*0.055*pulse));
-    float aa=max(fwidth(r)*0.55,0.008);
-    float band=1.0-smoothstep(0.04,0.075+aa,d);
-    float core=1.0-smoothstep(0.009,0.032+aa,d);
-    float aura=exp(-d*d*19.0)*strength*(0.5+0.35*pulse);
-    float shadow=(1.0-smoothstep(0.67,1.12,r))*0.2;
-    float light=max(band,aura);
-    vec3 col=mix(vec3(0.02,0.042,0.085),team.rgb,light);
-    col=mix(col,vec3(1.0,0.99,0.91),core*strength);
-    COLOR=vec4(col,max(light,shadow)*mix(0.32,1.0,strength)*enabled_amount*COLOR.a);
+uniform float strength = 1.0;
+uniform float phase = 0.0;
+void fragment() {
+    float pulse = 0.5+0.5*sin(phase);
+    vec2 p = (UV-0.5)*vec2(280.,84.);
+    float r = length(p/vec2(94.+3.*pulse,18.));
+    float d = abs(r-1.);
+    float aa = max(fwidth(r),0.001);
+    float dist = d/aa;
+    float width = max(0.7,0.016/aa);
+    float core = 1.-smoothstep(width*0.52,width+0.5,dist);
+    float rim = 1.-smoothstep(width*1.6,width*2.35+0.6,dist);
+    float base = max(0.,1.-length(p/vec2(124.,39.)))*0.68;
+    float halo = exp(-d*10.)*0.85;
+    vec3 ice = mix(vec3(0.87,1.,1.),vec3(1.,0.95,0.76),step(team.b,team.r));
+    vec3 col = mix(team.rgb,ice,core);
+    COLOR = vec4(col,max(max(base,halo),rim)*strength*COLOR.a);
 }

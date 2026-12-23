@@ -110,6 +110,8 @@ func _run() -> void:
 	await _t_stage2_ai()
 	await _t_board_choice()
 	_t_player_info()
+	await _t_reward_select()
+	await _t_transfer()
 	_t_world_map()
 	await _t_hero_actor_and_fx()
 	await _t_world_animator()
@@ -673,6 +675,19 @@ func _t_stage3_artifacts() -> void:
 	_choices([41, "__cancel__"])
 	used = await board._use_artifact(0, "joker_trap")
 	_check(not used and "joker_trap" in p0.artifacts, "отмена выбора клеток ничего не тратит")
+	# на Горе: ловушка лежит на ветке соперника, та же клетка другой ветки свободна
+	_setup(10, 12)
+	board._spawn_trap(15, 1, "skeleton")
+	_give(0, "joker_trap")
+	_choices([15, 20])
+	await board._use_artifact(0, "joker_trap")
+	_check(board._has_trap_at(15, 0) and board._has_trap_at(15, 1) and board._has_trap_at(20, 0) and not board._has_trap_at(20, 1), "Гора: ловушки двух веток не мешают друг другу")
+	_check(board.cell_hints.cell_info(20, p1.side)["traps"].size() == 1 and board.cell_hints.cell_info(20, p0.side)["traps"].is_empty(), "подсказка клетки показывает ловушку только на её ветке")
+	await board._move_player_to(0, 20)
+	_check(p0.skip_turns == 0 and board._has_trap_at(20, 0), "на своей ветке ловушки нет")
+	await board._move_player_to(1, 20)
+	_check(p1.skip_turns == 2 and not board._has_trap_at(20), "соперник на Горе попал в ловушку Джокера")
+	board._clear_traps()
 
 	print("== Талисман вождя")
 	_setup(40, 43) # 42–43 — рядом с логовом Паука-Сапиенса (44–47)
@@ -1057,8 +1072,7 @@ func _t_voodoo_and_harpoon() -> void:
 	p1.voodoo = false
 	_check(board.state_hash() != hash_cursed, "запрет входит в отпечаток партии")
 	p1.voodoo = true
-	var info: Dictionary = board.player_info.info_of(1)
-	_check(str(info).contains(I18n.t("status.voodoo")), "в карточке игрока виден запрет")
+	_check(board.player_info.short_line(1).contains(I18n.t("inv.voodoo")), "в карточке игрока виден запрет")
 	_give(0, "voodoo_doll")
 	_check(board.hero_panel.artifact_hint(0, "voodoo_doll") != "", "подсказка куклы есть")
 
@@ -1757,8 +1771,8 @@ func _t_board_choice() -> void:
 	_choices([50, 51])
 	await board._use_artifact(0, "joker_trap")
 	m = _marks()
-	_check(board.traps.size() == 2 and m.has(32) and m.has(89) and not m.has(31) and m[50]["kind"] == "picked" and m[50]["value"] == null,
-		"Ловушка Джокера: клетки 32–89, первая выбранная помечена и повторно не нажимается")
+	_check(board.traps.size() == 2 and m.size() == 88 and m.has(1) and m.has(89) and not m.has(0) and not m.has(33) and not m.has(90) and m[31]["pos"] == p1.token.route[31] and m[50]["kind"] == "picked" and m[50]["value"] == null,
+		"Ловушка Джокера: клетки 1–89 без портала, первая выбранная помечена и повторно не нажимается")
 	board.draft.assign_hero(p0, "skairon")
 	_setup(10, 12)
 	_choices([5, 20])
@@ -1798,17 +1812,18 @@ func _t_player_info() -> void:
 	p1.shield_active = true
 	p1.fixed_roll = 4
 	board._spawn_trap(50, 1, "joker")
-	var info: Dictionary = board.player_info.info_of(1)
-	_check(info["artifacts"].size() == 2 and "заряды: 2" in info["artifacts"][0]["title"], "артефакты противника открыты, с зарядами")
-	var text: String = " ".join(info["statuses"] + info["traps"])
-	_check("-1" in text and "Щит" in text and "будет 4" in text and "50" in text, "статусы и ловушки перечислены")
-	_check(info["step"] == 45 and info["distance"] == 5 and info["side"] == "Правая" and info["zone"] == "Подземелье", "клетка, дистанция, ветка и зона")
+	var text: String = board.player_info.short_line(1)
+	_check("-1" in text and "щит" in text and "будет 4" in text and "50" in text, "статусы и ловушки перечислены: " + text)
+	_check(text.begins_with("Подземелье · клетка 45"), "зона и клетка")
 	_check(board.player_info.token_at(p1.token.sprite.global_position) == 1, "тап по фишке находит игрока")
 	p0.token.sprite.global_position = p1.token.sprite.global_position
 	_check(board.player_info.token_at(p1.token.sprite.global_position) == 1, "две фишки рядом: приоритет у противника")
 	board.is_modal_open = false
 	board.player_info.show(1)
 	_check(board.player_info.popup != null, "окно сведений открывается")
+	var bag: InventoryPanel = board.player_info.popup.get_child(0)
+	_check(bag.items.map(func(i): return i["value"]) == ["__hero__", "spellbook", "hero_shield"] and bag.items[1]["badge"] == "×2", "у соперника видны сила героя и артефакты, с зарядами")
+	_check(bag.view_only and bag.act_button == null and bag._title.text == "Соперник", "в чужом инвентаре нечего применять")
 	board.player_info.close()
 	board._clear_traps()
 
@@ -1831,6 +1846,7 @@ func _hero_highlight_checks(a: HeroActor, tex_token: Texture2D) -> void:
 	hl._process(HeroHighlight.FADE / 2.0)
 	_check(is_equal_approx(half, 0.5) and hl.strength == 1.0, "свечение перетекает плавно за %s с" % HeroHighlight.FADE)
 	a.fast_mode = true
+	a.is_active = true
 	var wrong: Array = []
 	for hid in GameData.HEROES:
 		a.configure(hid, UITheme.P1_COLOR, tex_token)
@@ -1855,7 +1871,11 @@ func _hero_highlight_checks(a: HeroActor, tex_token: Texture2D) -> void:
 	a.clear_fx()
 	a._process(0.0)
 	hl._process(0.0)
-	_check(hidden and line.visible and hl.get_node("Ring").visible, "в портале подсветка скрыта, после эффекта возвращается")
+	_check(hidden and line.visible and hl.get_node("Ring").visible and hl.get_node("Beam").visible, "в портале подсветка скрыта, после эффекта возвращается")
+	a.is_active = false
+	a._process(0.0)
+	hl._process(0.0)
+	_check(not line.visible and not hl.get_node("Ring").visible and not hl.get_node("Beam").visible, "у того, кто не ходит, подсветки нет")
 
 # HeroActor (медальоны и покадровый режим), ауры, парная раскладка, кубик, эффекты и упаковщик спрайтов
 func _t_hero_actor_and_fx() -> void:
@@ -2174,7 +2194,7 @@ func _t_world_animator() -> void:
 	wa.reload_monsters()
 	wa.reload_world()
 	_check(wa.slot_loaded("white_mage") and wa.slot_loaded("smoke_puff") and not wa.slot_loaded("catapult_left") and not wa.slot_loaded("gargoyle") and wa.monster_uses_sprites("spider") and wa.monster_uses_sprites("ash_born") and wa.monster_uses_sprites("abyss_king")
-		and not spider_static.visible and wa.slot_loaded("volcano_plume"), "штатные папки: все 3 чудища на листах, кратер вулкана, Белый маг, дым; ненарисованной гаргульи и катапульты в горе нет")
+		and not spider_static.visible and wa.slot_loaded("volcano_vent"), "штатные папки: все 3 чудища на листах, кратер вулкана, Белый маг, дым; ненарисованной гаргульи и катапульты в горе нет")
 	_t_map_20_12()
 	_t_map_21_12()
 	_t_map_22_12()
@@ -2856,6 +2876,13 @@ func _t_hero_panel() -> void:
 	_check(board.is_modal_open and _panel_values() == ["__hero__", "pathfinder_boots", "__cancel__"] and not board.cam.view_menu.visible,
 		"своя кнопка: способность, артефакты и «Закрыть» в одном окне")
 	_check(board.picker.last_modal_options[1]["card"]["icon"] != null, "в карточке артефакта есть иллюстрация")
+	var bag: InventoryPanel = board.modal.inventory
+	_check(bag.is_visible_in_tree() and not board.modal.window.visible and bag.items.map(func(i): return i["value"]) == ["__hero__", "pathfinder_boots"], "инвентарь: первая плитка — сила героя, дальше артефакты")
+	_check(bag.act_button.text == "Выбрать клетку" and not bag.act_button.disabled and bag._counter.text == "1 из 2", "сила Скайрона спрашивает клетку")
+	bag.step(1)
+	_check(bag._item_name.text == GameData.artifact_name("pathfinder_boots") and bag.act_button.text == "Применить", "стрелка листает к артефакту")
+	bag.step(1)
+	_check(bag.idx == 0, "листание по кругу")
 	_choices([45, 55])
 	board._modal_selected.emit("__hero__")
 	await _wait_idle(0)
@@ -2864,7 +2891,11 @@ func _t_hero_panel() -> void:
 	# артефакт из того же окна
 	board.hud.hero_pressed.emit()
 	_check(board.is_modal_open and board.picker.last_modal_options[0]["disabled"], "строка хода открывает то же окно; израсходованная сила недоступна")
-	board._modal_selected.emit("pathfinder_boots")
+	_check(bag.act_button.disabled and bag._note.text == "Заряды израсходованы", "кнопка погашена, причина написана: " + bag._note.text)
+	bag.apply()
+	_check(board.is_modal_open, "недоступное применить нельзя")
+	bag.tiles[1].pressed.emit()
+	bag.act_button.pressed.emit()
 	await _wait_idle(0)
 	_check(not ("pathfinder_boots" in p0.artifacts) and p0.dice_modifier != 0, "артефакт разыгран из окна героя")
 
@@ -3041,10 +3072,10 @@ func _t_responsive_ui() -> void:
 		_give(0, "void_lasso")
 		board.hero_panel.on_portrait_pressed(0)
 		await _frames()
-		var win: Rect2 = _window_of(board.modal.overlay).get_global_rect()
-		var cards: Array = board.modal.card_grid.get_children()
+		var win: Rect2 = board.modal.inventory.window.get_global_rect()
+		var cards: Array = board.modal.inventory.tiles
 		_check(board.is_modal_open and _inside_safe(win, screen) and not board.cam.view_menu.visible
-			and cards.all(func(c): return c.get_global_rect().end.x <= win.end.x and c.size.x > 380), "%d: окно героя в безопасной зоне, две колонки" % h)
+			and cards.all(func(c): return c.get_global_rect().end.x <= win.end.x and c.size.x > 200 and absf(c.size.x - c.size.y) < 2.0) and cards.size() == 4, "%d: инвентарь в безопасной зоне, четыре квадратные плитки" % h)
 		board._modal_selected.emit("__cancel__")
 		p0.artifacts.clear()
 		p0.artifact_charges.clear()
@@ -3060,7 +3091,7 @@ func _t_responsive_ui() -> void:
 
 		board.player_info.show(1)
 		await _frames()
-		_check(board.player_info.popup != null and _inside_safe(_window_of(board.player_info.popup).get_global_rect(), screen), "%d: сведения об игроке в безопасной зоне" % h)
+		_check(board.player_info.popup != null and _inside_safe(board.player_info.popup.get_child(0).window.get_global_rect(), screen), "%d: сведения об игроке в безопасной зоне" % h)
 		_check(board.player_info.popup.find_child("Art", true, false) != null, "%d: в сведениях есть портрет" % h)
 		board.player_info.close()
 
@@ -3558,7 +3589,7 @@ func _t_localization() -> void:
 	SaveManager.force_enabled = false
 
 	_give(1, "spellbook")
-	_check(_no_russian(str(board.player_info.info_of(1))), "сведения об игроке по-английски")
+	_check(_no_russian(board.player_info.short_line(1)), "сведения об игроке по-английски")
 	board.player_info.show(1)
 	_check(_russian_texts(board.player_info.popup).is_empty(), "окно соперника без кириллицы: %s" % str(_russian_texts(board.player_info.popup)))
 	board.player_info.close()
@@ -3587,7 +3618,7 @@ func _t_localization() -> void:
 		await _frames()
 		var screen: Vector2 = root.get_visible_rect().size
 		for pair in [["окно героя", board.modal.overlay], ["победа", board.victory.overlay], ["настройки", settings], ["памятка", guide], ["энциклопедия", enc]]:
-			var win: Rect2 = _window_of(pair[1]).get_global_rect()
+			var win: Rect2 = (board.modal.inventory.window if pair[1] == board.modal.overlay else _window_of(pair[1])).get_global_rect()
 			var buttons: Array = pair[1].find_children("*", "Button", true, false).filter(func(b): return b.is_visible_in_tree() and not _inside_scroll(b))
 			_check(_inside_safe(win, screen) and buttons.all(func(b): return win.encloses(b.get_global_rect())), "EN %d: %s в границах (%s)" % [h, pair[0], str(win)])
 		var menu_items: Array = menu._content.find_children("*", "Button", true, false) + menu._content.find_children("*", "Label", true, false)
@@ -3798,7 +3829,7 @@ func _t_turn_zoom() -> void:
 	var base_zoom: float = cam.zoom.x
 	await board.cam.begin_turn_zoom(0)
 	_check(board.cam.turn_zoom_active and board.cam.turn_follow_on and board.cam.turn_zoom_depth == 1, "_begin_turn_zoom включает приближение")
-	_check(is_equal_approx(cam.zoom.x, board.cam.fit_zoom() * board.cam.TURN_ZOOM) and cam.zoom.x > base_zoom * 2.0, "камера приблизилась (×%.1f от «весь стол»)" % board.cam.TURN_ZOOM)
+	_check(is_equal_approx(cam.zoom.x, board.cam.fit_zoom() * board.cam.TURN_ZOOM) and cam.zoom.x > base_zoom * 2.0 and is_equal_approx(board.cam.TURN_ZOOM / board.cam.WALK_ZOOM, 2.5 / 1.65), "камера приблизилась (×%.1f от «весь стол»)" % board.cam.TURN_ZOOM)
 	_check(not zoom_btn.visible, "кнопки зума спрятаны на время хода")
 	var hero_pos: Vector2 = board.players[0].token.sprite.global_position
 	_check(cam.position.distance_to(board.cam.clamped_center(hero_pos, board.cam.zone_rect(board.cam.ZONE_ALL), cam.zoom.x)) < 2.0, "камера стоит на герое")
@@ -3808,6 +3839,14 @@ func _t_turn_zoom() -> void:
 	await board.cam.begin_turn_zoom(1) # вложенный вызов держит то же приближение, но следит за другим героем
 	_check(board.cam.turn_zoom_depth == 2 and board.cam.turn_zoom_focus.back() == 1, "вложенное действие меняет цель слежения")
 	await board.cam.end_turn_zoom()
+	await board.cam.begin_turn_zoom(0, null, board.cam.WALK_ZOOM)
+	for i in 90:
+		board.cam.update_turn_follow(0.05)
+	_check(is_equal_approx(cam.zoom.x, board.cam.fit_zoom() * board.cam.WALK_ZOOM), "ходьба показывается дальше, чем действие")
+	await board.cam.end_turn_zoom()
+	for i in 90:
+		board.cam.update_turn_follow(0.05)
+	_check(is_equal_approx(cam.zoom.x, board.cam.fit_zoom() * board.cam.TURN_ZOOM), "после ходьбы внутри действия крупность возвращается")
 	_check(board.cam.turn_zoom_active and board.cam.turn_zoom_focus.back() == 0, "после вложенного действия приближение держится")
 	await board.cam.end_turn_zoom()
 	_check(not board.cam.turn_zoom_active and board.cam.turn_zoom_depth == 0 and zoom_btn.visible, "после хода камера возвращается, зум виден")
@@ -4036,9 +4075,9 @@ func _t_polish_1217() -> void:
 	var frame_bottom: float = king_anim.position.y + (339.0 - 192.0) * king_anim.scale.y
 	_check(frame_bottom > pit.position.y and frame_bottom < pit.end.y, "низ фигуры короля (%.0f) внутри полосы переднего слоя" % frame_bottom)
 	# вулкан в жерле
-	var volcano: Dictionary = WorldAnimator.WORLD_SLOTS["volcano_plume"]
-	var lake_y: float = volcano["pos"].y + (142.5 - 96.0) * float(volcano["size"]) / 256.0
-	_check(absf(volcano["pos"].x - 560.0) < 20.0 and absf(lake_y - 230.0) < 15.0, "озеро лавы вулкана в жерле карты (%.0f, %.0f)" % [volcano["pos"].x, lake_y])
+	var volcano: Dictionary = WorldAnimator.WORLD_SLOTS["volcano_vent"]
+	var corner: Vector2 = volcano["pos"] - Vector2(volcano["frame"]) * float(volcano["size"]) / 512.0 / 2.0
+	_check(corner.distance_to(Vector2(345, 0) * 1080.0 / 1040.0) < 1.0, "жерло вулкана стоит по точке художника (345, 0): %s" % corner)
 	# кубик крупнее прежнего (235 px)
 	_check(DiceOverlay.DIE_SCALE * ArtAssets.DICE_FRAME > 235.52 * 1.15, "кубик заметно крупнее прежнего (≥ +15%)")
 	# мобы и NPC медленнее
@@ -4207,9 +4246,9 @@ func _t_wave_all() -> void:
 	board.force_cinematic = false
 
 	# кратер вулкана и слой символов
-	var plume: Node2D = wa.slot_node("volcano_plume")
-	_check(plume is AnimatedSprite2D and plume.sprite_frames.get_frame_count("anim") == 16 and plume.sprite_frames.get_animation_speed("anim") == 8.0
-		and plume.sprite_frames.get_frame_texture("anim", 0).get_size() == Vector2(256, 192), "кратер вулкана: 16 кадров 256×192, 8 FPS, цикл")
+	var plume: Node2D = wa.slot_node("volcano_vent")
+	_check(plume is AnimatedSprite2D and plume.sprite_frames.get_frame_count("anim") == 48 and plume.sprite_frames.get_animation_speed("anim") == 12.0
+		and plume.sprite_frames.get_frame_texture("anim", 47).region == Rect2(3584, 1440, 512, 288), "кратер вулкана: 48 кадров 512×288, 12 FPS, цикл")
 	var vp: Node = board.board_viewport
 	var sym: Sprite2D = board.symbols_overlay
 	var cells: Sprite2D = vp.get_node("WorldCellsLayer")
@@ -4463,7 +4502,8 @@ func _t_map_22_12() -> void:
 		var top: float = c.y - float(board.board_viewport.size.y) / zoom / 2.0
 		_check(top < route[19].y - 125.0, "клетка 19 справа: герой со стрелкой целиком в кадре (крупность %.1f)" % zoom)
 	var slots: Dictionary = WorldAnimator.WORLD_SLOTS
-	_check(route[22].x - slots["island_crown"]["pos"].x > 36.0 + 32.0, "корона на острове не закрыта клеткой 22 и героем на ней")
+	_check(route[22].x - slots["island_crown"]["pos"].x > 44.0 and slots["island_skull"]["pos"].x < slots["island_crown"]["pos"].x and slots["island_crown"]["pos"].x < slots["island_grimoire"]["pos"].x,
+		"корона — средняя на правом острове (клетка 24) и не закрыта кружком клетки 22")
 	_check(slots["emerald_serpent"]["pos"].x > route[4].x and slots["emerald_serpent"]["pos"].x < route[5].x, "змея между клетками 4 и 5 справа")
 	_check(slots["bat_small"]["pos"].distance_to(left[4]) < 80.0, "летучая мышь у клетки 4 слева")
 
@@ -4473,7 +4513,7 @@ func _t_dungeon_21_12() -> void:
 	var vp: Node = board.board_viewport
 	var d: DungeonObjects = wa.dungeon
 	var ids := ["ThreadSpider", "BlueMage", "WallEyes", "Bat", "LowerEyes", "Sword", "Catapult53", "Ballista75", "FlyingBook", "FinishCup"]
-	_check(d != null and d.get_parent() == wa.props and d.units.size() == 10, "подземные объекты: десять штук в слое MapProps")
+	_check(d != null and d.get_parent() == wa.props and d.units.size() == 12, "ожившие предметы: десять в подземелье и две машины на Горе, в слое MapProps")
 	_check(wa.props.get_index() > vp.get_node("DungeonMonsters").get_index() and wa.props.get_index() < vp.get_node("WorldCellsLayer").get_index(),
 		"слой объектов над чудищами и под кружками клеток")
 	var in_dungeon: bool = true
@@ -4525,6 +4565,14 @@ func _t_dungeon_21_12() -> void:
 	_check(cat.frame == 0 and not d.shot_active(53), "выстрел длится 1 с, потом кадр 0")
 	wa.on_hero_landed(53)
 	_check(d.shot_active(53), "новая остановка на 53 — новый выстрел")
+	for spec in [[13, "left"], [16, "right"]]:
+		var side_route: Array = (p0 if p0.side == spec[1] else p1).token.route
+		var machine: Node2D = d.units[DungeonObjects.SHOOTERS[spec[0]]["unit"]]
+		_check((d.shooter_position(spec[0]) as Vector2).distance_to(side_route[spec[0]]) < 100.0 and machine.position.y < board.cam.MOUNTAIN_H, "машина у клетки %d (%s) рядом с клеткой, на Горе" % spec)
+		wa.on_hero_landed(spec[0], "left" if spec[1] == "right" else "right")
+		_check(not d.shot_active(spec[0]), "клетка %d другой ветки машину не запускает" % spec[0])
+		wa.on_hero_landed(spec[0], spec[1])
+		_check(d.shot_active(spec[0]), "клетка %d (%s): выстрел" % spec)
 	wa.on_hero_landed(75)
 	d.tick(0.15)
 	_check(ball.frame == 2, "остановка на 75: баллиста")
@@ -4610,7 +4658,7 @@ func _t_pace_22_12() -> void:
 	await create_timer(0.6).timeout
 	var half: Vector2 = Vector2(board.board_viewport.size) / board.camera.zoom.x / 2.0
 	var seen := Rect2(board.camera.position - half, half * 2.0).grow(1.0)
-	_check(board.cam.view_mode == board.cam.ZONE_DUNGEON and seen.encloses(board.cam.zone_rect(board.cam.ZONE_DUNGEON)), "«Ловушка Джокера»: камера показывает всё Подземелье")
+	_check(board.cam.view_mode == board.cam.ZONE_DUNGEON and seen.encloses(board.cam.zone_rect(board.cam.ZONE_DUNGEON)), "соперник в Подземелье, «Ловушка Джокера»: камера показывает всё Подземелье")
 	board.cam.view_zone(board.cam.ZONE_ALL, Vector2.INF, 0.0)
 	board.force_cinematic = false
 	Engine.time_scale = old_scale
@@ -4694,6 +4742,51 @@ func _t_artifact_select() -> void:
 	_check(board.players[0].artifacts == ["sword_of_honor"] and "sword_of_honor" not in board.available_artifacts, "выбор принят: Меч чести у первого игрока")
 	_check(asel.is_visible_in_tree() and asel.ids.size() == 17 and "sword_of_honor" not in asel.ids and asel._timer != null and not asel._timer.visible, "второму игроку — тот же экран без занятого артефакта и без чужого таймера")
 	_check(board.modal.starter_line == "Игрок 2 · Чарли" and board.modal.starter_portrait != null, "подпись «Игрок 2 · Чарли» и портрет героя")
+
+# Награда на клетке: тот же экран поверх карты, отказаться нельзя, «Вернуться на карту» прячет его на время
+func _t_reward_select() -> void:
+	print("== Выбор артефакта на клетке")
+	_setup(62, 40)
+	_human(true)
+	board._grant_artifact_choice(0, "Клетка 62", false, true)
+	await _frames()
+	var asel: ArtifactSelect = board.modal.artifact_select
+	_check(asel.is_visible_in_tree() and asel.on_map and not asel._stage.visible and asel._pedestal.visible and not board.modal.window.visible, "награда выбирается на пьедестале поверх карты")
+	_check(asel.ids.has("sorcery_curse") and asel.recommend_button.text == "Вернуться на карту", "после портала предлагаются и подземные артефакты")
+	asel.recommend_button.pressed.emit()
+	_check(board.is_modal_open and not board.modal.overlay.visible and board.modal.peek_back_button.visible, "«Вернуться на карту» прячет окно, выбор ждёт")
+	board.modal.peek_back_button.pressed.emit()
+	_check(asel.is_visible_in_tree() and not board.modal.peek_back_button.visible, "«Вернуться к выбору» открывает его снова")
+	asel.show_item(asel.ids.find("spellbook"))
+	asel.choose_button.pressed.emit()
+	await _frames()
+	_check("spellbook" in p0.artifacts and not board.modal.overlay.visible and not board.modal.reward_choice, "артефакт получен")
+	_human(false)
+	_setup(0, 0)
+
+# Телепортация: герой рассыпается на частицы и собирается, картинка кадра читается один раз
+func _t_transfer() -> void:
+	print("== Телепортация частицами")
+	board.draft.assign_hero(p0, "charlie")
+	_setup(10, 40)
+	board.force_cinematic = true
+	board.map_layers.sync_actors()
+	var actor: HeroActor = p0.token.actor
+	var world_time: float = board.world_animator._time
+	var old_scale: float = Engine.time_scale
+	Engine.time_scale = 4.0
+	var was: Array = [false]
+	var watch := func(): was[0] = was[0] or (actor._away and actor._transfer._u > 0.3)
+	process_frame.connect(watch)
+	await board.moves.jump(p0, 18)
+	process_frame.disconnect(watch)
+	_check(actor._anim.self_modulate.a == 1.0 and not actor._away and actor.fx_ground and actor.state == HeroActor.State.IDLE and actor._body.visible, "после телепорта герой целый и стоит спокойно")
+	_check(p0.token.sprite.global_position.is_equal_approx(p0.token.route[18] + p0.token.offset), "и стоит на новой клетке")
+	_check(was[0], "между клетками герой был облаком частиц")
+	Engine.time_scale = old_scale
+	board.force_cinematic = false
+	board.world_animator._time = world_time
+	_setup(0, 0)
 
 # Экран выбора героя: тот же набор вариантов и ответ, что у обычного окна
 func _t_hero_select() -> void:
@@ -4827,7 +4920,7 @@ func _t_artifact_fx() -> void:
 	_give(0, "lords_mark")
 	_choices([-2])
 	seen = await _watch_fx(func(): await board._use_artifact(0, "lords_mark"))
-	_check(seen == ["hero_shield"] and _on_cell(p1, 50) and not p1.shield_active and _fx_clean(), "метка в заранее включённый щит (%s)" % [seen])
+	_check(seen == ["lords_mark", "hero_shield"] and _on_cell(p1, 50) and not p1.shield_active and _fx_clean(), "метка в заранее включённый щит: сначала метка, потом щит (%s)" % [seen])
 
 	# метка: вперёд и назад
 	for delta in [3, -2]:
@@ -4862,7 +4955,7 @@ func _t_artifact_fx() -> void:
 	_give(1, "black_king_rod")
 	_choices([4, "black_king_rod"])
 	seen = await _watch_fx(func(): await board._use_artifact(0, "fortune_mantle"))
-	_check(seen == ["black_king_rod"] and p0.fixed_roll == 0 and _fx_clean(), "мантию отменили жезлом — показан жезл, а не мантия (%s)" % [seen])
+	_check(seen == ["fortune_mantle", "black_king_rod"] and p0.fixed_roll == 0 and _fx_clean(), "мантию отменили жезлом: сначала мантия, потом жезл, числа нет (%s)" % [seen])
 
 	# щит против чудища и против способности героя
 	_setup(40, 46)
@@ -4935,10 +5028,13 @@ func _t_relic_fx() -> void:
 	p1.voodoo = true
 	board.force_cinematic = true
 	board.map_layers.sync_actors()
-	_check(p0.token.actor._marks_front.die_mod == 1 and p1.token.actor._marks_front.stunned and p1.token.actor._marks_front.banned, "следы: кольцо, звёзды, запрет")
+	_check(p0.token.actor._marks_front.die_mod == 1 and p1.token.actor._marks_front.skips == 1 and p1.token.actor._marks_front.banned, "следы: кольцо, число пропусков, запрет")
+	p1.skip_turns = 3
+	board.map_layers.sync_actors()
+	_check(p1.token.actor._marks_front.skips == 3, "над героем — сколько ходов он пропустит")
 	board.force_cinematic = false
 	board.map_layers.sync_actors()
-	_check(p0.token.actor._marks_front.die_mod == 0 and not p1.token.actor._marks_front.stunned and not p1.token.actor._marks_front.banned, "в быстром режиме следов нет")
+	_check(p0.token.actor._marks_front.die_mod == 0 and p1.token.actor._marks_front.skips == 0 and not p1.token.actor._marks_front.banned, "в быстром режиме следов нет")
 	p0.dice_modifier = 0
 	p1.skip_turns = 0
 	p1.voodoo = false

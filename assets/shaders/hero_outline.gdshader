@@ -11,21 +11,19 @@ float coverage(vec2 p) {
     vec2 inset = 0.5 / (vec2(textureSize(hero_tex,0))*crop.zw);
     vec2 q = clamp(p,inset,vec2(1.0)-inset);
     float valid = step(0.0,min(p.x,p.y))*step(max(p.x,p.y),1.0);
-    // полупрозрачный дым и искры контура не дают: иначе вокруг них россыпь точек
-    return smoothstep(0.35,0.75,texture(hero_tex,crop.xy+q*crop.zw).a)*valid;
+    return texture(hero_tex,crop.xy+q*crop.zw).a*valid;
 }
 void fragment(){
     vec2 p = mix(UV,vec2(1.0)-UV,flip_axes)*(1.0+2.0*pad)-pad;
-    vec2 delta = max(fwidth(p)*0.82, pad*0.19);
+    vec2 delta = max(fwidth(p)*0.82,vec2(0.01477));
     float inner=0.0;
     float outer=0.0;
     for(int i=0;i<12;i++){
         float a=float(i)*0.5235987756;
-        vec2 d=vec2(cos(a),sin(a))*delta;
-        inner=max(inner,coverage(p+d*mix(0.75,2.3,strength)));
-        outer=max(outer,coverage(p+d*mix(1.60,3.7,strength)));
+        vec2 dir=vec2(cos(a),sin(a))*delta;
+        inner=max(inner,coverage(p+dir));
+        outer=max(outer,coverage(p+dir*1.85));
     }
-    float light=smoothstep(0.12,0.8,inner);
-    vec3 ink=mix(vec3(0.015,0.033,0.08),team.rgb,light*mix(0.62,1.0,strength));
-    COLOR=vec4(ink,max(inner,outer)*enabled_amount*COLOR.a);
+    vec3 pale=mix(vec3(0.808,1.,1.),vec3(1.,0.898,0.812),step(team.b,team.r));
+    COLOR=vec4(mix(team.rgb,pale,inner),max(inner,outer*0.38)*strength*COLOR.a);
 }

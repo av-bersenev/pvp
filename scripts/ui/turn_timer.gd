@@ -148,6 +148,7 @@ func refresh_modal_timer() -> void:
 	var own: bool = board.is_modal_open and board._modal_who == board.current_turn and timer_applies()
 	box.visible = reaction or own
 	if not box.visible:
+		label.text = ""
 		_show_screen_timer("", 0.0, false)
 		return
 	var left: float = reaction_left if reaction else turn_left
@@ -169,6 +170,8 @@ func _show_screen_timer(text: String, fraction: float, alarm: bool) -> void:
 		board.modal.hero_select.set_timer(text, fraction, alarm)
 	if board.modal.artifact_select != null:
 		board.modal.artifact_select.set_timer(text, fraction, alarm)
+	if board.modal.inventory != null:
+		board.modal.inventory.set_timer(text, fraction, alarm)
 
 # Автоход: до броска — бросок и движение (без POST_MOVE), после движения — конец хода
 func _run_timeout_action() -> void:

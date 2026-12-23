@@ -15,6 +15,7 @@ const HERO_K: float = 93.0 / 217.0 # px образца → мир: всё, чт�
 const BODY := Vector2(0, -36) # середина корпуса героя от центра клетки
 const HEAD := Vector2(0, -92) # над головой
 const DIM_COLOR := Color("#060B1E")
+const PACE: float = 0.85 # показы идут медленнее, чем у художника (список 23.12.2026)
 const MAX_STEP: float = 0.1 # подлагивание (загрузка листов) не должно проматывать сцену
 
 var done: bool = false
@@ -69,7 +70,7 @@ func wait_end() -> void:
 func _process(delta: float) -> void:
 	if done:
 		return
-	time += minf(delta, MAX_STEP)
+	time += minf(delta, MAX_STEP) * PACE
 	while not _events.is_empty() and time >= _events[0]["t"]:
 		_events.pop_front()["call"].call()
 	_tick()
@@ -140,7 +141,7 @@ func sprite(parent: Node, file: String, width: float, pivot: Vector2, scale_k: f
 func burst(parent: Node, files: Array, count: int, frame: Vector2, pivot: Vector2, scale_k: float, seconds: float, at_pos: Vector2) -> AnimatedSprite2D:
 	var frames := SpriteFrames.new()
 	frames.set_animation_loop("default", false)
-	frames.set_animation_speed("default", count / seconds)
+	frames.set_animation_speed("default", count / seconds * PACE)
 	var shrink: float = 1.0
 	var left: int = count
 	for file in files:

@@ -16,7 +16,12 @@ var grid_box: GridContainer
 var card_grid: GridContainer # 1 колонка карточек (артефакты, герои)
 var footer: VBoxContainer # кнопки под карточками («Закрыть», «Пропустить»), вне прокрутки
 var hero_select: HeroSelect # экран выбора героя внутри modal_overlay
-var artifact_select: ArtifactSelect # экран выбора стартового артефакта внутри modal_overlay
+var artifact_select: ArtifactSelect # экран выбора артефакта внутри modal_overlay: стартового и на клетке
+var inventory: InventoryPanel # инвентарь ходящего героя внутри modal_overlay
+var inventory_head: Dictionary = {} # заполнено — следующее окно покажет инвентарь (HeroPanel.open)
+var inventory_items: Array = []
+var reward_choice: bool = false # открыт выбор артефакта на клетке или в портале
+var window: PanelContainer # обычное окно с карточками и кнопками
 var starter_line: String = "" # «Игрок 1 · Чарли» и портрет героя для экрана стартового артефакта
 var starter_portrait: Texture2D
 var draft_menu_button: Button # «← В главное меню» на экранах драфта (не входит в варианты выбора)
@@ -38,6 +43,7 @@ func build() -> void:
 	board.ui_layer.add_child(overlay)
 	
 	var panel := UITheme.center_panel(overlay, Vector2(1000, 1500), true)
+	window = panel
 	panel.add_theme_stylebox_override("panel", UITheme.window_style())
 	
 	var vbox := VBoxContainer.new()
@@ -124,8 +130,14 @@ func build() -> void:
 	artifact_select.name = "ArtifactSelect"
 	artifact_select.visible = false
 	artifact_select.chosen.connect(answer)
-	artifact_select.back_pressed.connect(board.draft.leave_to_menu)
+	artifact_select.back_pressed.connect(_on_select_back)
 	overlay.add_child(artifact_select)
+	inventory = InventoryPanel.new()
+	inventory.name = "Inventory"
+	inventory.visible = false
+	inventory.chosen.connect(answer)
+	inventory.closed.connect(func(): answer("__cancel__"))
+	overlay.add_child(inventory)
 	
 	# Выход из драфта: отдельная кнопка вне options, чтобы не менять варианты выбора и test_choices
 	draft_recommend_button = UITheme.make_button(I18n.t("draft.recommended"), "gold", 30)
@@ -231,22 +243,30 @@ func ask(title: String, desc: String, options: Array, use_grid: bool = false, wh
 	else:
 		hero_select.close()
 	# стартовый артефакт тоже отдельным экраном; варианты и ответ — те же, что у карточек
-	if starter_choice:
+	if starter_choice or reward_choice:
 		var shown: Array = options.filter(func(o): return not o.get("disabled", false) and GameData.ARTIFACTS.has(str(o["value"]))).map(func(o): return str(o["value"]))
 		var recommended: String = ""
 		for aid in NEWBIE_ARTIFACTS:
 			if aid in shown:
 				recommended = aid
 				break
-		artifact_select.open(starter_line, starter_portrait, shown, recommended)
+		artifact_select.open(starter_line, starter_portrait, shown, recommended, reward_choice)
 	else:
 		artifact_select.close()
+	var bag: bool = not inventory_head.is_empty()
+	if bag:
+		inventory.open(inventory_head, inventory_items, false, 0)
+	inventory_head = {}
+	# инвентарь и выбор на клетке лежат поверх карты: обычное окно под ними не видно, затемнение слабее
+	window.visible = not (bag or reward_choice)
+	overlay.color = Color(UITheme.SHADE, 0.61) if bag or reward_choice else UITheme.SHADE
 	board.timer.refresh_modal_timer() # экраны выбора только что открылись: время на них
 	overlay.visible = true
 	var chosen: Variant = await board._modal_selected
 	overlay.visible = false
 	hero_select.close()
 	artifact_select.close()
+	inventory.close()
 	peek_back_button.visible = false
 	board.picker.modal_picks_cells = false
 	board.is_modal_open = false
@@ -279,10 +299,17 @@ func draft_timeout_choice(options: Array, use_grid: bool) -> Variant:
 				return aid
 	return timeout_choice(options, use_grid)
 
+# «Назад» на экране артефакта: в драфте — в меню, на клетке — посмотреть на карту
+func _on_select_back() -> void:
+	if starter_choice:
+		board.draft.leave_to_menu()
+	else:
+		peek()
+
 func answer(val: Variant) -> void:
 	board._modal_selected.emit(val)
 
-# Во время выбора в модальном окне обзор прячет окно, пока игрок не вернётся к выбору
+# Во время выбора клетки или артефакта-награды обзор прячет окно, пока игрок не вернётся к выбору
 func peek() -> void:
 	if board.is_modal_open and overlay.visible:
 		overlay.visible = false

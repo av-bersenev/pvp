@@ -57,16 +57,18 @@ static func cell_effect(p: PlayerState) -> Dictionary:
 		return branch.get(p.step, {})
 	return GameData.SHARED_CELLS.get(p.step, {})
 
-static func has_trap_at(state: GameState, cell_idx: int) -> bool:
+# Занята ли клетка ловушкой. Клетки 1–31 у каждой ветки свои: ловушка лежит на ветке соперника её владельца,
+# поэтому там мешает только ловушка того же владельца (owner_idx; -1 — любая)
+static func has_trap_at(state: GameState, cell_idx: int, owner_idx: int = -1) -> bool:
 	for trap in state.traps:
-		if trap["cell"] == cell_idx:
+		if trap["cell"] == cell_idx and (owner_idx < 0 or cell_idx >= GameData.SHARED_START or trap["owner"] == owner_idx):
 			return true
 	return false
 
 static func move_player_to(ctx: RulesContext, player_idx: int, new_step: int, is_teleport: bool = false, chain_depth: int = 0) -> void:
 	if ctx.state.game_over or chain_depth > MoveRules.MAX_CHAIN_DEPTH:
 		return
-	await ctx.view.zoom_begin(player_idx)
+	await ctx.view.zoom_begin(player_idx, not ctx.state.move_effect.is_empty())
 	await MoveRules.move_player_body(ctx, player_idx, new_step, is_teleport, chain_depth)
 	await ctx.view.zoom_end()
 

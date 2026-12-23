@@ -1,12 +1,12 @@
 class_name DungeonObjects
 extends Node2D
-# Десять оживших предметов подземелья (Партия 21.12.2026, папка друга «PvP_Dungeon_10_Animations_Godot4»).
+# Ожившие предметы: десять в подземелье и две метательные машины на Горе (Партия 21.12.2026, папка друга «PvP_Dungeon_10_Animations_Godot4»).
 # Живёт в слое MapProps (создаётся WorldAnimator): над чудищами, под кружками клеток, подсветкой и фишками.
 # Игровых последствий нет — только картинка; в fast_mode WorldAnimator не тикает и не вызывает события.
 #
 #   циклы (общий 6-секундный отсчёт): паучок на нити, синий маг, глаза у стены, летучая мышь, глаза у пола,
 #     меч с бликом, летающая книга; огонь кубка — свой круг в 3 с;
-#   события: on_hero_landed(53) — катапульта (1 с), on_hero_landed(75) — баллиста (6 кадров), по одному выстрелу
+#   события: on_hero_landed — катапульты на 53 и 16 справа (1 с), баллисты на 75 и 13 слева (6 кадров), по одному выстрелу
 #     за остановку героя, потом возврат в кадр 0; play_victory() — вспышка кубка на 2 с и обратно в огонь.
 #
 # Координаты и масштабы — из placement.json друга (поле 1407×2048 — это наша карта, сдвига нет, проверено),
@@ -24,8 +24,13 @@ const CUP_FPS: float = 16.0
 const CUP_IDLE_LOOP: float = 3.0 # 48 кадров огня
 const CUP_WIN_TIME: float = 2.0 # 32 кадра вспышки
 const CUP_FRAME_SRC: float = 384.0 # кадр у друга; в проекте ленты сжаты до 256, масштаб подгоняется по ширине листа
-const CATAPULT_CELL: int = 53
-const BALLISTA_CELL: int = 75
+# Метательные машины: клетка → узел из UNITS и вид. side — чья ветка (на Горе номера клеток у двух дорожек совпадают)
+const SHOOTERS: Dictionary = {
+	13: {"unit": "Ballista13", "kind": "ballista", "side": "left"},
+	16: {"unit": "Catapult16", "kind": "catapult", "side": "right"},
+	53: {"unit": "Catapult53", "kind": "catapult"},
+	75: {"unit": "Ballista75", "kind": "ballista"},
+}
 
 # id друга → место и масштаб в его пикселях поля 1407×2048 (game / game_scale из placement.json)
 const MOB_GROW: float = 1.35 # мобы крупнее, чем у друга: на общем виде были мелкими (список 22.12, Г5)
@@ -38,6 +43,8 @@ const UNITS: Dictionary = {
 	"Sword": {"pos": Vector2(800, 1581), "scale": 0.412},
 	"Catapult53": {"pos": Vector2(1361, 1542), "scale": 0.8, "nudge": Vector2(-84, 24)},
 	"Ballista75": {"pos": Vector2(159, 1841), "scale": 1.18, "nudge": Vector2(12, -6)},
+	"Ballista13": {"pos": Vector2(637, 885), "scale": 0.8},
+	"Catapult16": {"pos": Vector2(988, 668), "scale": 0.6},
 	"FlyingBook": {"pos": Vector2(304, 1825), "scale": 0.5, "nudge": Vector2(85, -25)},
 	"FinishCup": {"pos": Vector2(1303, 1958), "scale": 0.52, "nudge": Vector2(16, -45)}, # nudge — сдвиг в мире: без него левая ручка кубка заходит на клетку 90
 }
@@ -92,8 +99,8 @@ func build() -> void:
 	_build_bat()
 	for id in LAYERED:
 		_build_layered(id)
-	_build_shooter("Catapult53", "obj_catapult_left_anim.png", CATAPULT_OFFSET, CATAPULT_CELL, 1.0)
-	_build_shooter("Ballista75", "obj_ballista_anim.png", BALLISTA_OFFSET, BALLISTA_CELL, 6.0 / SHOT_FPS)
+	for cell in SHOOTERS:
+		_build_shooter(cell)
 	_build_book()
 	_build_cup()
 	tick(0.0)
@@ -161,14 +168,22 @@ func _build_layered(id: String) -> void:
 		_layers.append(s)
 
 # Катапульта и баллиста: стоят на кадре 0, один выстрел за on_hero_landed своей клетки
-func _build_shooter(id: String, file_name: String, offset: Vector2, cell: int, length: float) -> void:
-	var tex: Texture2D = _tex(file_name)
+func _build_shooter(cell: int) -> void:
+	var bolt: bool = is_ballista(cell)
+	var tex: Texture2D = _tex("obj_ballista_anim.png" if bolt else "obj_catapult_left_anim.png")
 	if tex == null:
 		return
-	var s: Sprite2D = _sprite(_unit(id), tex, offset)
+	var s: Sprite2D = _sprite(_unit(SHOOTERS[cell]["unit"]), tex, BALLISTA_OFFSET if bolt else CATAPULT_OFFSET)
 	s.hframes = maxi(1, tex.get_width() / 256)
 	s.vframes = maxi(1, tex.get_height() / 256)
-	_shots[cell] = {"sprite": s, "length": length, "t": -1.0}
+	_shots[cell] = {"sprite": s, "length": 6.0 / SHOT_FPS if bolt else 1.0, "t": -1.0}
+
+static func is_ballista(cell: int) -> bool:
+	return SHOOTERS[cell]["kind"] == "ballista"
+
+# Стоит ли у клетки машина. side — ветка героя, пусто — не важно
+func has_shooter(cell: int, side: String = "") -> bool:
+	return _shots.has(cell) and (side.is_empty() or SHOOTERS[cell].get("side", side) == side)
 
 func _build_book() -> void:
 	var tex: Texture2D = _tex("obj_flying_book_idle.png")
@@ -201,9 +216,9 @@ func _set_cup_layer(winning: bool) -> void:
 	_cup_fx.scale = Vector2.ONE * (CUP_FRAME_SRC / (float(tex.get_width()) / 8.0)) # лента сжата до 256 — растягиваем до исходных 384
 
 # --- события ---
-# Герой остановился на клетке: на 53 стреляет катапульта, на 75 баллиста; пока выстрел идёт, повтор игнорируется
-func on_hero_landed(cell: int) -> void:
-	if not _shots.has(cell):
+# Герой остановился на клетке машины (SHOOTERS) — один выстрел; пока выстрел идёт, повтор игнорируется
+func on_hero_landed(cell: int, side: String = "") -> void:
+	if not has_shooter(cell, side):
 		return
 	var shot: Dictionary = _shots[cell]
 	if float(shot["t"]) >= 0.0:
@@ -212,8 +227,8 @@ func on_hero_landed(cell: int) -> void:
 	(shot["sprite"] as Sprite2D).frame = 0
 
 # Середина механизма в мире; null — на этой клетке его нет
-func shooter_position(cell: int) -> Variant:
-	if not _shots.has(cell):
+func shooter_position(cell: int, side: String = "") -> Variant:
+	if not has_shooter(cell, side):
 		return null
 	var s: Sprite2D = _shots[cell]["sprite"]
 	return s.get_parent().position + s.position * s.get_parent().scale
@@ -221,21 +236,21 @@ func shooter_position(cell: int) -> Variant:
 # Снаряды вырезаются из тех же листов: кадр листа, рамка снаряда в нём, кадр, на котором он улетел за край, и точка вылета
 const SPEAR_ANGLE: float = 0.65 # стрела баллисты нарисована под углом вверх-вправо
 const PROJECTILES: Dictionary = {
-	CATAPULT_CELL: {"frame": 8, "rect": Rect2(32, 50, 46, 50), "gone": 10, "exit": Vector2(4, 104)},
-	BALLISTA_CELL: {"frame": 2, "rect": Rect2(110, 54, 92, 66), "gone": 5, "exit": Vector2(240, 8)},
+	"catapult": {"frame": 8, "rect": Rect2(32, 50, 46, 50), "gone": 10, "exit": Vector2(4, 104)},
+	"ballista": {"frame": 2, "rect": Rect2(110, 54, 92, 66), "gone": 5, "exit": Vector2(240, 8)},
 }
 
 # Через сколько секунд после начала выстрела снаряд ушёл с листа и дальше летит отдельно
 func shot_release(cell: int) -> float:
-	return float(PROJECTILES[cell]["gone"]) / SHOT_FPS if _shots.has(cell) else 0.0
+	return float(PROJECTILES[SHOOTERS[cell]["kind"]]["gone"]) / SHOT_FPS if _shots.has(cell) else 0.0
 
 func shot_exit(cell: int) -> Vector2:
 	var k: Vector2 = (_shots[cell]["sprite"] as Sprite2D).get_parent().scale
-	return shooter_position(cell) + (PROJECTILES[cell]["exit"] - Vector2(128, 128)) * k
+	return shooter_position(cell) + (PROJECTILES[SHOOTERS[cell]["kind"]]["exit"] - Vector2(128, 128)) * k
 
 func make_projectile(cell: int) -> Sprite2D:
 	var sheet: Sprite2D = _shots[cell]["sprite"]
-	var spec: Dictionary = PROJECTILES[cell]
+	var spec: Dictionary = PROJECTILES[SHOOTERS[cell]["kind"]]
 	var s := Sprite2D.new()
 	s.texture = sheet.texture
 	s.region_enabled = true

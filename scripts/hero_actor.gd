@@ -33,7 +33,6 @@ var facing_left: bool = false
 var is_active: bool = false
 var has_shield: bool = false
 var is_stunned: bool = false
-var quiet: bool = false # идёт показ артефакта: стрелка хода не спорит с ним
 var has_guard: bool = false
 var has_shadow: bool = false
 var state: int = State.IDLE
@@ -49,6 +48,8 @@ var _fx_masked: bool = false # героя частично закрывает п
 var _medal: Sprite2D
 var _anim: AnimatedSprite2D
 var _highlight: HeroHighlight # кольцо и контур цвета игрока
+var _transfer: HeroTransfer # частицы телепортации
+var _away: bool = false # героя сейчас нет на клетке: он телепортируется
 var _over: Node2D # ауры и вспышки поверх героя
 var _marks_back: RelicStatus # долгие следы артефактов: кольцо, дымка, звёзды, запрет
 var _marks_front: RelicStatus
@@ -100,6 +101,9 @@ func _init() -> void:
 	_anim.animation_finished.connect(_on_anim_finished)
 	_anim.animation_changed.connect(_align_feet)
 	_body.add_child(_anim)
+	_transfer = HeroTransfer.new(_anim)
+	_transfer.name = "Transfer"
+	_anim.add_child(_transfer)
 	_highlight = HeroHighlight.new(_anim)
 	_highlight.name = "Highlight"
 	_highlight.position = Vector2(0, GROUND_Y)
@@ -248,9 +252,13 @@ func set_statuses(shield: bool, stunned: bool, guard: bool, shadow: bool, active
 	_over.queue_redraw()
 
 # Следы артефактов: модификатор броска, пропуск хода, запрет артефактов
-func set_marks(die_mod: int, stunned: bool, banned: bool) -> void:
-	_marks_back.set_marks(die_mod, stunned, banned)
-	_marks_front.set_marks(die_mod, stunned, banned)
+func set_marks(die_mod: int, skips: int, banned: bool) -> void:
+	if _away: # герой телепортируется: метки вернутся вместе с ним
+		die_mod = 0
+		skips = 0
+		banned = false
+	_marks_back.set_marks(die_mod, skips, banned)
+	_marks_front.set_marks(die_mod, skips, banned)
 
 # Двое на одной клетке: сдвиг, множитель размера; instant — без плавного перехода
 func set_pair_offset(shift: Vector2, scale_mul: float, instant: bool) -> void:
@@ -357,13 +365,13 @@ func play_cast() -> void:
 		return
 	_kill_oneshot()
 	state = State.ACTION
-	_anim.play("cast")
+	_anim.play("cast", ArtifactFX.PACE)
 
 func play_action() -> void:
 	_kill_oneshot()
 	state = State.ACTION
 	if uses_sprites() and _anim.sprite_frames.has_animation("action"):
-		_anim.play("action")
+		_anim.play("action", ArtifactFX.PACE)
 	elif not fast_mode:
 		_oneshot = create_tween()
 		_oneshot.tween_property(_body, "scale", Vector2(1.25, 0.8), 0.08)
@@ -419,6 +427,9 @@ func play_portal_out(portal_pos: Vector2 = Vector2.ZERO) -> void:
 	if fast_mode:
 		return
 	flash(Color("#5FE8D6"), 46.0, 0.55)
+	if uses_sprites() and _transfer.ready_for(): # портал — тоже телепортация: частицы или дым Джейн
+		await play_teleport_out()
+		return
 	var tw := create_tween().set_parallel(true)
 	tw.tween_property(_body, "rotation", TAU * 2.0, 0.55).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tw.tween_property(_body, "scale", Vector2(0.05, 0.05), 0.55).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
@@ -429,6 +440,10 @@ func play_portal_in(portal_pos: Vector2 = Vector2.ZERO) -> void:
 	if fast_mode:
 		_body.scale = Vector2.ONE
 		return
+	if _away or state == State.BLINK:
+		flash(Color("#5FE8D6"), 50.0, 0.5)
+		await play_teleport_in()
+		return
 	_body.scale = Vector2(0.05, 0.05)
 	flash(Color("#5FE8D6"), 50.0, 0.5)
 	var tw := create_tween()
@@ -438,35 +453,51 @@ func play_portal_in(portal_pos: Vector2 = Vector2.ZERO) -> void:
 	tw.parallel().tween_property(_body, "position:y", 0.0, 0.18).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
 	await tw.finished
 
+# Телепортация: герой рассыпается на частицы (out) и собирается на новом месте (in). У Джейн свой дым.
+# Свет хода и тень на это время гаснут.
 func play_teleport_out() -> void:
 	if fast_mode:
 		return
 	if has_blink_move():
 		await play_blink_out()
 		return
-	flash(Color("#E9DFFF"), 34.0, 0.25)
-	var tw := create_tween()
-	tw.tween_property(_body, "scale", Vector2(0.1, 1.4), 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	await tw.finished
+	if not uses_sprites() or not _transfer.ready_for():
+		_body.visible = false
+		return
+	_kill_oneshot()
+	state = State.BLINK
+	_anim.play("idle") # частицы сняты с этой позы
+	_anim.pause()
+	_away = true
+	fx_ground = false
+	await _transfer.leave()
 
 func play_teleport_in() -> void:
 	if has_blink_move():
 		await play_blink_in()
 		return
-	if fast_mode:
-		_body.scale = Vector2.ONE
+	_body.visible = true
+	if fast_mode or not _away:
+		_end_transfer()
 		return
-	_body.scale = Vector2(0.1, 1.4)
-	flash(Color("#E9DFFF"), 34.0, 0.3)
-	var tw := create_tween()
-	tw.tween_property(_body, "scale", Vector2.ONE, 0.2).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	await tw.finished
+	fx_ground = true
+	await _transfer.arrive()
+	_end_transfer()
+
+func _end_transfer() -> void:
+	_transfer.reset()
+	if _away:
+		_away = false
+		fx_ground = true
+		play_idle()
 
 func reset_pose() -> void:
 	_kill_oneshot()
 	_body.position = Vector2.ZERO
 	_body.rotation = 0.0
 	_body.scale = Vector2.ONE
+	_body.visible = true
+	_end_transfer()
 	if uses_sprites():
 		_anim.visible = true
 		play_idle()
@@ -500,7 +531,7 @@ func _process(delta: float) -> void:
 	_highlight.active = is_active
 	_highlight.instant = fast_mode
 	_highlight.ring_on = show_ground_ring and fx_ground
-	_highlight.outline_on = not _fx_masked and not (_anim.animation in SMOKE_ANIMS)
+	_highlight.outline_on = not _fx_masked and not _away and not (_anim.animation in SMOKE_ANIMS)
 	if is_active or is_stunned or has_shield or has_guard or has_shadow or _flash_a > 0.0:
 		queue_redraw()
 		_over.queue_redraw()
@@ -537,8 +568,6 @@ func _draw_ellipse(c: Vector2, r: Vector2, color: Color, filled: bool, width: fl
 func _draw_over(o: Node2D) -> void:
 	var tall: bool = uses_sprites()
 	var c := Vector2(0, -42.0 if tall else MEDAL_Y)
-	if is_active and visible and not quiet: # стрелка над героем, чей сейчас ход
-		_draw_turn_arrow(o, Vector2(0, (-96.0 if tall else -52.0) - (12.0 if is_stunned else 0.0) + 4.0 * sin(_time * 4.0)))
 	var shield_r: float = 40.0 if tall else 34.0
 	var guard_r: float = 44.0 if tall else 38.0
 	if has_shadow:
@@ -556,12 +585,3 @@ func _draw_over(o: Node2D) -> void:
 	if _flash_a > 0.0:
 		o.draw_circle(c, _flash_r, Color(_flash_color, _flash_a * 0.5))
 		o.draw_arc(c, _flash_r, 0.0, TAU, 40, Color(_flash_color, _flash_a), 3.0, true)
-
-# Стрелка вниз цвета игрока с тёмным ободом; at — остриё
-func _draw_turn_arrow(o: Node2D, at: Vector2) -> void:
-	var pts := PackedVector2Array([Vector2(0, 0), Vector2(-14, -15), Vector2(-6, -15), Vector2(-6, -27), Vector2(6, -27), Vector2(6, -15), Vector2(14, -15)])
-	for i in pts.size():
-		pts[i] += at
-	o.draw_colored_polygon(pts, _highlight.team)
-	pts.append(pts[0])
-	o.draw_polyline(pts, Color(0.02, 0.03, 0.08), 3.0, true)

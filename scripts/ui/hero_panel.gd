@@ -58,6 +58,8 @@ func open(player_idx: int, only_artifacts: bool = false) -> void:
 			"value": aid, "disabled": not note.is_empty(), "card": card})
 	opts.append({"label": I18n.t("ui.close"), "value": "__cancel__"})
 
+	board.modal.inventory_head = head_of(player_idx)
+	board.modal.inventory_items = items_of(player_idx, only_artifacts)
 	# use_grid = false: это не выбор клетки, кнопки обзора поля здесь не нужны
 	var about_text: String = I18n.t("hero.no_artifacts") if p.artifacts.is_empty() else ""
 	if not only_artifacts:
@@ -78,6 +80,40 @@ func open(player_idx: int, only_artifacts: bool = false) -> void:
 			return
 	board.is_busy = false
 	board.turn_screen.prepare()
+
+const PICK_CELL: Array[String] = ["diamond_arrow", "sword_of_honor", "portal_scroll", "lords_mark", "joker_trap"] # после «Применить» игра спросит клетку
+
+# Плитки инвентаря: сила героя (если не only_artifacts) и артефакты на руках
+func items_of(player_idx: int, only_artifacts: bool = false) -> Array:
+	var p: PlayerState = board.players[player_idx]
+	var out: Array = []
+	if not only_artifacts:
+		out.append({"value": "__hero__", "icon": ArtAssets.hero_portrait(p.hero_id), "round": true,
+			"title": GameData.hero_ability(p.hero_id), "timing": I18n.t("inv.power") % p.hero_uses, "desc": GameData.hero_desc(p.hero_id),
+			"note": _plain(board._hero_power_block_reason(player_idx)), "hint": "", "badge": "",
+			"action": I18n.t("inv.pick_cell" if p.hero_id == "skairon" else "inv.apply")})
+	for aid in p.artifacts:
+		var note: String = _plain(board._artifact_block_reason(player_idx, aid))
+		out.append({"value": aid, "icon": ArtAssets.artifact_icon(aid), "title": GameData.artifact_name(aid),
+			"timing": GameData.artifact_timing(aid), "desc": GameData.artifact_desc(aid), "note": note,
+			"hint": artifact_hint(player_idx, aid) if note.is_empty() else "",
+			"badge": "×%d" % p.artifact_charges[aid] if p.artifact_charges.has(aid) else "",
+			"action": I18n.t("inv.pick_cell" if aid in PICK_CELL else ("inv.pick_number" if aid == "fortune_mantle" else "inv.apply"))})
+	return out
+
+# Причина «почему нельзя» приходит в квадратных скобках (так она дописывается к кнопкам списка)
+static func _plain(reason: String) -> String:
+	var text: String = reason.strip_edges().trim_prefix("[").trim_suffix("]")
+	return text.left(1).to_upper() + text.substr(1)
+
+# Шапка инвентаря: чей он, где герой и что на нём висит
+func head_of(player_idx: int) -> Dictionary:
+	var p: PlayerState = board.players[player_idx]
+	var mine: bool = player_idx == viewer_idx()
+	return {"title": I18n.t("inv.mine" if mine else "inv.foe"),
+		"name": GameData.hero_name(p.hero_id).get_slice(" (", 0) + (" · " + board.cards.ai_label() if p.is_ai else ""),
+		"color": UITheme.glow_color(board._token_color(p)), "info": board.player_info.short_line(player_idx),
+		"portrait": ArtAssets.hero_portrait(p.hero_id)}
 
 # Нижние портреты: слева соперник, справа свой герой
 func refresh_slots() -> void:

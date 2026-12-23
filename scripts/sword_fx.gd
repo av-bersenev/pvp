@@ -86,7 +86,7 @@ func start(host: Node, parent: Node, heroes: Node, cells: Array[Vector2]) -> voi
 func _process(delta: float) -> void:
 	if done or _path.is_empty():
 		return
-	time += delta
+	time += delta * ArtifactFX.PACE
 	while not _events.is_empty() and time >= _events[0]["t"]:
 		_events.pop_front()["call"].call()
 	_apply()

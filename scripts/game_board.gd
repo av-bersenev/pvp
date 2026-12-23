@@ -538,8 +538,8 @@ func _hero_power_block_reason(player_idx: int) -> String:
 func _activate_hero_power(player_idx: int) -> void:
 	await HeroRules.activate(ctx, player_idx)
 
-func _has_trap_at(cell_idx: int) -> bool:
-	return MoveRules.has_trap_at(state, cell_idx)
+func _has_trap_at(cell_idx: int, owner_idx: int = -1) -> bool:
+	return MoveRules.has_trap_at(state, cell_idx, owner_idx)
 
 func _remove_trap(trap: Dictionary) -> void:
 	TrapRules.remove(ctx, trap)

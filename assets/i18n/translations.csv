@@ -177,7 +177,7 @@ choice.roll_n,Бросок %d,Roll %d
 choice.roll_pick,Какое число назначить вместо броска кубика?,Which number replaces your dice roll?
 choice.confirm3,Подтвердить: +3 вперёд,Confirm: +3 forward
 choice.poison,"Ваш герой пройдёт 3 клетки, %s пропустит ход","Your hero moves 3 cells, %s will skip a turn"
-choice.shared_cell,Выберите клетку общего трека:,Choose a cell of the shared track:
+choice.trap_cell,Выберите клетку на пути противника:,Choose a cell on the opponent's path:
 log.uses,%s применяет «%s»,%s uses “%s”
 log.art_back,%s: %s отходит на %d назад!,%s: %s moves back %d!
 log.art_fwd,%s: %s идёт на %d вперёд!,%s: %s moves %d forward!
@@ -361,24 +361,8 @@ note.joker,Отметьте на карте 2 клетки впереди вра
 note.talisman,Враг на кл. %d — рядом с логовом «%s»,Enemy on cell %d — next to the lair of “%s”
 note.crown,Враг пропустит 2 хода (или приберегите для ответа),Enemy will skip 2 turns (or keep it for a reaction)
 note.shield,Включит защиту от ближайшей атаки (или приберегите для ответа),Blocks the next attack (or keep it for a reaction)
-status.die,Модификатор кубика %+d: прибавляется к каждому броску.,Dice modifier %+d: added to every roll.
-status.skip,Пропуск ходов: %d.,Skipped turns: %d.
-status.shield,"Щит героя: отразит ближайшую атаку чудища, артефакта или силы героя.","Hero's Shield: blocks the next attack by a monster, artifact or hero power."
-status.guard,Сторожевой пёс: противник не может пройти мимо в свой ход.,Guard Dog: the opponent cannot pass on their turn.
-status.shadow,Шаг в тени: после перемещения противника герой встанет позади него.,"Shadow Step: after the opponent moves, the hero will stand right behind."
-status.mantle,Мантия фортуны: бросок этого хода будет %d.,Fortune Mantle: this turn's roll will be %d.
-info.skeletons,Скелеты Скайрона,Skairon's skeletons
-info.jokers,Ловушки Джокера,Joker's traps
-info.trap_line,%s: клетки %s.,%s: cells %s.
 side.left,Левая,Left
 side.right,Правая,Right
-info.token,Фишка,Token
-info.branch,Ветка: %s,Branch: %s
-info.zone,%s · кл. %d / 90,%s · cell %d / 90
-info.distance,Дистанция на общем треке: %d,Distance on the shared track: %d
-info.power,«%s» — осталось применений: %d,“%s” — uses left: %d
-info.effects,Активные эффекты,Active effects
-info.no_artifacts,Нет артефактов,No artifacts
 feed.empty,Событий пока нет,No events yet
 feed.row,Ход %d · %s,Turn %d · %s
 timer.auto,Время вышло! Автоход: %s,Time is up! Auto move: %s
@@ -424,7 +408,7 @@ artifact.double_dragon.desc,После своего броска: удвой в�
 artifact.dream_scepter.name,Скипетр сновидений,Dream Scepter
 artifact.dream_scepter.desc,"Если противник на той же или соседней клетке общего трека, он пропускает 3 хода.","If the opponent is on the same or an adjacent cell of the shared track, they skip 3 turns."
 artifact.joker_trap.name,Ловушка Джокера,Joker's Trap
-artifact.joker_trap.desc,"Отметь 2 разные клетки общего трека. Противник, остановившийся на одной из них, пропускает 2 хода, ловушка исчезает.",Mark 2 different cells of the shared track. An opponent who stops on one skips 2 turns and the trap disappears.
+artifact.joker_trap.desc,"Отметь 2 разные клетки на пути противника, на Горе или в Подземелье. Остановившись на одной из них, он пропускает 2 хода, ловушка исчезает.","Mark 2 different cells on the opponent's path, on the Mountain or in the Dungeon. An opponent who stops on one skips 2 turns and the trap disappears."
 artifact.chief_talisman.name,Талисман вождя,Chieftain's Talisman
 artifact.chief_talisman.desc,"Если противник в 1–2 клетках до или после логова чудища, он пропускает ходы от этого чудища (2 или 3).","If the opponent is 1–2 cells before or after a monster lair, they skip that monster's turns (2 or 3)."
 artifact.crown_of_power.name,Корона власти,Crown of Power
@@ -468,6 +452,23 @@ pause.summary,Итоги матча,Match Summary
 hud.opponent,Соперник,Opponent
 hud.inventory,Инвентарь,Inventory
 hud.artifacts,Артефакты,Artifacts
+inv.mine,Мой инвентарь,My Inventory
+inv.foe,Соперник,Opponent
+inv.back,Вернуться на карту,Back to the map
+inv.apply,Применить,Use
+inv.pick_cell,Выбрать клетку,Choose a cell
+inv.pick_number,Выбрать число,Choose a number
+inv.blocked,Сейчас нельзя,Not available now
+inv.power,Сила героя · осталось: %d,Hero power · uses left: %d
+inv.cell,%s · клетка %d,%s · cell %d
+inv.skip,пропуск ходов: %d,turns to skip: %d
+inv.die,кубик %+d,die %+d
+inv.shield,щит,shield
+inv.guard,сторожевой пёс,guard dog
+inv.shadow,шаг в тени,shadow step
+inv.mantle,бросок будет %d,roll will be %d
+inv.voodoo,запрет артефактов,artifacts banned
+inv.traps,ловушки: %s,traps: %s
 hud.results,Итоги,Results
 cell.start_short,СТАРТ,START
 hud.map_view,Карта,Map
@@ -546,7 +547,6 @@ block.voodoo_set, [запрет уже наложен], [already cursed]
 block.dist4," [нужна дистанция 1–4 на общем треке, %s]"," [needs distance 1–4 on the shared track, %s]"
 block.harpoon_guard, [Сторожевой пёс не пускает вперёд], [the Guard Dog blocks the way forward]
 chip.voodoo,Кукла Вуду,Voodoo
-status.voodoo,Кукла Вуду: в свой следующий ход артефакты играть нельзя.,Voodoo Doll: no artifacts can be played in the next turn.
 note.voodoo,У врага артефактов: %d — в его ход он их не сыграет,The enemy holds %d artifact(s) — they cannot play them next turn
 note.harpoon,"Вы на кл. %d, враг на кл. %d — поменяетесь местами","You are on cell %d, the enemy on cell %d — you will swap"
 phrase.forward,ВПЕРЁД %d,FORWARD %d
@@ -565,4 +565,3 @@ phrase.rampage,НЕУДЕРЖИМО ×%d,RAMPAGE ×%d
 stats.good,Хороших эффектов,Good effects
 stats.bad,Плохих эффектов,Bad effects
 stats.combo,Лучшее комбо,Best combo
-info.fate,"За партию: хорошего — %d, плохого — %d.","This match: good — %d, bad — %d."

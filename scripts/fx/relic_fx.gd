@@ -17,6 +17,7 @@ var lead: Callable = Callable() # повести камеру
 var _tex: Dictionary = {}
 var _labels: Array = []
 var _skipping: bool = false
+var halted: bool = false # артефакт отменяют: показ обрывается в миг удара, результата нет
 
 static func make(id: String) -> RelicFX:
 	match id:
@@ -61,13 +62,16 @@ func _draw() -> void:
 func _process(delta: float) -> void:
 	if done:
 		return
-	real += minf(delta, MAX_STEP)
+	real += minf(delta, MAX_STEP) * PACE
 	time = _at_pace(real)
 	_advance()
 
 func _advance() -> void:
 	while not _events.is_empty() and time >= _events[0]["t"]:
 		_events.pop_front()["call"].call()
+		if halted:
+			stop()
+			return
 	_tick()
 	for t in _labels: # надпись гаснет вместе с концом показа
 		t.modulate.a = clampf((float(pace.back()[0]) - real) / 0.25, 0.0, 1.0)

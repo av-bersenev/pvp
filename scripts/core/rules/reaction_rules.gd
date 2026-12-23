@@ -34,7 +34,7 @@ static func hero_negated(ctx: RulesContext, hero_owner_idx: int) -> bool:
 		return true
 	return false
 
-static func artifact_negated(ctx: RulesContext, actor_idx: int, aid: String) -> bool:
+static func artifact_negated(ctx: RulesContext, actor_idx: int, aid: String, choice: Dictionary = {}) -> bool:
 	var victim_idx: int = 1 - actor_idx
 	var victim: PlayerState = ctx.state.players[victim_idx]
 	var aname: String = GameData.artifact_name(aid)
@@ -45,6 +45,7 @@ static func artifact_negated(ctx: RulesContext, actor_idx: int, aid: String) -> 
 		victim.shield_active = false
 		ctx.view.event(I18n.t("log.shield_art") % aname)
 		print("Щит героя (%s) отразил артефакт «%s»" % [victim.display_name(), aname])
+		await ctx.view.artifact_try(aid, actor_idx, choice, "hero_shield") # сначала сам артефакт, потом защита от него
 		ctx.impact(victim_idx, "block")
 		await ctx.view.shield(victim_idx, actor_idx, aid == "diamond_arrow")
 		await ctx.view.pause(0.8)
@@ -64,6 +65,7 @@ static func artifact_negated(ctx: RulesContext, actor_idx: int, aid: String) -> 
 	if ans == "black_king_rod" or ans == "hero_shield":
 		ArtifactRules.consume(ctx, victim_idx, ans)
 		ctx.view.event(I18n.t("log.cancelled") % [GameData.artifact_name(ans), aname])
+		await ctx.view.artifact_try(aid, actor_idx, choice, ans)
 		if ans == "hero_shield":
 			ctx.impact(victim_idx, "block")
 			await ctx.view.shield(victim_idx, actor_idx, aid == "diamond_arrow")

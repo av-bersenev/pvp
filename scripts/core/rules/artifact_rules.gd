@@ -182,7 +182,7 @@ static func use(ctx: RulesContext, player_idx: int, aid: String, reactive: bool 
 				I18n.t("choice.swap") % [opp.display_name(), opp.step], swap_opts, swap_marks, player_idx)
 		"joker_trap":
 			for slot in range(1, 3):
-				var picked = await ctx.view.pick_trap_cell(player_idx, "%s (%d/2)" % [aname, slot], I18n.t("choice.shared_cell"), GameData.SHARED_START, picked_cells)
+				var picked = await ctx.view.pick_trap_cell(player_idx, "%s (%d/2)" % [aname, slot], I18n.t("choice.trap_cell"), 1, picked_cells, [GameData.PORTAL_FROM])
 				if RulesContext.is_cancel(picked):
 					return false
 				picked_cells.append(int(picked))
@@ -207,7 +207,7 @@ static func use(ctx: RulesContext, player_idx: int, aid: String, reactive: bool 
 	ctx.view.hero_cast(player_idx)
 
 	# 3) реакция соперника (Жезл чёрного короля / Щит героя) может отменить действие
-	if await ReactionRules.artifact_negated(ctx, player_idx, aid):
+	if await ReactionRules.artifact_negated(ctx, player_idx, aid, {"value": chosen_val, "cells": picked_cells}):
 		return true
 	
 	# 4) эффект

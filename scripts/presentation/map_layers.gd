@@ -118,15 +118,14 @@ func sync_actors() -> void:
 			continue
 		p.token.actor.fast_mode = fast
 		p.token.actor.show_ground_ring = true
-		p.token.actor.quiet = board.shows.current_relic != null
 		p.token.actor.global_position = p.token.sprite.global_position + p.token.sprite.offset * p.token.sprite.scale
 		p.token.actor.set_pair_offset(Vector2.ZERO, p.token.sprite.scale.x / board._token_scale.x, true)
 		p.token.actor.set_statuses(p.shield_active, p.skip_turns > 0, p.guard_active, p.shadow_active,
 			i == board.current_turn and not board.game_over and not board._in_draft)
 		if fast:
-			p.token.actor.set_marks(0, false, false)
+			p.token.actor.set_marks(0, 0, false)
 		elif not board.shows.marks_hold: # след появляется с ударом, а не раньше эффекта
-			p.token.actor.set_marks(p.dice_modifier, p.skip_turns > 0, p.voodoo)
+			p.token.actor.set_marks(p.dice_modifier, p.skip_turns, p.voodoo)
 
 # Спрайт фишки по цвету игрока. В сцене Player1 окрашен красным, Player2 — синим:
 # цвет названия («Синий»/«Красный») всегда совпадает с цветом фишки.

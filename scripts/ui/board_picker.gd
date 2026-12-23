@@ -65,13 +65,15 @@ func move_highlights(target_idx: int, moves: Array, kind: String) -> Array:
 	return by_cell.values()
 
 # Выбор клетки для ловушки. Координаты — по маршруту противника: клетки 1–31 лежат на его ветке.
-func pick_trap_cell(player_idx: int, title: String, desc: String, from_cell: int, picked: Array[int]) -> Variant:
+func pick_trap_cell(player_idx: int, title: String, desc: String, from_cell: int, picked: Array[int], banned: Array = []) -> Variant:
 	var opp: PlayerState = board.players[1 - player_idx]
 	var opts: Array = []
 	var marks: Array = []
 	for c in range(from_cell, opp.token.route.size() - 1):
+		if c in banned:
+			continue
 		# не более одной ловушки на клетку (общий лимит скелетов и Джокера)
-		var taken: bool = c in picked or board._has_trap_at(c)
+		var taken: bool = c in picked or board._has_trap_at(c, player_idx)
 		opts.append({"label": str(c), "value": c, "disabled": taken})
 		if not taken:
 			marks.append({"cell": c, "pos": opp.token.route[c], "kind": "trap", "label": "", "value": c})
@@ -131,7 +133,7 @@ func ask(title: String, desc: String, options: Array, highlights: Array, who: in
 		last_modal_options = options
 	return chosen
 
-# Камера: ловушки — вся зона целиком («Ловушка Джокера» — Подземелье, скелеты — где соперник); перемещение — так, чтобы были видны герой и все варианты
+# Камера: ловушки — вся зона целиком — та, где соперник; перемещение — так, чтобы были видны герой и все варианты
 func aim_at_choice(highlights: Array, who: int) -> void:
 	var own: bool = highlights.any(func(h): return h["kind"] == "self")
 	var target: PlayerState = board.players[who if own else 1 - who]

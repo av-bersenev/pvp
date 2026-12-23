@@ -32,7 +32,7 @@
 | `moves`, `shows` | `presentation/hero_moves.gd`, `board_shows.gd` | Движение героев; показ артефактов, щита, выстрелов, чудищ |
 | `hud_setup`, `turn_screen` | `ui/hud_setup.gd`, `turn_screen.gd` | Сборка экрана; чей ход, главная кнопка, пропуск |
 | `modal`, `picker` | `ui/modal_window.gd`, `board_picker.gd` | Окно выбора; выбор клетки на карте |
-| `hero_panel`, `cards`, `player_info` | `ui/hero_panel.gd`, `player_cards.gd`, `player_info.gd` | Окно героя и портреты; карточки игроков; сведения об игроке |
+| `hero_panel`, `cards`, `player_info` | `ui/hero_panel.gd`, `player_cards.gd`, `player_info.gd` | Инвентарь и портреты; карточки игроков; просмотр чужого инвентаря (`InventoryPanel`) |
 | `feed`, `cell_hints`, `onboarding`, `pause_menu`, `victory`, `intro`, `timer` | `ui/event_feed.gd`, `cell_hints.gd`, `onboarding.gd`, `pause_menu.gd`, `victory_screen.gd`, `match_intro.gd`, `turn_timer.gd` | Лента, подсказки, обучение, меню, итоги, вступление, время на ход |
 | `draft`, `saves`, `replayer`, `online` | `ui/match_draft.gd`, `match_save.gd`, `decisions/match_replay.gd`, `net/online_match.gd` | Выбор героев, сохранение, повтор, партия по сети |
 | `ai_player`, `autotest` | `ai/ai_player.gd`, `ai/auto_test.gd` | Ход и ответы ИИ; автотест |

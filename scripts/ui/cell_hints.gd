@@ -89,7 +89,8 @@ func cell_info(idx: int, lane: String) -> Dictionary:
 		effects.append(I18n.t("cell.lair_once" if m.get("once", false) else "cell.lair") % [GameData.monster_name(mid), m["skip"]])
 	var trap_lines: Array[String] = []
 	for t in board.traps:
-		if t["cell"] == idx and lane == "shared":
+		# ловушка на ветке лежит на дорожке соперника того, кто её поставил
+		if t["cell"] == idx and (lane == "shared" or board.players[1 - int(t["owner"])].side == lane):
 			var owner_name: String = board.players[t["owner"]].display_name()
 			if t["kind"] == "skeleton":
 				trap_lines.append(I18n.t("cell.skeleton") % owner_name)
