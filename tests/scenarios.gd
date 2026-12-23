@@ -4732,7 +4732,7 @@ func _t_artifact_select() -> void:
 	asel.recommend_button.pressed.emit()
 	_check(asel.ids[asel.idx] == "sword_of_honor" and board.is_modal_open and board.players[0].artifacts.is_empty(), "«Рекомендуемый» только переходит к Мечу чести, выбор подтверждается отдельно")
 	for aid in GameData.ARTIFACTS.keys():
-		_check(I18n.t("artifact.timing.%s" % GameData.ARTIFACT_TIMING.get(aid, "turn")) != "artifact.timing.%s" % GameData.ARTIFACT_TIMING.get(aid, "turn"), "подпись «когда играется» переведена: " + aid)
+		_check(not GameData.artifact_timing(aid).begins_with("artifact.timing."), "подпись «когда играется» переведена: " + aid)
 	asel.set_timer("Время на выбор: 0:41", 0.7, false)
 	_check(asel._timer.visible and asel._timer._label.text == "Время на выбор: 0:41" and is_equal_approx(asel._timer._bar.anchor_right, 0.7), "виден остаток времени и полоска")
 	asel.set_timer("Время на выбор: 0:04", 0.05, true)

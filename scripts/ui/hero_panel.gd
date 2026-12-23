@@ -81,8 +81,6 @@ func open(player_idx: int, only_artifacts: bool = false) -> void:
 	board.is_busy = false
 	board.turn_screen.prepare()
 
-const PICK_CELL: Array[String] = ["diamond_arrow", "sword_of_honor", "portal_scroll", "lords_mark", "joker_trap"] # после «Применить» игра спросит клетку
-
 # Плитки инвентаря: сила героя (если не only_artifacts) и артефакты на руках
 func items_of(player_idx: int, only_artifacts: bool = false) -> Array:
 	var p: PlayerState = board.players[player_idx]
@@ -91,14 +89,14 @@ func items_of(player_idx: int, only_artifacts: bool = false) -> Array:
 		out.append({"value": "__hero__", "icon": ArtAssets.hero_portrait(p.hero_id), "round": true,
 			"title": GameData.hero_ability(p.hero_id), "timing": I18n.t("inv.power") % p.hero_uses, "desc": GameData.hero_desc(p.hero_id),
 			"note": _plain(board._hero_power_block_reason(player_idx)), "hint": "", "badge": "",
-			"action": I18n.t("inv.pick_cell" if p.hero_id == "skairon" else "inv.apply")})
+			"action": I18n.t(Heroes.of(p.hero_id).action)})
 	for aid in p.artifacts:
 		var note: String = _plain(board._artifact_block_reason(player_idx, aid))
 		out.append({"value": aid, "icon": ArtAssets.artifact_icon(aid), "title": GameData.artifact_name(aid),
 			"timing": GameData.artifact_timing(aid), "desc": GameData.artifact_desc(aid), "note": note,
 			"hint": artifact_hint(player_idx, aid) if note.is_empty() else "",
 			"badge": "×%d" % p.artifact_charges[aid] if p.artifact_charges.has(aid) else "",
-			"action": I18n.t("inv.pick_cell" if aid in PICK_CELL else ("inv.pick_number" if aid == "fortune_mantle" else "inv.apply"))})
+			"action": I18n.t(Artifacts.of(aid).action)})
 	return out
 
 # Причина «почему нельзя» приходит в квадратных скобках (так она дописывается к кнопкам списка)
@@ -137,36 +135,4 @@ func refresh_slots() -> void:
 
 # Краткая подсказка «что даст артефакт прямо сейчас» для карточки в мешке
 func artifact_hint(player_idx: int, aid: String) -> String:
-	var p: PlayerState = board.players[player_idx]
-	var opp: PlayerState = board.players[1 - player_idx]
-	match aid:
-		"diamond_arrow":
-			return I18n.t("note.arrow") % opp.step
-		"lords_mark":
-			return I18n.t("note.mark") % opp.step
-		"sword_of_honor", "portal_scroll":
-			return I18n.t("note.self") % p.step
-		"fortune_mantle":
-			return I18n.t("note.mantle")
-		"poison_arrow":
-			return I18n.t("note.poison") % board._resolve_destination(player_idx, p.step + 3)["step"]
-		"pathfinder_boots":
-			return I18n.t("note.boots") % (p.dice_modifier + 1)
-		"sorcery_curse":
-			return I18n.t("note.curse") % (opp.dice_modifier - 1)
-		"dream_scepter":
-			return I18n.t("note.scepter") % board._shared_distance(player_idx)
-		"joker_trap":
-			return I18n.t("note.joker") % opp.step
-		"voodoo_doll":
-			return I18n.t("note.voodoo") % opp.artifacts.size()
-		"clan_harpoon":
-			return I18n.t("note.harpoon") % [p.step, opp.step]
-		"chief_talisman":
-			var mid: String = GameData.monster_near(opp.step)
-			return I18n.t("note.talisman") % [opp.step, GameData.monster_name(mid)]
-		"crown_of_power":
-			return I18n.t("note.crown")
-		"hero_shield":
-			return I18n.t("note.shield")
-	return ""
+	return Artifacts.of(aid).hint(board.state, player_idx)

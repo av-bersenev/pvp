@@ -5,7 +5,6 @@ extends RefCounted
 # Атака чудища по остановившемуся герою. Реакции: Щит героя (отражает), Шлем сомнений (на противника).
 static func attack(ctx: RulesContext, player_idx: int, monster_id: String) -> void:
 	var p: PlayerState = ctx.state.players[player_idx]
-	var opp: PlayerState = ctx.state.players[1 - player_idx]
 	var m: Dictionary = GameData.MONSTERS[monster_id]
 	var skip: int = int(m["skip"])
 
@@ -24,13 +23,7 @@ static func attack(ctx: RulesContext, player_idx: int, monster_id: String) -> vo
 		await ctx.view.pause(0.9)
 		return
 	if reaction == "redirected":
-		ctx.state.count_stat("monster_hits", 1 - player_idx)
-		skip = GameData.HELM_SKIP # не зависит от чудища
-		opp.skip_turns += skip
-		ctx.impact(1 - player_idx, "skip", skip)
-		ctx.view.event(I18n.t("log.lasso") % [GameData.monster_name(monster_id), opp.display_name(), skip])
-		print("Шлем сомнений: «%s» перенаправлен на %s (+%d пропуск(а))" % [m["name"], opp.display_name(), skip])
-		await ctx.view.relic("void_lasso", player_idx, {"monster": monster_id})
+		await Artifacts.of("void_lasso").redirect(ctx, player_idx, monster_id)
 		return
 
 	ctx.state.count_stat("monster_hits", player_idx)

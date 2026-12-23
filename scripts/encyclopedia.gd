@@ -5,22 +5,7 @@ extends ColorRect
 
 signal closed
 
-const HERO_CONDITIONS: Dictionary = {
-	"charlie": "enc.hero.charlie",
-	"jane": "enc.hero.jane",
-	"fatih": "enc.hero.fatih",
-	"chuck": "enc.hero.chuck",
-	"skairon": "enc.hero.skairon",
-	"false_richard": "enc.hero.false_richard",
-}
-
-# Группы артефактов (порядок вывода)
-const ARTIFACT_GROUPS: Array = [
-	["enc.group.move", ["sword_of_honor", "diamond_arrow", "poison_arrow", "portal_scroll", "lords_mark", "clan_harpoon"]],
-	["enc.group.dice", ["pathfinder_boots", "sorcery_curse", "spellbook", "fortune_mantle", "double_dragon"]],
-	["enc.group.control", ["dream_scepter", "crown_of_power", "silence_sphere", "joker_trap", "voodoo_doll"]],
-	["enc.group.defense", ["hero_shield", "chief_talisman", "void_lasso", "black_king_rod"]],
-]
+const ARTIFACT_GROUPS: Array[String] = ["move", "dice", "control", "defense"] # разделы по порядку; в каком лежит артефакт — в его файле
 
 var _tab: int = 0
 var _tab_buttons: Array[Button] = []
@@ -99,15 +84,15 @@ func _hero_cards() -> Array:
 			"icon_round": true,
 			"icon_size": 144.0,
 			"subtitle": I18n.t("enc.hero_subtitle") % [GameData.hero_ability(hid), h["uses"]],
-			"desc": "%s\n\n%s" % [GameData.hero_desc(hid), I18n.t(HERO_CONDITIONS[hid]) if HERO_CONDITIONS.has(hid) else ""],
+			"desc": "%s\n\n%s" % [GameData.hero_desc(hid), I18n.t("enc.hero." + hid)],
 		})
 	return cards
 
 func _build_artifacts() -> void:
 	for g in ARTIFACT_GROUPS:
-		_content.add_child(_header(I18n.t(g[0])))
+		_content.add_child(_header(I18n.t("enc.group." + g)))
 		var cards: Array = []
-		for aid in g[1]:
+		for aid in Artifacts.in_group(g):
 			var a: Dictionary = GameData.ARTIFACTS[aid]
 			var title: String = GameData.artifact_name(aid)
 			if a.has("charges"):

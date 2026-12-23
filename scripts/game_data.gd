@@ -7,6 +7,7 @@ extends RefCounted
 #   targets — действие направлено на противника (от него защищает «Щит героя»)
 #   charges — число зарядов (по умолчанию артефакт одноразовый)
 #   react_on — окно, в котором артефакт играется как реакция ("opp_turn": перед броском соперника)
+#   timing  — подпись «когда играется» (artifact.timing.<вид>), по умолчанию "turn"
 #   dungeon_only — артефакт открывается для выбора только с Портала 33 → 34 и в Подземелье (62, 63, 80)
 const ARTIFACTS: Dictionary = {
 	"diamond_arrow": {
@@ -47,7 +48,7 @@ const ARTIFACTS: Dictionary = {
 	"spellbook": {
 		"name": "Книга заклинаний",
 		"desc": "После своего броска: перебрось кубик. Не более 2 раз за партию.",
-		"use": ["roll"], "targets": false, "charges": 2,
+		"use": ["roll"], "targets": false, "charges": 2, "timing": "own_roll",
 	},
 	"fortune_mantle": {
 		"name": "Мантия фортуны",
@@ -57,7 +58,7 @@ const ARTIFACTS: Dictionary = {
 	"double_dragon": {
 		"name": "Амулет «Двойной дракон»",
 		"desc": "После своего броска: удвой выпавшее число (до модификаторов).",
-		"use": ["roll"], "targets": false,
+		"use": ["roll"], "targets": false, "timing": "own_roll",
 	},
 	"dream_scepter": {
 		"name": "Скипетр сновидений",
@@ -77,22 +78,22 @@ const ARTIFACTS: Dictionary = {
 	"crown_of_power": {
 		"name": "Корона власти",
 		"desc": "В свой ход или после броска противника: он пропускает 2 хода.",
-		"use": ["turn", "react"], "react_on": "opp_turn", "targets": true,
+		"use": ["turn", "react"], "react_on": "opp_turn", "targets": true, "timing": "opp_turn",
 	},
 	"silence_sphere": {
 		"name": "Сфера безмолвия",
 		"desc": "После броска противника: отмени его ход, герой не пойдёт.",
-		"use": ["react"], "react_on": "opp_turn", "targets": true,
+		"use": ["react"], "react_on": "opp_turn", "targets": true, "timing": "opp_turn",
 	},
 	"hero_shield": {
 		"name": "Щит героя",
 		"desc": "Отражает атаку чудища, направленное действие артефакта или способность героя противника. В свой ход включает защиту заранее, в чужой — играется в ответ.",
-		"use": ["turn", "react"], "targets": false,
+		"use": ["turn", "react"], "targets": false, "timing": "attack",
 	},
 	"void_lasso": {
 		"name": "Шлем сомнений",
 		"desc": "В ответ на атаку чудища: атака уходит на противника, он пропускает 2 хода на своей клетке.",
-		"use": ["react"], "targets": false,
+		"use": ["react"], "targets": false, "timing": "attack_monster",
 	},
 	"voodoo_doll": {
 		"name": "Кукла Вуду",
@@ -107,7 +108,7 @@ const ARTIFACTS: Dictionary = {
 	"black_king_rod": {
 		"name": "Жезл чёрного короля",
 		"desc": "В ответ на артефакт противника: отмени его действие.",
-		"use": ["react"], "targets": false,
+		"use": ["react"], "targets": false, "timing": "opp_turn",
 	},
 }
 
@@ -238,15 +239,9 @@ static func artifact_name(id: String) -> String:
 static func artifact_desc(id: String) -> String:
 	return I18n.t("artifact.%s.desc" % id)
 
-# Когда играется: подпись на экране выбора артефакта (ключ artifact.timing.<вид>); по умолчанию — в свой ход
-const ARTIFACT_TIMING: Dictionary = {
-	"void_lasso": "attack_monster", "hero_shield": "attack",
-	"black_king_rod": "opp_turn", "silence_sphere": "opp_turn", "crown_of_power": "opp_turn",
-	"spellbook": "own_roll", "double_dragon": "own_roll",
-}
-
+# Когда играется: подпись на экране выбора артефакта
 static func artifact_timing(id: String) -> String:
-	return I18n.t("artifact.timing.%s" % ARTIFACT_TIMING.get(id, "turn"))
+	return I18n.t("artifact.timing.%s" % ARTIFACTS[id].get("timing", "turn"))
 
 static func hero_name(id: String) -> String:
 	return I18n.t("hero.%s.name" % id)
