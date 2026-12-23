@@ -4731,6 +4731,23 @@ func _t_artifact_select() -> void:
 	_check(asel.idx == 2 and asel.thumbs[asel.ids[2]].get_node("Ring").get_theme_stylebox("panel").border_width_left == 7, "миниатюра выбирает артефакт и получает яркое кольцо")
 	asel.recommend_button.pressed.emit()
 	_check(asel.ids[asel.idx] == "sword_of_honor" and board.is_modal_open and board.players[0].artifacts.is_empty(), "«Рекомендуемый» только переходит к Мечу чести, выбор подтверждается отдельно")
+	# у каждого артефакта и героя свой файл, и лишних файлов нет
+	var shelves: Dictionary = {}
+	var values: Dictionary = {}
+	for aid in GameData.ARTIFACTS.keys():
+		var def: ArtifactDef = Artifacts.of(aid)
+		_check(def.id == aid and def.group in Encyclopedia.ARTIFACT_GROUPS and I18n.t(def.action) != def.action, "файл артефакта заполнен: " + aid)
+		shelves["%s/%d" % [def.group, def.shelf]] = true
+		values[def.bot_value] = true
+		_check((def.bot_reaction > 0) == ("react" in GameData.ARTIFACTS[aid]["use"]), "бот знает, что делать с ответом: " + aid)
+		_check(aid in ArtifactSelect.ORDER, "место на экране выбора есть: " + aid)
+	_check(shelves.size() == GameData.ARTIFACTS.size() and values.size() == GameData.ARTIFACTS.size(), "места в энциклопедии и оценки бота не повторяются")
+	for hid in GameData.HEROES.keys():
+		_check(Heroes.of(hid).id == hid and Heroes.of(hid).bot_value > 0.0 and I18n.t("enc.hero." + hid) != "enc.hero." + hid, "файл героя заполнен: " + hid)
+	for pair in [[Artifacts.DIR, GameData.ARTIFACTS], [Heroes.DIR, GameData.HEROES]]:
+		for file in DirAccess.get_files_at(pair[0]):
+			if file.ends_with(".gd"):
+				_check(pair[1].has(file.get_basename()), "у файла есть строка в GameData: " + file)
 	for aid in GameData.ARTIFACTS.keys():
 		_check(not GameData.artifact_timing(aid).begins_with("artifact.timing."), "подпись «когда играется» переведена: " + aid)
 	asel.set_timer("Время на выбор: 0:41", 0.7, false)

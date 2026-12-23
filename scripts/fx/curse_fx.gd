@@ -4,6 +4,9 @@ extends RelicFX
 
 const S: float = 93.0 / 170.0 * 0.85
 
+func _init() -> void:
+	hit_kind = Hit.LIGHT
+
 func _prepare() -> void:
 	pace = [[0.0, 0.17], [0.5, 0.95], [0.85, 1.5], [1.9, 2.9], [2.2, 3.4]]
 	for s in [[0.2, "summon"], [0.7, "cork"], [1.39, "pour"], [1.74, "splash"], [1.9, "curse"], [2.4, "minus_one"]]:

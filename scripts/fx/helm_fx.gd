@@ -5,6 +5,11 @@ extends RelicFX
 
 const S: float = 93.0 / 189.0
 
+func _init() -> void:
+	hit_kind = Hit.HEAVY
+	shot = Shot.LEAD
+	star_me = true
+
 func _prepare() -> void:
 	pace = [[0.0, 0.2], [0.25, 0.82], [0.7, 1.39], [1.25, 2.05], [1.6, 2.6], [2.2, 3.6]]
 	at(2.1, data["attack"])

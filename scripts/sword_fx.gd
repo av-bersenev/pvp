@@ -192,3 +192,30 @@ static func _frames(path: String, frame: Vector2i, count: int, fps: float, loop:
 		cut.filter_clip = true
 		frames.add_frame("default", cut)
 	return frames
+
+# --- показ на поле (HeroMoves.EFFECTS): фишку двигает сам показ, правила уже всё решили ---
+
+# Меч летит по клеткам впереди, герой идёт следом тем же маршрутом
+static func carry(board: Node, p: PlayerState, from_step: int, to_step: int) -> void:
+	var effect := SwordFX.new()
+	var heroes: Node = p.token.sprite.get_parent()
+	effect.start(board, heroes.get_parent(), heroes, HeroMoves.path(p, from_step, to_step))
+	var count: int = to_step - from_step
+	var step_time: float = (hero_arrive(count) - HERO_START) / count / ArtifactFX.PACE
+	await board.get_tree().create_timer(HERO_START / ArtifactFX.PACE).timeout
+	p.token.actor.play_run()
+	var tween := board.create_tween()
+	for idx in range(from_step + 1, to_step + 1):
+		tween.tween_callback(board.moves.walk_step_fx.bind(p, p.token.route[idx - 1], p.token.route[idx]))
+		tween.tween_property(p.token.sprite, "global_position", p.token.route[idx] + p.token.offset, step_time)
+	await tween.finished
+	p.token.actor.play_idle()
+	if is_instance_valid(effect) and not effect.done:
+		await effect.finished
+
+static func tease(board: Node, p: PlayerState, from_step: int, to_step: int) -> Node:
+	var effect := SwordFX.new()
+	var heroes: Node = p.token.sprite.get_parent()
+	effect.start(board, heroes.get_parent(), heroes, HeroMoves.path(p, from_step, to_step))
+	await board.get_tree().create_timer(HERO_START / ArtifactFX.PACE + 0.35).timeout
+	return effect

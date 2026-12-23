@@ -6,6 +6,9 @@ extends RelicFX
 const FLIPS: Array = [[90, 105], [100, 114], [108, 121], [115, 128], [122, 135], [129, 142], [136, 149], [143, 156], [150, 164], [158, 174]]
 var _slots: Array = []
 
+func _init() -> void:
+	shot = Shot.FLAT
+
 func _prepare() -> void:
 	pace = [[0.0, 0.45], [0.2, 0.93], [0.45, 1.5], [1.45, 2.9], [1.7, 3.22], [2.15, 3.84], [2.45, 4.5]]
 	_slots = [int(data["from"]), 4, 1, 6, 3, 5, 2, 6, 1, 4, int(data["to"])]

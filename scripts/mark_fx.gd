@@ -86,3 +86,28 @@ func _tick() -> void:
 func _cleanup() -> void:
 	if is_instance_valid(target):
 		target.clear_fx()
+
+# --- показ на поле (HeroMoves.EFFECTS): фишку двигает сам показ, правила уже всё решили ---
+
+static func carry(board: Node, p: PlayerState, from_step: int, to_step: int) -> void:
+	var cells: Array[Vector2] = HeroMoves.path(p, from_step, to_step)
+	var mark: Node = await tease(board, p, from_step, to_step)
+	p.token.actor.play_run()
+	p.token.actor.set_run_speed(0.65)
+	var tween := board.create_tween()
+	for i in range(1, cells.size()):
+		var turn: float = cells[i].x - cells[i - 1].x
+		if absf(turn) > 0.5:
+			tween.tween_callback(p.token.actor.set_facing.bind(turn < 0.0))
+		tween.tween_property(p.token.sprite, "global_position", cells[i] + p.token.offset, CELL_TIME / PACE)
+	await tween.finished
+	p.token.actor.play_idle()
+	if is_instance_valid(mark):
+		await mark.wait_end()
+
+# Печать ставится, герой ещё стоит
+static func tease(board: Node, p: PlayerState, from_step: int, to_step: int) -> Node:
+	var mark := MarkFX.new()
+	mark.start(board, p.token.sprite.get_parent(), p.token.actor, HeroMoves.path(p, from_step, to_step), to_step - from_step)
+	await mark.until(WALK_START)
+	return mark

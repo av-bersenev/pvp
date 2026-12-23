@@ -123,3 +123,22 @@ func _lead_camera(path: float) -> void:
 func _cleanup() -> void:
 	if is_instance_valid(target):
 		target.clear_fx()
+
+# --- показ на поле (HeroMoves.EFFECTS): фишку двигает сам показ, правила уже всё решили ---
+
+static func carry(board: Node, p: PlayerState, from_step: int, to_step: int) -> void:
+	var direction: int = 1 if to_step > from_step else -1
+	var arrow := ArrowFX.new()
+	var shooter: PlayerState = board.players[1 - board.players.find(p)]
+	arrow.lead = board.cam.lead_to
+	arrow.start(board, p.token.sprite.get_parent(), p.token.actor, HeroMoves.path(p, from_step, to_step), shooter.token.route[shooter.step])
+	await arrow.until(arrow.knock_start())
+	# откат: герой не разворачивается, подскакивает на каждой клетке
+	for i in range(from_step + direction, to_step + direction, direction):
+		p.token.actor.step_hop(STEP / PACE)
+		var tween := board.create_tween()
+		tween.tween_property(p.token.sprite, "global_position", p.token.route[i] + p.token.offset, STEP / PACE)
+		await tween.finished
+	if is_instance_valid(arrow):
+		await arrow.wait_end()
+	p.token.actor.play_idle()

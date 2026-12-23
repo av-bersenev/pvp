@@ -4,6 +4,9 @@ extends RelicFX
 
 const S: float = CELL_D / 138.0
 
+func _init() -> void:
+	star_me = true
+
 func _prepare() -> void:
 	pace = [[0.0, 0.06], [1.05, 1.2], [1.7, 1.95]]
 	sound_at(0.07, "summon")

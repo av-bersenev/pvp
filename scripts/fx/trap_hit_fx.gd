@@ -5,6 +5,14 @@ extends RelicFX
 const S: float = 93.0 / 273.0
 const FLIP_X: float = 780.0 # правее этого коробка встаёт слева
 
+func _init() -> void:
+	hit_kind = Hit.HEAVY
+	hits_me = true
+	star_me = true
+
+func look() -> Vector2:
+	return Vector2(-22.0 if me_cell.x > FLIP_X else 22.0, -40)
+
 func _prepare() -> void:
 	pace = [[0.0, 0.0], [0.5, 0.567], [1.5, 1.9]]
 	at(0.567, strike)

@@ -4,6 +4,9 @@ extends RelicFX
 
 const S: float = CELL_D / 174.0
 
+func _init() -> void:
+	hit_kind = Hit.HEAVY
+
 func _prepare() -> void:
 	pace = [[0.0, 0.31], [0.55, 1.6], [0.7, 1.9], [1.4, 3.1], [1.8, 3.7], [2.3, 4.9]]
 	at(3.1, strike)

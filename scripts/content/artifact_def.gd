@@ -103,6 +103,11 @@ func bot_on_roll(_board: Node, _who: int, _raw: int) -> bool:
 func bot_answers_roll(_worth: float) -> bool:
 	return true
 
+# --- ПОКАЗ ---
+# Что знать эффекту на поле (scripts/fx/), кроме того, кто играет: клетки, чудище
+func show_data(_state: GameState, _idx: int, _picked: Dictionary) -> Dictionary:
+	return {}
+
 # --- ОКНА ---
 # Что артефакт даст прямо сейчас: строка под карточкой в инвентаре
 func hint(_state: GameState, _idx: int) -> String:

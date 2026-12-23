@@ -6,6 +6,12 @@ extends RelicFX
 const S: float = CELL_D / 138.0
 var _from: Vector2
 
+func _init() -> void:
+	hit_kind = Hit.HEAVY
+
+func frame() -> Array:
+	return [data["monster"], foe_cell]
+
 func _prepare() -> void:
 	pace = [[0.0, 0.05], [0.6, 0.75], [0.95, 1.15], [1.1, 1.44], [1.4, 2.55], [2.1, 3.5]]
 	var m: Vector2 = data["monster"]

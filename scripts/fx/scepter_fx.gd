@@ -4,6 +4,9 @@ extends RelicFX
 
 const SPIN: Dictionary = {"rays": 0.09, "disc": 0.0, "rings": 0.0, "diamonds": -0.18, "blades": 0.57, "crescents": -0.46, "core": 0.12}
 
+func _init() -> void:
+	hit_kind = Hit.HEAVY
+
 func _prepare() -> void:
 	pace = [[0.0, 0.1], [0.35, 0.5], [0.8, 1.25], [1.35, 1.98], [1.75, 2.6], [2.25, 3.05]]
 	at(2.6, strike)

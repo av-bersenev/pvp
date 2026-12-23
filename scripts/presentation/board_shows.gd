@@ -8,9 +8,7 @@ var board: Node2D # game_board.gd
 const SHOT_FOLLOW_SPEED: float = 40.0 # за летящим снарядом: иначе он уходит из кадра
 # Показ артефакта 07–20 (scripts/fx/): камера, удар по герою в момент касания, следы на герое. Тап пропускает.
 # Состояние партии к этому моменту уже изменено правилами, эффект ничего не решает.
-const RELIC_HIT: Dictionary = {"poison_arrow": true, "sorcery_curse": false, "dream_scepter": true, "chief_talisman": true, "void_lasso": true,
-	"silence_sphere": false, "crown_of_power": true, "voodoo_doll": true, "clan_harpoon": false, "joker_hit": true} # значение — сильный удар
-const RELIC_FLAT: Array = ["spellbook", "double_dragon", "silence_sphere"] # играют на обычном виде карты, без приближения
+# Что и как показывать — в классе эффекта (RelicFX: постановка), данные для показа — ArtifactDef.show_data
 
 var current_relic: RelicFX = null # идущий показ артефакта: тап пропускает его
 var marks_hold: bool = false # следы артефактов на героях ждут удара
@@ -72,53 +70,35 @@ func attempt(id: String, idx: int, choice: Dictionary, by: String) -> void:
 				arrow.stop()
 			await board.cam.end_turn_zoom()
 		"sword_of_honor", "portal_scroll", "lords_mark":
-			var target: PlayerState = opp if id == "lords_mark" else p
-			var to: int = board._resolve_destination(board.players.find(target), target.step + steps)["step"]
+			var moved: int = 1 - idx if id == "lords_mark" else idx
+			var target: PlayerState = board.players[moved]
+			var to: int = board._resolve_destination(moved, target.step + steps)["step"]
 			if to == target.step:
 				return
-			var cells: Array[Vector2] = []
-			for i in range(target.step, to + signi(to - target.step), signi(to - target.step)):
-				cells.append(target.token.route[i])
-			await board.cam.begin_turn_zoom(board.players.find(target))
-			var effect: Node
-			if id == "sword_of_honor":
-				effect = SwordFX.new()
-				effect.start(board, heroes.get_parent(), heroes, cells)
-				await board.get_tree().create_timer(SwordFX.HERO_START / ArtifactFX.PACE + 0.35).timeout
-			elif id == "portal_scroll":
-				effect = ScrollFX.new()
-				effect.start(board, heroes, p.token.actor, cells[0], cells[cells.size() - 1], to - p.step)
-				await effect.until(ScrollFX.SWAP * 0.5)
-			else:
-				effect = MarkFX.new()
-				effect.start(board, heroes, opp.token.actor, cells, to - opp.step)
-				await effect.until(MarkFX.WALK_START)
+			await board.cam.begin_turn_zoom(moved)
+			var effect: Node = await HeroMoves.EFFECTS[id].tease(board, target, target.step, to)
 			if is_instance_valid(effect):
 				effect.stop()
 			await board.cam.end_turn_zoom()
 		"fortune_mantle":
 			await play_mantle(steps)
-		"chief_talisman":
-			await relic(id, idx, {"monster": GameData.monster_near(opp.step), "halt": true})
-		"clan_harpoon":
-			await relic(id, idx, {"a": p.step, "b": opp.step, "halt": true})
-		"joker_trap":
-			await relic(id, idx, {"cells": choice["cells"], "halt": true})
 		"spellbook", "double_dragon", "hero_shield":
 			await board._wait_readable(0.5) # герой уже показал, что играет карту; новое число до отмены не раскрываем
 		_:
-			await relic(id, idx, {"halt": true})
+			await relic(id, idx, Artifacts.of(id).show_data(board.state, idx, choice).merged({"halt": true}))
 
 func relic(id: String, idx: int, data: Dictionary = {}) -> void:
 	var p: PlayerState = board.players[idx]
 	var opp: PlayerState = board.players[1 - idx]
-	var struck: HeroActor = p.token.actor if id == "joker_hit" else opp.token.actor
+	var effect: RelicFX = RelicFX.make(id)
+	var struck: HeroActor = p.token.actor if effect.hits_me else opp.token.actor
+	var kind: RelicFX.Hit = effect.hit_kind
 	var lair: Variant = board.world_animator.monster_position(data["monster"]) if data.has("monster") and board.world_animator != null else null
 	if board._fast_mode() or (data.has("monster") and lair == null):
-		if RELIC_HIT.has(id):
-			struck.play_hit(RELIC_HIT[id])
+		effect.free()
+		if kind != RelicFX.Hit.NONE:
+			struck.play_hit(kind == RelicFX.Hit.HEAVY)
 		return
-	var effect: RelicFX = RelicFX.make(id)
 	effect.data = data.duplicate()
 	effect.data["shake"] = board.cam.shake.bind(5.0)
 	effect.me = p.token.actor
@@ -130,9 +110,9 @@ func relic(id: String, idx: int, data: Dictionary = {}) -> void:
 			effect.halted = true
 			return
 		marks_hold = false
-		if RELIC_HIT.has(id):
-			struck.play_hit(RELIC_HIT[id])
-			if RELIC_HIT[id]:
+		if kind != RelicFX.Hit.NONE:
+			struck.play_hit(kind == RelicFX.Hit.HEAVY)
+			if kind == RelicFX.Hit.HEAVY:
 				board.cam.shake(4.0)
 	if lair != null:
 		effect.data["monster"] = lair
@@ -140,40 +120,20 @@ func relic(id: String, idx: int, data: Dictionary = {}) -> void:
 			_fade_cells(0.08)
 			await board.world_animator.play_monster_attack(data["monster"], effect.foe_cell if is_instance_valid(effect) else lair)
 			_fade_cells(1.0)
+	effect.stage(board, p, opp)
 	marks_hold = true
-	var frame: Array = [] # что должно быть в кадре; пусто — крупно один герой
-	match id:
-		"poison_arrow", "void_lasso":
-			effect.lead = board.cam.lead_to.bind(14.0)
-			await board.cam.begin_turn_zoom(1 - idx if id == "poison_arrow" else idx, effect.me_cell)
-		"chief_talisman":
-			frame = [lair, effect.foe_cell]
-		"clan_harpoon":
-			frame = [effect.me_cell, effect.foe_cell]
-			effect.data["pose"] = func(mine: bool, pos: Vector2):
-				var who: PlayerState = p if mine else opp
-				who.token.sprite.global_position = pos + who.token.offset
-			for who in [p, opp]:
-				var dx: float = (effect.foe_cell.x - effect.me_cell.x) * (1.0 if who == p else -1.0)
-				if absf(dx) > 0.5:
-					who.token.actor.set_facing(dx < 0.0)
-		"joker_trap":
-			effect.data["cells"] = data["cells"].map(func(c): return opp.token.route[c])
-			frame = effect.data["cells"]
-		"voodoo_doll":
-			effect.data["side"] = -1.0 if effect.foe_cell.x > board.WORLD_W * 0.5 else 1.0
-	var zooms: bool = id not in RELIC_FLAT and id not in ["poison_arrow", "void_lasso"]
-	if zooms:
-		var star: int = idx if id in ["pathfinder_boots", "joker_hit", "clan_harpoon"] else 1 - idx
-		var look := Vector2(0, -40) # выше ног: корона, флакон и посох появляются над головой
-		if id == "voodoo_doll": # рядом с героем — кукла
-			look.x = 38.0 * float(effect.data["side"])
-		elif id == "joker_hit":
-			look.x = -22.0 if effect.me_cell.x > TrapHitFX.FLIP_X else 22.0
-		await board.cam.begin_turn_zoom(star, hero_cell(star) + look)
+	var zoomed: bool = effect.shot != RelicFX.Shot.FLAT
+	var star: int = idx if effect.star_me else 1 - idx
+	var frame: Array = effect.frame()
+	if effect.shot == RelicFX.Shot.LEAD:
+		effect.lead = board.cam.lead_to.bind(14.0)
+		await board.cam.begin_turn_zoom(star, effect.me_cell)
+	elif zoomed:
+		await board.cam.begin_turn_zoom(star, hero_cell(star) + effect.look())
 	if not frame.is_empty():
 		await board.cam.frame_points(frame)
 	if not board.is_inside_tree():
+		effect.free()
 		return
 	current_relic = effect
 	effect.begin(board, p.token.sprite.get_parent(), id)
@@ -181,12 +141,10 @@ func relic(id: String, idx: int, data: Dictionary = {}) -> void:
 	current_relic = null
 	marks_hold = false
 	if id == "clan_harpoon":
-		var halted: bool = data.get("halt", false)
-		p.token.sprite.global_position = p.token.route[data["a" if halted else "b"]] + p.token.offset
-		opp.token.sprite.global_position = opp.token.route[data["b" if halted else "a"]] + opp.token.offset
+		HarpoonFX.settle(p, opp, data)
 	if not board.is_inside_tree():
 		return
-	if id not in RELIC_FLAT:
+	if zoomed:
 		await board.cam.end_turn_zoom()
 
 func hero_cell(player_idx: int) -> Vector2:

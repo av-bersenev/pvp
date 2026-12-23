@@ -6,6 +6,28 @@ const S: float = CELL_D / 174.0 * 1.15
 const GREEN := Color("#8DFF13")
 const GOLD := Color("#FFBC34")
 
+func _init() -> void:
+	hit_kind = Hit.LIGHT
+	star_me = true
+
+func stage(_board: Node, p: PlayerState, opp: PlayerState) -> void:
+	data["pose"] = func(mine: bool, pos: Vector2):
+		var who: PlayerState = p if mine else opp
+		who.token.sprite.global_position = pos + who.token.offset
+	for who in [p, opp]:
+		var dx: float = (foe_cell.x - me_cell.x) * (1.0 if who == p else -1.0)
+		if absf(dx) > 0.5:
+			who.token.actor.set_facing(dx < 0.0)
+
+func frame() -> Array:
+	return [me_cell, foe_cell]
+
+# Точные места после показа; a и b — клетки игрока и соперника до обмена. Обмен отменён — остаются на своих
+static func settle(p: PlayerState, opp: PlayerState, d: Dictionary) -> void:
+	var halt: bool = d.get("halt", false)
+	p.token.sprite.global_position = p.token.route[d["a" if halt else "b"]] + p.token.offset
+	opp.token.sprite.global_position = opp.token.route[d["b" if halt else "a"]] + opp.token.offset
+
 func _prepare() -> void:
 	pace = [[0.0, 0.17], [0.55, 1.5], [0.75, 1.75], [1.1, 2.45], [1.65, 3.35], [2.2, 4.5]]
 	at(1.75, strike)

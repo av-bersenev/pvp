@@ -27,6 +27,10 @@ func apply(ctx: RulesContext, idx: int, _picked: Dictionary) -> void:
 	ctx.view.event(I18n.t("log.art_swap") % [title(), ctx.state.players[idx].display_name(), ctx.state.players[1 - idx].display_name()])
 	await MoveRules.swap_places(ctx, idx)
 
+# обмен показывает MoveRules.swap_places; отсюда данные берёт только показ отменённого гарпуна
+func show_data(state: GameState, idx: int, _picked: Dictionary) -> Dictionary:
+	return {"a": state.players[idx].step, "b": state.players[1 - idx].step}
+
 # обмен выгоден тому, кто сзади, и только если новая клетка не хуже прежней
 func bot_worth(board: Node, idx: int) -> bool:
 	var me = board.players[idx]

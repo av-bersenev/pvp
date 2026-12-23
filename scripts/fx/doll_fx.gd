@@ -9,6 +9,15 @@ const HERO_ROT: Array = [-2.56, -0.56, -1.35]
 const PINK := Color("#FF139A")
 const H: float = 93.0 / 290.0 # булавки на герое
 
+func _init() -> void:
+	hit_kind = Hit.HEAVY
+
+func stage(board: Node, _p: PlayerState, _opp: PlayerState) -> void:
+	data["side"] = -1.0 if foe_cell.x > board.WORLD_W * 0.5 else 1.0
+
+func look() -> Vector2: # рядом с героем — кукла
+	return Vector2(38.0 * float(data["side"]), -40)
+
 func _prepare() -> void:
 	pace = [[0.0, 0.16], [0.4, 0.75], [0.8, 1.5], [1.15, 2.3], [1.5, 3.1], [1.8, 3.7], [2.3, 4.7]]
 	at(3.1, strike)

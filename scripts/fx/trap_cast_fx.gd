@@ -4,6 +4,12 @@ extends RelicFX
 
 const MARK: float = CELL_D / 174.0 # размер метки на клетке
 
+func stage(_board: Node, _p: PlayerState, opp: PlayerState) -> void:
+	data["cells"] = data["cells"].map(func(c): return opp.token.route[c])
+
+func frame() -> Array:
+	return data["cells"]
+
 func _prepare() -> void:
 	pace = [[0.0, 0.1], [0.45, 0.84], [0.85, 1.42], [1.35, 2.1], [1.7, 2.5]]
 

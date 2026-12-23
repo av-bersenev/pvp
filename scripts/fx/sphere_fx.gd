@@ -5,6 +5,10 @@ extends RelicFX
 
 var _paper: ColorRect
 
+func _init() -> void:
+	hit_kind = Hit.LIGHT
+	shot = Shot.FLAT
+
 func _prepare() -> void:
 	pace = [[0.0, 0.36], [0.35, 1.16], [0.75, 1.95], [1.35, 3.12], [1.9, 3.95], [2.4, 4.75]]
 	var copy := BackBufferCopy.new()

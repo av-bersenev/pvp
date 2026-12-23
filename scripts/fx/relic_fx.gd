@@ -14,6 +14,13 @@ var foe_cell: Vector2
 var data: Dictionary = {}
 var hit: Callable = Callable() # реакция на удар в момент касания
 var lead: Callable = Callable() # повести камеру
+# --- постановка: что вокруг эффекта делает BoardShows.relic. Отличия артефакта задаёт _init его класса
+enum Hit { NONE, LIGHT, HEAVY }
+enum Shot { CLOSE, LEAD, FLAT } # камера: крупно герой; едет за эффектом (lead); обычный вид карты
+var hit_kind: Hit = Hit.NONE # как вздрагивает тот, по кому пришлось
+var hits_me: bool = false # удар по me, а не по сопернику
+var shot: Shot = Shot.CLOSE
+var star_me: bool = false # камера на me, а не на сопернике
 var _tex: Dictionary = {}
 var _labels: Array = []
 var _skipping: bool = false
@@ -37,6 +44,18 @@ static func make(id: String) -> RelicFX:
 		"voodoo_doll": return DollFX.new()
 		"clan_harpoon": return HarpoonFX.new()
 	return null
+
+# Дополнить data для показа на поле: клетки, стороны, движение фишек
+func stage(_board: Node, _p: PlayerState, _opp: PlayerState) -> void:
+	pass
+
+# Куда смотреть от клетки героя. Выше ног: корона, флакон и посох появляются над головой
+func look() -> Vector2:
+	return Vector2(0, -40)
+
+# Точки, которые должны быть в кадре вместе; пусто — крупно один герой
+func frame() -> Array:
+	return []
 
 func begin(host: Node, heroes: Node, id: String) -> void:
 	setup(host, heroes, "joker_trap" if id == "joker_hit" else id)

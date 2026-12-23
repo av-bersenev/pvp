@@ -105,3 +105,26 @@ func _move_hero(step: Variant) -> void:
 func _cleanup() -> void:
 	if is_instance_valid(hero):
 		hero.clear_fx()
+
+# --- показ на поле (HeroMoves.EFFECTS): фишку двигает сам показ, правила уже всё решили ---
+
+static func _open(board: Node, p: PlayerState, from_step: int, to_step: int) -> ScrollFX:
+	var scroll := ScrollFX.new()
+	scroll.start(board, p.token.sprite.get_parent(), p.token.actor, p.token.route[from_step], p.token.route[to_step], to_step - from_step)
+	return scroll
+
+static func carry(board: Node, p: PlayerState, from_step: int, to_step: int) -> void:
+	var scroll: ScrollFX = _open(board, p, from_step, to_step)
+	await scroll.until(SWAP)
+	p.token.sprite.global_position = p.token.route[to_step] + p.token.offset
+	if is_instance_valid(scroll):
+		await scroll.until(LAND)
+	board.cam.shake(5.0)
+	if is_instance_valid(scroll):
+		await scroll.wait_end()
+	p.token.actor.play_idle()
+
+static func tease(board: Node, p: PlayerState, from_step: int, to_step: int) -> Node:
+	var scroll: ScrollFX = _open(board, p, from_step, to_step)
+	await scroll.until(SWAP * 0.5)
+	return scroll

@@ -34,82 +34,26 @@ func walk(p: PlayerState, from_step: int, to_step: int) -> void:
 	await tween.finished
 	p.token.actor.play_idle()
 
-# Перемещение артефактом с его эффектом: картинка своя, фишку по-прежнему двигает поле
+# Артефакты, которые двигают героя своим эффектом. У каждого класса: carry — показать и передвинуть фишку,
+# tease — только начало, если артефакт отменят (стрелу отменяют в полёте, её показывает BoardShows.attempt)
+const EFFECTS: Dictionary = {
+	"sword_of_honor": preload("res://scripts/sword_fx.gd"), "diamond_arrow": preload("res://scripts/arrow_fx.gd"),
+	"lords_mark": preload("res://scripts/mark_fx.gd"), "portal_scroll": preload("res://scripts/scroll_fx.gd"),
+}
+
 func by_artifact(effect_id: String, player_idx: int, from_step: int, to_step: int) -> void:
-	var p: PlayerState = board.players[player_idx]
-	var direction: int = 1 if to_step > from_step else -1
+	if EFFECTS.has(effect_id):
+		await EFFECTS[effect_id].carry(board, board.players[player_idx], from_step, to_step)
+	else:
+		await walk(board.players[player_idx], from_step, to_step)
+
+# Центры клеток пути от from_step до to_step включительно
+static func path(p: PlayerState, from_step: int, to_step: int) -> Array[Vector2]:
 	var cells: Array[Vector2] = []
+	var direction: int = 1 if to_step > from_step else -1
 	for i in range(from_step, to_step + direction, direction):
 		cells.append(p.token.route[i])
-	var heroes: Node = p.token.sprite.get_parent()
-	match effect_id:
-		"sword_of_honor":
-			await by_sword(p, from_step, to_step)
-		"diamond_arrow":
-			var arrow := ArrowFX.new()
-			var shooter: PlayerState = board.players[1 - player_idx]
-			arrow.lead = board.cam.lead_to
-			arrow.start(board, heroes, p.token.actor, cells, shooter.token.route[shooter.step])
-			await arrow.until(arrow.knock_start())
-			# откат: герой не разворачивается, подскакивает на каждой клетке
-			for i in range(from_step + direction, to_step + direction, direction):
-				p.token.actor.step_hop(ArrowFX.STEP / ArtifactFX.PACE)
-				var tween := board.create_tween()
-				tween.tween_property(p.token.sprite, "global_position", p.token.route[i] + p.token.offset, ArrowFX.STEP / ArtifactFX.PACE)
-				await tween.finished
-			if is_instance_valid(arrow):
-				await arrow.wait_end()
-			p.token.actor.play_idle()
-		"lords_mark":
-			var mark := MarkFX.new()
-			mark.start(board, heroes, p.token.actor, cells, to_step - from_step)
-			await mark.until(MarkFX.WALK_START)
-			p.token.actor.play_run()
-			p.token.actor.set_run_speed(0.65)
-			var tween := board.create_tween()
-			for i in range(1, cells.size()):
-				var turn: float = cells[i].x - cells[i - 1].x
-				if absf(turn) > 0.5:
-					tween.tween_callback(p.token.actor.set_facing.bind(turn < 0.0))
-				tween.tween_property(p.token.sprite, "global_position", cells[i] + p.token.offset, MarkFX.CELL_TIME / ArtifactFX.PACE)
-			await tween.finished
-			p.token.actor.play_idle()
-			if is_instance_valid(mark):
-				await mark.wait_end()
-		"portal_scroll":
-			var scroll := ScrollFX.new()
-			scroll.start(board, heroes, p.token.actor, p.token.route[from_step], p.token.route[to_step], to_step - from_step)
-			await scroll.until(ScrollFX.SWAP)
-			p.token.sprite.global_position = p.token.route[to_step] + p.token.offset
-			if is_instance_valid(scroll):
-				await scroll.until(ScrollFX.LAND)
-			board.cam.shake(5.0)
-			if is_instance_valid(scroll):
-				await scroll.wait_end()
-			p.token.actor.play_idle()
-		_:
-			await walk(p, from_step, to_step)
-
-# «Меч чести»: меч летит по клеткам впереди, герой идёт следом тем же маршрутом
-func by_sword(p: PlayerState, from_step: int, to_step: int) -> void:
-	var cells: Array[Vector2] = []
-	for i in range(from_step, to_step + 1):
-		cells.append(p.token.route[i])
-	var effect := SwordFX.new()
-	var heroes: Node = p.token.sprite.get_parent()
-	effect.start(board, heroes.get_parent(), heroes, cells)
-	var steps: int = to_step - from_step
-	var step_time: float = (SwordFX.hero_arrive(steps) - SwordFX.HERO_START) / steps / ArtifactFX.PACE
-	await board.get_tree().create_timer(SwordFX.HERO_START / ArtifactFX.PACE).timeout
-	p.token.actor.play_run()
-	var tween := board.create_tween()
-	for idx in range(from_step + 1, to_step + 1):
-		tween.tween_callback(walk_step_fx.bind(p, p.token.route[idx - 1], p.token.route[idx]))
-		tween.tween_property(p.token.sprite, "global_position", p.token.route[idx] + p.token.offset, step_time)
-	await tween.finished
-	p.token.actor.play_idle()
-	if is_instance_valid(effect) and not effect.done:
-		await effect.finished
+	return cells
 
 # Полёт по маршруту: взлёт, плавный пролёт по клеткам без подскоков и пыли, посадка
 func fly(p: PlayerState, from_step: int, to_step: int, direction: int) -> void:
