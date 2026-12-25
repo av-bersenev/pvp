@@ -7,7 +7,7 @@
 ## 2026-12-25 — Мини-артефакты: клетки с мешком и пять предметов
 
 - **ID задачи:** `2026-12-25-03`
-- **Статус git:** не закоммичено; на GitHub и сервер не отправлялось
+- **Статус git:** коммит `b3a653f` в `refactor/core`, отправлено на GitHub (в `main` не вливалось); на сервере версия `20261225-230532`
 - **Изменённые файлы:**
   - `scripts/content/artifacts/{slingshot,rusty_dagger,spell_page,harpy_feather,broken_shield}.gd`, `scripts/game_data.gd` — пять предметов и клетки 11, 17 слева, 9, 15 справа.
   - `scripts/core/rules/{artifact,cell,dice,turn,hero,reaction}_rules.gd`, `scripts/core/{game_state,turn_roll}.gd` — выдача из мешка, «+1 / −1» на остановке, отмена пропуска.
@@ -25,7 +25,7 @@
 ## 2026-12-25 — Чёткий кубик 640×400, ход без лимита времени
 
 - **ID задачи:** `2026-12-25-02`
-- **Статус git:** коммит `69e9cac` в `refactor/core`, только на этом компьютере; на GitHub и сервер не отправлялось
+- **Статус git:** коммит `69e9cac` в `refactor/core`, отправлено на GitHub и на сервер вместе с `2026-12-25-03`
 - **Изменённые файлы:**
   - `tools/pack_dice.gd`, `scripts/dice_overlay.gd`, `scripts/art_assets.gd`, `assets/art/ui/dice/ink_diagonal_*.webp` — новые кадры друга вместо прежних, движение то же.
   - `scripts/game_session.gd`, `scripts/settings_panel.gd`, `scripts/online_lobby.gd`, `scripts/ui/turn_timer.gd`, `scripts/ui/GameHUD.gd` — лимит хода по умолчанию выключен, в плашке «∞».
@@ -41,7 +41,7 @@
 ## 2026-12-25 — Партия файлов и патч от 25 декабря: вид, правила, Огненный шар и Подкова
 
 - **ID задачи:** `2026-12-25-01`
-- **Статус git:** коммит `69e9cac` в `refactor/core`, только на этом компьютере; на GitHub и сервер не отправлялось
+- **Статус git:** коммит `69e9cac` в `refactor/core`, отправлено на GitHub и на сервер вместе с `2026-12-25-03`
 - **Изменённые файлы:**
   - Вид: `scripts/dice_overlay.gd`, `tools/pack_dice.gd`, `assets/art/ui/dice/` — новый кубик; `scripts/presentation/board_camera.gd`, `scripts/ui/GameHUD.gd` — камера по таблице друга, кнопка «вся карта»; `scripts/world_animator.gd`, `scripts/dungeon_objects.gd`, `scripts/fx/rock_fall_fx.gd`, `tools/pack_left_04_09.gd` — мыши, камень, места фигур; `scripts/presentation/hero_moves.gd`, `scripts/hero_actor.gd`, `scripts/mark_fx.gd`, `scripts/fx/talisman_fx.gd` — движение героев в эффектах, поза победы.
   - Правила: `scripts/core/turn_roll.gd`, `scripts/core/rules/`, `scripts/ui/roll_stop.gd` — остановка после броска; `scripts/content/artifacts/` — Корона, Сапоги, Книга, Дракон; `scripts/core/player_state.gd` — пропуски от логова, пройденный портал.
@@ -58,7 +58,7 @@
 ## 2026-12-24 — План релиза, часы партии, памятка тестерам, проба новых правил
 
 - **ID задачи:** `2026-12-24-01`
-- **Статус git:** не закоммичено. Пробные правила — в отдельной копии `.claude/worktrees/rules-trial` (ветка `trial/rules`), тоже не закоммичены; на сервер не выкладывалось
+- **Статус git:** коммит `a9d9dcb` в `refactor/core`, отправлено на GitHub и на сервер вместе с `2026-12-25-03`. Пробные правила — в отдельной копии `.claude/worktrees/rules-trial` (ветка `trial/rules`), не закоммичены и никуда не выкладывались
 - **Изменённые файлы:**
   - `scripts/match_clock.gd` — новое: сколько партия длится в жизни (выбор, раздумья, показ).
   - `scripts/ui/victory_screen.gd`, `scripts/match_save.gd`, `scripts/game_board.gd`, `scripts/core/game_state.gd`, `scripts/decisions/match_replay.gd`, `assets/i18n/` — строка «Партия длилась N мин» на экране победы, время переживает сохранение и не входит в отпечаток.
