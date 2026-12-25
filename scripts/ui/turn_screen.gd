@@ -82,7 +82,7 @@ func refresh_texts() -> void:
 	elif post:
 		board.hud.set_roll_text(I18n.t("hud.end_turn"))
 	else:
-		board.hud.set_roll_text(I18n.t("hud.skipping") if p.skip_turns > 0 else I18n.t("hud.roll"))
+		board.hud.set_roll_text(I18n.t("hud.skipping") if board.state.skips_now(board.current_turn) else I18n.t("hud.roll"))
 	if board.roll_stop.is_open:
 		board.roll_stop.refresh_button()
 
@@ -132,6 +132,10 @@ func _auto_skip_turn() -> void:
 		board._auto_skip_running = false
 		return
 	board.is_busy = true
+	if TurnRules.saves_turn(board.state, idx): # «Сломанный щит» в руке: ещё неизвестно, пропадёт ли ход
+		board._auto_skip_running = false
+		await board.do_command({"c": "turn"})
+		return
 	board.feed.push(I18n.t("log.skips") % [p.display_name(), p.skip_turns - 1])
 	var turn_before: int = board.turn_count
 	await show_skip_toast(p)

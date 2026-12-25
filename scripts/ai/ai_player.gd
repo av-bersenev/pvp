@@ -80,7 +80,9 @@ func take_turn() -> void:
 		board.is_busy = false
 		board.turn_screen.prepare()
 		return
-	if p.skip_turns > 0:
+	if TurnRules.saves_turn(board.state, idx):
+		pass # о «Сломанном щите» скажет ответ на вопрос игры
+	elif p.skip_turns > 0:
 		board.status_label.text = I18n.t("ai.skips")
 		await board.turn_screen.show_skip_toast(p)
 	else:

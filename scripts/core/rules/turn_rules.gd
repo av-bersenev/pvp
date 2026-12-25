@@ -20,6 +20,8 @@ static func play(ctx: RulesContext, idx: int, skip_announced: bool) -> int:
 	state.turn_count += 1
 
 	if p.skip_turns > 0:
+		await _offer_shield(ctx, idx)
+	if state.skips_now(idx):
 		p.skip_turns -= 1
 		p.lair_skips = mini(p.lair_skips, p.skip_turns)
 		ctx.stat("turn_skipped")
@@ -31,6 +33,7 @@ static func play(ctx: RulesContext, idx: int, skip_announced: bool) -> int:
 
 	await _settle_old_cards(ctx, idx)
 	var dice: int = await DiceRules.roll_dice_for(ctx, idx, true)
+	state.skip_lifted = false # дальше пропуск ничего не решает
 
 	# соперник видит выпавшее число и может ответить: Сфера безмолвия / Корона власти
 	state.turn_cancelled = false
@@ -63,6 +66,22 @@ static func play(ctx: RulesContext, idx: int, skip_announced: bool) -> int:
 		return Outcome.GAME_OVER
 	state.turn_phase = GameState.TurnPhase.POST_MOVE
 	return Outcome.MOVED
+
+# «Сломанный щит» предлагается сам, пока ход ещё не пропал. Отменят его Жезлом — ход пропадает как обычно
+static func _offer_shield(ctx: RulesContext, idx: int) -> void:
+	if not saves_turn(ctx.state, idx):
+		return
+	var p: PlayerState = ctx.state.players[idx]
+	var opts: Array = [{"label": I18n.t("skip.use"), "value": SHIELD}, {"label": I18n.t("skip.pass"), "value": "__pass__"}]
+	var ans = await ctx.view.ask({"kind": "own_skip"}, I18n.t("skip.title") % p.display_name(), I18n.t("skip.desc") % p.skip_turns, opts, idx)
+	if ans is String and ans == SHIELD:
+		await ArtifactRules.use(ctx, idx, SHIELD, true)
+
+const SHIELD: String = "broken_shield"
+
+# Можно ли сейчас отменить пропуск: тогда игра спросит, прежде чем ход пропадёт
+static func saves_turn(state: GameState, idx: int) -> bool:
+	return state.skips_now(idx) and SHIELD in state.players[idx].artifacts
 
 # Карты из старых сохранений. До 22.12.2026 «Двойной дракон» и «Книга» включались заранее: такая карта вернётся в руку.
 # До 25.12.2026 «Сапоги следопыта» лежали в руке: теперь они включаются сами

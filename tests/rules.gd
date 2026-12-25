@@ -48,6 +48,7 @@ func _run() -> void:
 	await _modifiers_and_rolls()
 	await _punishments()
 	await _kit()
+	await _mini()
 	await _defense()
 	await _heroes()
 	await _cells_and_turn()
@@ -238,6 +239,164 @@ func _kit() -> void:
 		ArtifactRules.give_kit(g.state, i)
 	await MoveRules.swap_places(g.ctx, 0)
 	_check(g.p0.step == 36 and not ("horseshoe" in g.p0.artifacts), "в Подземелье мимо портала: тоже пропали (%s)" % [g.p0.artifacts])
+
+# Мини-артефакты: клетки с мешком, пять предметов, защита от них
+func _mini() -> void:
+	# клетки 11 и 17 слева, 9 и 15 справа: выбор сразу, из пяти, не из пула, одинаковые можно
+	for spec in [[0, 11], [0, 17], [1, 9], [1, 15]]:
+		_at(5, 5)
+		g.state.current_turn = spec[0]
+		var hero: PlayerState = g.state.players[spec[0]]
+		for n in 2:
+			hero.step = spec[1] - 1
+			g.view.asked.clear()
+			g.view.answers = ["rusty_dagger"]
+			await MoveRules.move_player_to(g.ctx, spec[0], spec[1])
+			_check(g.view.asked == ["artifact"] and not g.state.cell_pending, "клетка %d: мини-артефакт сразу, конца хода не ждёт (%s)" % [spec[1], g.view.asked])
+		_check(hero.artifacts == ["rusty_dagger", "rusty_dagger"] and g.state.available_artifacts.size() == 20, "клетка %d: второй приход — второй такой же, пул цел (%s)" % [spec[1], hero.artifacts])
+	for spec in [[0, 9], [0, 15], [1, 11], [1, 17]]:
+		_check(not BotAI.cell_effects("left" if spec[0] == 0 else "right", spec[1]).has("mini"), "на чужой ветке клетка %d без мешка" % spec[1])
+	_at(5, 10) # столкнули соперника на мешок — выбирает он
+	g.give(0, "slingshot")
+	g.view.answers = ["broken_shield"]
+	await ArtifactRules.use(g.ctx, 0, "slingshot")
+	_check(g.p1.step == 9 and g.p1.artifacts == ["broken_shield"] and g.p0.artifacts.is_empty(), "соперник отброшен на мешок: предмет берёт он")
+
+	covered["slingshot"] = true
+	_at(40, 58)
+	g.give(0, "slingshot")
+	await _use("slingshot")
+	_check(g.p1.step == 57 and g.p0.artifacts == ["slingshot"], "Рогатка: соперник −1, из двух одинаковых ушла одна")
+	_at(40, 0)
+	_check(not await _use("slingshot"), "Рогатка: соперник на старте")
+	_at(40, 48)
+	await _use("slingshot")
+	_check(g.p1.step == 47 and g.p1.skip_turns == 2, "Рогатка: соперник отступил в логово, паук бьёт сразу")
+	_at(40, 58)
+	await _use("rusty_dagger")
+	_check(g.p0.step == 41 and g.p0.artifacts.is_empty(), "Кинжал: герой +1")
+	_at(89, 58)
+	await _use("rusty_dagger")
+	_check(g.state.game_over and g.view.winner == 0, "Кинжал: шаг на кубок — победа")
+	_at(32, 58)
+	g.view.answers = ["sorcery_curse"]
+	g.give(0, "rusty_dagger")
+	g.give(0, "harpy_feather")
+	await ArtifactRules.use(g.ctx, 0, "rusty_dagger")
+	_check(g.p0.step == 34 and g.p0.artifacts == ["harpy_feather", "sorcery_curse"], "Кинжал через портал; за порталом мини-артефакты остаются (%s)" % [g.p0.artifacts])
+
+	covered["spell_page"] = true
+	_at(54, 80)
+	g.give(0, "spell_page")
+	g.dice.rolls = [1, 2]
+	g.view.answers = ["spell_page"]
+	g.view.asked.clear()
+	_check(await DiceRules.roll_dice_for(g.ctx, 0, true) == 2 and g.p0.artifacts.is_empty() and g.view.asked == ["own_roll"], "Страница: переброс 1 → 2, новый обязателен")
+	_at(54, 80)
+	g.give(0, "spell_page")
+	g.give(0, "horseshoe")
+	g.dice.rolls = [1, 4]
+	g.view.answers = ["horseshoe", "spell_page"]
+	_check(await DiceRules.roll_dice_for(g.ctx, 0, true) == 6, "Страница после Подковы: прибавка остаётся, 4 + 2")
+
+	covered["harpy_feather"] = true
+	for spec in [["harpy_feather:1", 0, 4], ["harpy_feather:-1", 0, 2], ["harpy_feather:-1", -2, 0]]:
+		_at(54, 80)
+		g.p0.dice_modifier = spec[1]
+		g.give(0, "harpy_feather")
+		g.dice.rolls = [3]
+		g.view.answers = [spec[0]]
+		_check(await DiceRules.roll_dice_for(g.ctx, 0, true) == spec[2] and g.p0.artifacts.is_empty(), "Перо: 3 с поправкой %d и ответом %s — %d" % [spec[1], spec[0], spec[2]])
+	_at(54, 80)
+	g.p0.dice_modifier = -1
+	g.give(0, "harpy_feather")
+	g.dice.rolls = [1]
+	g.view.answers = ["harpy_feather:-1"]
+	await DiceRules.roll_dice_for(g.ctx, 0, true)
+	_check(g.view.unknown == ["harpy_feather:-1"], "Перо: от нуля вычитать нечего, такой кнопки нет")
+	for order in [["harpy_feather:1", "double_dragon"], ["double_dragon", "harpy_feather:1"]]:
+		_at(54, 80)
+		g.give(0, "harpy_feather")
+		g.give(0, "double_dragon")
+		g.dice.rolls = [3]
+		g.view.answers = order
+		_check(await DiceRules.roll_dice_for(g.ctx, 0, true) == 7, "Перо не удваивается: 3 × 2 + 1 (%s)" % [order])
+	_at(54, 80)
+	g.give(0, "harpy_feather")
+	g.give(0, "harpy_feather")
+	g.dice.rolls = [3]
+	g.view.answers = ["harpy_feather:1", "harpy_feather:1"]
+	_check(await DiceRules.roll_dice_for(g.ctx, 0, true) == 5 and g.p0.artifacts.is_empty(), "два Пера на один бросок: +2")
+
+	covered["broken_shield"] = true
+	_at(54, 80)
+	g.give(0, "broken_shield")
+	_check(not ArtifactRules.block_reason(g.state, 0, "broken_shield").is_empty(), "Сломанный щит: из инвентаря не играется")
+	g.p0.skip_turns = 2
+	_check(not ArtifactRules.block_reason(g.state, 0, "broken_shield").is_empty(), "Сломанный щит: и в пропуск — только ответом на вопрос")
+	g.dice.rolls = [3]
+	g.view.answers = ["broken_shield"]
+	g.view.asked.clear()
+	_check(await TurnRules.play(g.ctx, 0, false) == TurnRules.Outcome.MOVED and g.p0.step == 57 and g.p0.skip_turns == 1 and g.p0.artifacts.is_empty()
+		and g.view.asked == ["own_skip"], "Сломанный щит: один пропуск снят, герой пошёл, второй остался (кл. %d, %d)" % [g.p0.step, g.p0.skip_turns])
+	_check(not g.state.skip_lifted and not g.state.skipped_turn, "Сломанный щит: ход настоящий, отметка снята")
+	await TurnRules.finish(g.ctx)
+	g.state.current_turn = 0
+	_check(await TurnRules.play(g.ctx, 0, false) == TurnRules.Outcome.SKIPPED and g.p0.skip_turns == 0, "оставшийся пропуск — следующий ход")
+	_at(54, 80)
+	g.give(0, "broken_shield")
+	g.p0.skip_turns = 1
+	g.view.answers = ["__pass__"]
+	_check(await TurnRules.play(g.ctx, 0, false) == TurnRules.Outcome.SKIPPED and g.p0.artifacts == ["broken_shield"] and g.p0.skip_turns == 0, "Сломанный щит: отказ — ход пропущен, щит цел")
+	# пропуски от логова: щит снимает один из них, поединок вернёт только оставшиеся
+	_at(45, 80)
+	await MonsterRules.attack(g.ctx, 0, "spider")
+	g.give(0, "broken_shield")
+	g.dice.rolls = [1]
+	g.view.answers = ["broken_shield"]
+	await TurnRules.play(g.ctx, 0, false)
+	_check(g.p0.step == 46 and g.p0.skip_turns == 1 and g.p0.lair_skips == 1, "Сломанный щит в логове: из двух пропусков паука остался один (%d, %d)" % [g.p0.skip_turns, g.p0.lair_skips])
+	# Кукла Вуду: щит играется, а карты на бросок в этом же ходу — уже нет, и запрет на этом ходу кончается
+	_at(54, 80)
+	for aid in ["broken_shield", "harpy_feather"]:
+		g.give(0, aid)
+	g.p0.skip_turns = 2
+	g.p0.voodoo = true
+	g.dice.rolls = [3]
+	g.view.answers = ["broken_shield"]
+	g.view.asked.clear()
+	await TurnRules.play(g.ctx, 0, false)
+	_check(g.view.asked == ["own_skip"] and g.p0.step == 57 and g.p0.artifacts == ["harpy_feather"], "Кукла не мешает щиту, но запрещает Перо (%s)" % [g.view.asked])
+	await TurnRules.finish(g.ctx)
+	_check(not g.p0.voodoo, "Кукла потрачена на этом ходу")
+
+	# защита: Жезл отменяет любой мини-артефакт, Щит — только Рогатку
+	for aid in ["slingshot", "rusty_dagger"]:
+		_at(54, 80)
+		g.give(1, "black_king_rod")
+		await _use(aid, ["black_king_rod"])
+		_check(g.p0.step == 54 and g.p1.step == 80 and g.p0.artifacts.is_empty() and g.p1.artifacts.is_empty(), "Жезл против: " + aid)
+	for spec in [["spell_page", "spell_page"], ["harpy_feather", "harpy_feather:1"]]:
+		_at(54, 80)
+		g.give(0, spec[0])
+		g.give(1, "black_king_rod")
+		g.dice.rolls = [3]
+		g.view.answers = [spec[1], "black_king_rod"]
+		_check(await DiceRules.roll_dice_for(g.ctx, 0, true) == 3 and g.p0.artifacts.is_empty(), "Жезл против: %s — число прежнее" % spec[0])
+	_at(54, 80)
+	g.give(0, "broken_shield")
+	g.give(1, "black_king_rod")
+	g.p0.skip_turns = 1
+	g.view.answers = ["broken_shield", "black_king_rod"]
+	_check(await TurnRules.play(g.ctx, 0, false) == TurnRules.Outcome.SKIPPED and g.p0.step == 54 and g.p0.skip_turns == 0 and g.p0.artifacts.is_empty(), "Жезл против Сломанного щита: ход пропал")
+	_at(54, 80)
+	g.give(1, "hero_shield")
+	await _use("slingshot", ["hero_shield"])
+	_check(g.p1.step == 80 and g.p1.artifacts.is_empty(), "Щит героя отражает Рогатку")
+	_at(54, 80)
+	g.give(1, "hero_shield")
+	await _use("rusty_dagger")
+	_check(g.p0.step == 55 and g.p1.artifacts == ["hero_shield"], "Кинжалу Щит героя не помеха")
 
 func _defense() -> void:
 	# заранее включённый Щит отражает любой направленный артефакт

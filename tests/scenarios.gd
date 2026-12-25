@@ -815,7 +815,7 @@ func _t_stage4_reactions() -> void:
 	_choices(["sorcery_curse"])
 	await board._grant_artifact_choice(0, "тест", false, true)
 	_check(board.picker.last_modal_options.size() == 20, "в Подземелье в окне выбора все 20 артефактов")
-	_check(GameData.ARTIFACTS.size() == 22 and GameData.pool_ids().size() == 20 and GameData.kit_ids() == ["fireball", "horseshoe"], "в игре 20 артефактов на выбор и 2 у каждого с начала партии")
+	_check(GameData.ARTIFACTS.size() == 27 and GameData.pool_ids().size() == 20 and GameData.kit_ids() == ["fireball", "horseshoe"] and GameData.mini_ids().size() == 5, "в игре 20 артефактов на выбор, 2 у каждого с начала партии и 5 мини")
 	_check(GameData.HEROES.size() == 6, "в игре ровно 6 героев")
 
 	print("== Корона власти")
@@ -1501,6 +1501,7 @@ const COVERED: Array = [
 	"sorcery_curse", "spellbook", "fortune_mantle", "double_dragon", "dream_scepter", "joker_trap",
 	"chief_talisman", "crown_of_power", "silence_sphere", "hero_shield", "void_lasso", "black_king_rod",
 	"voodoo_doll", "clan_harpoon", "fireball", "horseshoe",
+	"slingshot", "spell_page", "rusty_dagger", "harpy_feather", "broken_shield",
 ]
 
 func _t_all_artifacts_covered() -> void:
@@ -2341,13 +2342,13 @@ func _t_poison_arrow() -> void:
 	await _wait_idle(0)
 	_check(p1.step == p1_before and p1.skip_turns == 0 and board.current_turn == 0, "соперник пропустил ход, очередь вернулась")
 
-	_setup(10, 60)
+	_setup(11, 60)
 	_give(0, "poison_arrow")
 	_rolls([1])
 	await board._execute_turn()
 	_choices([3])
 	await board._use_artifact(0, "poison_arrow")
-	_check(p0.step == 14 and p1.skip_turns == 1, "после броска (POST_MOVE): +3 и пропуск")
+	_check(p0.step == 15 and p1.skip_turns == 1, "после броска (POST_MOVE): +3 и пропуск")
 	await board._end_turn()
 	await _wait_idle(0)
 	_check(p1.step == 60 and p1.skip_turns == 0 and board.current_turn == 0, "соперник пропустил ход, очередь у игрока 0")
@@ -2461,10 +2462,10 @@ func _t_event_feed() -> void:
 func _t_post_move() -> void:
 	print("== Фаза после движения")
 	_human(true)
-	_setup(10, 80)
+	_setup(19, 80)
 	_rolls([1])
 	await board._execute_turn()
-	_check(board.turn_phase == board.TurnPhase.POST_MOVE and board.current_turn == 0 and p0.step == 11, "после движения ход не уходит сам")
+	_check(board.turn_phase == board.TurnPhase.POST_MOVE and board.current_turn == 0 and p0.step == 20, "после движения ход не уходит сам")
 	_check(board.turn_screen.has_post_move_actions(0) and not board.turn_screen.end_turn_highlighted, "сила героя доступна — кнопка не выделена")
 	_check(board.saves.to_dict()["turn_phase"] == board.TurnPhase.POST_MOVE, "фаза попадает в сохранение")
 	_give(0, "sorcery_curse")
@@ -2492,7 +2493,7 @@ func _t_post_move() -> void:
 
 	await _t_monster_escape()
 
-	_setup(10, 80)
+	_setup(19, 80)
 	_rolls([1])
 	await board._execute_turn()
 	_give(0, "fortune_mantle")
@@ -2644,7 +2645,7 @@ func _t_timer_own_windows() -> void:
 	# окно героя и выбор клетки скелета до броска
 	board.draft.assign_hero(p0, "skairon")
 	for on_map in [false, true]:
-		_setup(10, 80)
+		_setup(19, 80)
 		board.turn_screen.prepare()
 		board.hero_panel.on_portrait_pressed(0)
 		if on_map:
@@ -2656,12 +2657,12 @@ func _t_timer_own_windows() -> void:
 		_rolls([1])
 		_tick(60.0)
 		await _wait_idle(1)
-		_check(board.current_turn == 1 and p0.step == 11 and p0.hero_uses == 1 and board.traps.is_empty(), "таймаут: автоход, сила не потрачена")
+		_check(board.current_turn == 1 and p0.step == 20 and p0.hero_uses == 1 and board.traps.is_empty(), "таймаут: автоход, сила не потрачена")
 		_check(not board.is_modal_open and not board.is_busy and board.picker.hint == null and not board.modal.overlay.visible, "флаги и окна не залипли")
 	board.draft.assign_hero(p0, "false_richard")
 
 	# выбор цели артефакта после движения
-	_setup(10, 80)
+	_setup(19, 80)
 	_give(0, "sword_of_honor")
 	_rolls([1])
 	await board._execute_turn()
@@ -2670,13 +2671,13 @@ func _t_timer_own_windows() -> void:
 	_check(board.picker.hint != null, "выбор цели после движения открыт")
 	_tick(60.0)
 	await _wait_idle(1)
-	_check(board.current_turn == 1 and p0.step == 11 and "sword_of_honor" in p0.artifacts and board.picker.hint == null and not board.is_modal_open,
+	_check(board.current_turn == 1 and p0.step == 20 and "sword_of_honor" in p0.artifacts and board.picker.hint == null and not board.is_modal_open,
 		"таймаут в POST_MOVE: ход завершён, артефакт цел")
 
 func _t_timer_reactions(session: Node) -> void:
 	# «Невидимые страницы» Фатиха
 	board.draft.assign_hero(p1, "fatih")
-	_setup(10, 80)
+	_setup(19, 80)
 	board.turn_screen.prepare()
 	_rolls([1])
 	board._execute_turn()
@@ -2687,7 +2688,7 @@ func _t_timer_reactions(session: Node) -> void:
 	_check(board.timer.turn_left == main_before and absf(board.timer.reaction_left - 10.0) < 0.5, "основной таймер стоит, тикает реакция")
 	_tick(11.0)
 	await _wait_idle(0)
-	_check(p0.step == 11 and p1.hero_uses == 1 and board.turn_phase == board.TurnPhase.POST_MOVE and not board.timer.timed_out,
+	_check(p0.step == 20 and p1.hero_uses == 1 and board.turn_phase == board.TurnPhase.POST_MOVE and not board.timer.timed_out,
 		"реакция пропущена, ход идёт дальше")
 	_check(_timed_out_events() == fired + 1, "таймаут реакции записан в ленту")
 	board.draft.assign_hero(p1, "charlie")
@@ -2707,7 +2708,7 @@ func _t_timer_reactions(session: Node) -> void:
 
 	# цепочка перед броском и короткий общий лимит
 	session.turn_time_limit = 10
-	_setup(10, 80)
+	_setup(19, 80)
 	_give(1, "crown_of_power")
 	board.turn_screen.prepare()
 	_rolls([1])
@@ -2715,7 +2716,7 @@ func _t_timer_reactions(session: Node) -> void:
 	_check(board.timer.reaction_left == 10.0, "реакция не длиннее лимита хода")
 	_tick(11.0)
 	await _wait_idle(0)
-	_check(p0.step == 11 and p0.skip_turns == 0 and "crown_of_power" in p1.artifacts, "окно перед броском пропущено, бросок выполнен")
+	_check(p0.step == 20 and p0.skip_turns == 0 and "crown_of_power" in p1.artifacts, "окно перед броском пропущено, бросок выполнен")
 	session.turn_time_limit = 30
 
 	# реакция человека во время хода ИИ
@@ -2883,13 +2884,13 @@ func _t_turn_timer() -> void:
 	_check(p0.artifacts.size() == 2 and p0.hero_uses == 1 and not board.modal.overlay.visible, "артефакты и сила не использованы")
 	_check(board.feed.recent_events.any(func(e): return e["text"].begins_with("Время вышло! Автоход:")), "таймаут записан в ленту")
 
-	_setup(10, 80)
+	_setup(19, 80)
 	_rolls([1])
 	await board._execute_turn()
 	board.timer.turn_left = 0.001
 	board._process(1.0)
 	await _wait_idle(1)
-	_check(board.current_turn == 1 and board.turn_phase == board.TurnPhase.PRE_ROLL and p0.step == 11, "таймаут после движения: ход завершён")
+	_check(board.current_turn == 1 and board.turn_phase == board.TurnPhase.PRE_ROLL and p0.step == 20, "таймаут после движения: ход завершён")
 
 	_check(board.modal.timeout_choice([{"value": "__keep__"}, {"value": "spellbook"}], false) == "__keep__"
 		and board.modal.timeout_choice([{"value": "spellbook"}, {"value": "void_lasso"}], false) is String, "чем закрываются окна по таймауту")
@@ -2912,7 +2913,7 @@ func _t_art_assets() -> void:
 	for aid in GameData.ARTIFACTS.keys():
 		if ArtAssets.artifact_icon(aid) == null:
 			missing.append(aid)
-	_check(GameData.ARTIFACTS.size() == 22 and missing.is_empty(), "иконки всех 22 артефактов на месте, у Шлема сомнений тоже (нет: %s)" % str(missing))
+	_check(GameData.ARTIFACTS.size() == 27 and missing.is_empty(), "иконки всех 27 артефактов на месте, у Шлема сомнений тоже (нет: %s)" % str(missing))
 	for aid in GameData.ARTIFACTS.keys():
 		var icon: Texture2D = ArtAssets.artifact_icon(aid)
 		_check(icon != null and icon.get_width() == 512 and icon.get_height() == 512, "иконка %s квадрат 512×512" % aid)
@@ -3710,7 +3711,7 @@ func _t_localization() -> void:
 	_check(_russian_texts(settings).is_empty() and settings._language_buttons["ru"].text == "Русский" and settings._language_buttons["en"].button_pressed, "настройки без кириллицы: %s" % str(_russian_texts(settings)))
 	_check(_russian_texts(board.hud).is_empty(), "HUD матча без кириллицы: %s" % str(_russian_texts(board.hud)))
 
-	var data_ok: bool = GameData.HEROES.size() == 6 and GameData.ARTIFACTS.size() == 22 and GameData.MONSTERS.size() == 3
+	var data_ok: bool = GameData.HEROES.size() == 6 and GameData.ARTIFACTS.size() == 27 and GameData.MONSTERS.size() == 3
 	for hid in GameData.HEROES:
 		for text in [GameData.hero_name(hid), GameData.hero_short(hid), GameData.hero_ability(hid), GameData.hero_desc(hid)]:
 			data_ok = data_ok and _no_russian(text) and not text.begins_with("hero.")
@@ -3720,7 +3721,7 @@ func _t_localization() -> void:
 	for mid in GameData.MONSTERS:
 		data_ok = data_ok and _no_russian(GameData.monster_name(mid)) and not GameData.monster_name(mid).begins_with("monster.")
 	_check(data_ok and GameData.artifact_name("black_king_rod") == "Black King's Rod", "герои, артефакты и чудища по-английски")
-	for key in ["turn", "dungeon", "react", "passive"]:
+	for key in UITheme.TAGS:
 		data_ok = data_ok and _no_russian(UITheme.tag_info(key)[0])
 	_check(data_ok, "метки артефактов по-английски")
 	_check([1, 2, 21].map(I18n.turns) == ["1 turn", "2 turns", "21 turns"] and I18n.cells(1) == "1 cell", "множественное число EN")
@@ -5317,8 +5318,116 @@ func _t_kit() -> void:
 		var got: Array = await _watch_relic(func(): await board.ctx.view.relic("horseshoe", 0, {"raw": raw, "bonus": 2, "total": raw + 1, "mod": -1}))
 		_check(got[0] == ["horseshoe"] and got[1] <= 2.55 and _fx_clean(), "Подкова на %d: показ (%s)" % [raw, got])
 
+# Мини-артефакты: окно на клетке, показ, инвентарь, вопрос перед пропуском, бот
+func _t_mini() -> void:
+	print("== Мини-артефакты")
+	var left: int = 0 if p0.side == "left" else 1
+	var bag_cell: int = 11 if left == 0 else 9
+	# человек: шаг на мешок открывает выбор из пяти поверх карты
+	_human(true)
+	_setup(bag_cell - 2, 50)
+	_rolls([2])
+	board.do_command({"c": "turn"})
+	for i in 300:
+		await process_frame
+		if board.modal.artifact_select.visible:
+			break
+	var select: ArtifactSelect = board.modal.artifact_select
+	_check(select.visible and select.on_map and select.ids == ["slingshot", "spell_page", "rusty_dagger", "harpy_feather", "broken_shield"], "клетка %d: выбор из пяти мини-артефактов поверх карты (%s)" % [bag_cell, select.ids])
+	select.step(1)
+	select.choose()
+	await _wait_idle(0)
+	_check(p0.artifacts == ["spell_page"] and board.turn_phase == board.TurnPhase.POST_MOVE and not board._cell_pending, "предмет в руке, ход продолжается (%s)" % [p0.artifacts])
+	# инвентарь: одинаковые — одна плитка с числом
+	_setup(20, 50)
+	for aid in ["harpy_feather", "harpy_feather", "broken_shield", "rusty_dagger"]:
+		_give(0, aid)
+	var items: Array = board.hero_panel.items_of(0, true)
+	_check(items.map(func(it): return [it["value"], it["badge"]]) == [["harpy_feather", "×2"], ["broken_shield", ""], ["rusty_dagger", ""]], "два Пера — одна плитка «×2» (%s)" % [items.map(func(it): return [it["value"], it["badge"]])])
+	_check(items[2]["note"].is_empty() and not items[2]["hint"].is_empty() and not items[0]["note"].is_empty() and not items[1]["note"].is_empty(), "из инвентаря играется только Кинжал")
+	# остановка: Перо — две кнопки, дальние клетки подсвечены
+	board.roll_stop.ask("т", "д", [{"label": "+1", "value": "harpy_feather:1", "cells": 4}, {"label": "−1", "value": "harpy_feather:-1", "cells": 2},
+		{"label": "П", "value": "horseshoe", "cells": 5}, {"label": "Д", "value": "double_dragon", "cells": 6}, {"label": "К", "value": "spellbook", "cells": -1},
+		{"label": "иду", "value": DiceRules.GO, "cells": 3}], 0, {"kind": "own_roll", "raw": 3, "bonus": 0})
+	await process_frame
+	await process_frame
+	var cards: Array = board.roll_stop.plate.find_children("*", "Button", true, false)
+	_check(cards.map(func(b): return b.get_meta("artifact")) == ["harpy_feather", "harpy_feather", "horseshoe", "double_dragon", "spellbook"], "пять кнопок на плашке")
+	var screen: Rect2 = board.get_viewport_rect()
+	_check(cards.all(func(b): return screen.encloses(b.get_global_rect())), "все кнопки остановки на экране")
+	cards[1].pressed.emit()
+	await process_frame
+	_check(not board.roll_stop.is_open, "кнопка закрывает остановку")
+	board.turn_screen.prepare()
+
+	# пропуск хода: с «Сломанным щитом» игра сначала спрашивает
+	for use in [true, false]:
+		_setup(40, 60)
+		_give(0, "broken_shield")
+		p0.skip_turns = 1
+		_rolls([3])
+		board.turn_screen.prepare()
+		for i in 300:
+			await process_frame
+			if board.is_modal_open:
+				break
+		_check(board.roll_stop.is_open and board.picker.last_modal_options.map(func(o): return o["value"]) == ["broken_shield", "__pass__"], "вопрос перед пропуском: плашка над картой")
+		if use:
+			(board.roll_stop.plate.find_children("*", "Button", true, false)[0] as Button).pressed.emit()
+		else:
+			board.turn_screen.on_roll_pressed()
+		await _wait_idle(0 if use else 1)
+		if use:
+			_check(p0.step == 43 and p0.skip_turns == 0 and p0.artifacts.is_empty() and board.turn_phase == board.TurnPhase.POST_MOVE, "щит сломан: герой пошёл (кл. %d)" % p0.step)
+		else:
+			_check(p0.step == 40 and p0.skip_turns == 0 and p0.artifacts == ["broken_shield"] and board.current_turn == 1, "отказ: ход пропущен, щит цел")
+	_human(false)
+
+	# показ: предмет вспыхивает, герой приходит на свою клетку, за собой ничего не остаётся
+	for spec in [["slingshot", 1, 59], ["rusty_dagger", 0, 41]]:
+		for guard in ["", "black_king_rod"]:
+			_setup(40, 60)
+			_give(0, spec[0])
+			if not guard.is_empty():
+				_give(1, guard)
+				_choices([guard])
+			var shown: Array = await _watch_fx(func(): await board._use_artifact(0, spec[0]))
+			var hero: PlayerState = board.players[spec[1]]
+			var want: int = spec[2] if guard.is_empty() else [40, 60][spec[1]]
+			_check(spec[0] in shown and hero.step == want and _on_cell(hero, want) and _fx_clean(), "%s %s: показ и место (%s, кл. %d)" % [spec[0], guard, shown, hero.step])
+	_setup(40, 60)
+	for spec in [["spell_page", {"from": 2, "to": 5, "total": 5, "mod": 0}], ["harpy_feather", {"raw": 3, "bonus": -1, "total": 2, "mod": 0}],
+			["harpy_feather", {"raw": 12, "bonus": 1, "total": 12, "mod": -1}], ["broken_shield", {}]]:
+		var got: Array = await _watch_relic(func(): await board.ctx.view.relic(spec[0], 0, spec[1]))
+		_check(got[0] == [spec[0]] and got[1] <= 2.0 and _fx_clean(), "%s: показ (%s)" % [spec[0], got])
+
+	# бот
+	_setup(40, 60)
+	var picks: Dictionary = {}
+	for i in 60:
+		picks[BotAI.pick(board, 0, {"kind": "artifact"}, GameData.mini_ids().map(func(aid): return {"value": aid}))] = true
+	_check(picks.size() == 5, "бот берёт разные мини-артефакты (%s)" % [picks.keys()])
+	_give(0, "slingshot")
+	_check(not Artifacts.of("slingshot").bot_worth(board, 0), "бот не тратит Рогатку на обычную клетку")
+	p1.step = 48
+	_check(Artifacts.of("slingshot").bot_worth(board, 0), "бот стреляет, когда за спиной соперника логово")
+	var rod: Array = [{"value": "black_king_rod"}, {"value": "__pass__"}]
+	_check(BotAI.pick(board, 1, {"kind": "reaction", "against": "rusty_dagger"}, rod) == "__pass__" and BotAI.pick(board, 1, {"kind": "reaction", "against": "crown_of_power"}, rod) == "black_king_rod", "бот бережёт Жезл от мелочи")
+	p0.step = 41
+	var stop: Array = [{"value": "harpy_feather:1"}, {"value": "harpy_feather:-1"}, {"value": DiceRules.GO}]
+	_check(BotAI.pick(board, 0, {"kind": "own_roll", "raw": 3, "bonus": 0}, stop) == "harpy_feather:-1", "бот: бросок в логово паука (44) — Перо, минус один")
+	_check(BotAI.pick(board, 0, {"kind": "own_roll", "raw": 6, "bonus": 0}, stop) == "harpy_feather:1", "бот: на краю логова (47) — Перо, плюс один")
+	p0.step = 54
+	_check(BotAI.pick(board, 0, {"kind": "own_roll", "raw": 3, "bonus": 0}, stop) == DiceRules.GO, "бот: обычная клетка — Перо цело")
+	_check(BotAI.pick(board, 0, {"kind": "own_skip"}, [{"value": "broken_shield"}, {"value": "__pass__"}]) == "broken_shield", "бот ломает щит, чтобы ходить")
+	p1.artifacts.clear()
+	_give(1, "horseshoe")
+	_give(1, "slingshot")
+	_check(not Artifacts.of("voodoo_doll").bot_worth(board, 0), "ради мини-артефактов бот Куклу не тратит")
+
 func _t_batch_25_12() -> void:
 	await _t_kit()
+	await _t_mini()
 	# на старте у каждого своё место, смотрят в разные стороны; в прыжке со старта место обычное
 	_setup(0, 0)
 	for i in 2:

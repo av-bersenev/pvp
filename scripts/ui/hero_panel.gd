@@ -51,7 +51,7 @@ func open(player_idx: int, only_artifacts: bool = false) -> void:
 	}]
 	if only_artifacts: # верхняя кнопка «Артефакты»: те же карточки без силы героя
 		opts.clear()
-	for aid in p.artifacts:
+	for aid in _kinds(p):
 		var title: String = board._artifact_title(player_idx, aid)
 		var note: String = board._artifact_block_reason(player_idx, aid)
 		var card: Dictionary = board.modal.artifact_card(aid, title, note.strip_edges())
@@ -93,14 +93,26 @@ func items_of(player_idx: int, only_artifacts: bool = false) -> Array:
 			"title": GameData.hero_ability(p.hero_id), "timing": I18n.t("inv.power") % p.hero_uses, "desc": GameData.hero_desc(p.hero_id),
 			"note": _plain(board._hero_power_block_reason(player_idx)), "hint": "", "badge": "",
 			"action": I18n.t(Heroes.of(p.hero_id).action)})
-	for aid in p.artifacts:
+	for aid in _kinds(p):
 		var note: String = _plain(board._artifact_block_reason(player_idx, aid))
 		out.append({"value": aid, "icon": ArtAssets.artifact_icon(aid), "title": GameData.artifact_name(aid),
 			"timing": GameData.artifact_timing(aid), "desc": GameData.artifact_desc(aid), "note": note,
 			"hint": artifact_hint(player_idx, aid) if note.is_empty() else "",
-			"badge": "×%d" % p.artifact_charges[aid] if p.artifact_charges.has(aid) else "",
+			"badge": _badge(p, aid),
 			"action": I18n.t(Artifacts.of(aid).action)})
 	return out
+
+# Одинаковые мини-артефакты — одна плитка с числом
+static func _kinds(p: PlayerState) -> Array:
+	var out: Array = []
+	for aid in p.artifacts:
+		if not (aid in out):
+			out.append(aid)
+	return out
+
+static func _badge(p: PlayerState, aid: String) -> String:
+	var n: int = int(p.artifact_charges.get(aid, p.artifacts.count(aid)))
+	return "×%d" % n if n > 1 or p.artifact_charges.has(aid) else ""
 
 # Причина «почему нельзя» приходит в квадратных скобках (так она дописывается к кнопкам списка)
 static func _plain(reason: String) -> String:

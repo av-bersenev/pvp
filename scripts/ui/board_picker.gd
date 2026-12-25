@@ -41,7 +41,7 @@ func _cell_kind(player_idx: int, cell: int, via_portal: bool) -> String:
 			danger = true
 	if danger:
 		return "danger"
-	return "reward" if (via_portal and not board.players[player_idx].portal_passed) or effect.has("artifact") else "normal"
+	return "reward" if (via_portal and not board.players[player_idx].portal_passed) or effect.has("artifact") or effect.has("mini") else "normal"
 
 func refresh_passive_highlights() -> void:
 	board.highlight_layer.clear()

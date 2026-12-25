@@ -144,6 +144,10 @@ func _check_invariants(board: Node) -> void:
 		holders.append(["рука %d" % i, board.players[i].artifacts])
 	for h in holders:
 		for aid in h[1]:
+			if GameData.is_mini(aid): # одинаковых может быть несколько, но не в пуле
+				if h[0] == "пул":
+					problems.append("мини-артефакт %s в пуле" % aid)
+				continue
 			if GameData.is_kit(aid): # «Огненный шар» и «Подкова» есть у обоих, но не в пуле и не за порталом
 				if h[0] == "пул" or h[1].count(aid) > 1 or board.players[holders.find(h) - 1].portal_passed:
 					problems.append("лишний артефакт %s (%s)" % [aid, h[0]])

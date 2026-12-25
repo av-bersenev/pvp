@@ -14,7 +14,7 @@ static func power_block_reason(state: GameState, player_idx: int) -> String:
 	# Активные способности — только в свой непропускаемый ход
 	if player_idx != state.current_turn:
 		return I18n.t("block.own_turn")
-	if p.skip_turns > 0 and state.turn_phase == GameState.TurnPhase.PRE_ROLL:
+	if state.skips_now(player_idx):
 		return I18n.t("block.skipping")
 	return hero.block_reason(state, player_idx)
 

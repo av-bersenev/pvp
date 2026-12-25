@@ -15,7 +15,7 @@ const HEIGHT: float = 0.24 # и не выше этой
 const RAMPAGE_FROM: int = 4 # с этого комбо — «НЕУДЕРЖИМО»
 const SILENT: Array[String] = ["double"] # эффект сам пишет результат: считаем, но фразу не повторяем
 # готовые картинки (слова на них русские): вид, число, комбо → файл
-const PICTURES: Dictionary = {"skip:1:1": "lose_turn", "block:0:2": "shield", "forward:3:3": "forward", "back:3:3": "back"}
+const PICTURES: Dictionary = {"skip:1:1": "lose_turn", "block:0:2": "shield", "forward:3:3": "forward", "back:3:3": "back", "freed:1:1": "extra_turn"}
 
 var held: bool = false # идёт показ, который фраза закрыла бы: ждём
 var yielding: bool = false # то же для фразы, которая уже на экране (отъезд камеры ей не мешает)
@@ -43,7 +43,7 @@ static func text_of(kind: String, amount: int) -> String:
 		"skip", "freed":
 			return ("−" if kind == "skip" else "+") + "%d %s" % [maxi(n, 1), I18n.word("plural.turn", maxi(n, 1)).to_upper()]
 		"bonus":
-			return "+%d" % n
+			return ("+" if amount >= 0 else "−") + str(n)
 		"forward", "back":
 			return "%s%d %s" % ["+" if kind == "forward" else "−", n, I18n.word("plural.cell_acc", n).to_upper()]
 	return I18n.t("phrase." + kind)

@@ -27,7 +27,8 @@ const DESC_HEIGHT: float = 132.0
 # Порядок в ряду: сначала атакующие и ходовые, потом защитные и ответные (как задумал друг); неизвестные id идут в конце
 const ORDER: Array[String] = ["diamond_arrow", "sword_of_honor", "lords_mark", "poison_arrow", "hero_shield", "portal_scroll",
 	"pathfinder_boots", "sorcery_curse", "dream_scepter", "spellbook", "fortune_mantle", "chief_talisman", "void_lasso",
-	"black_king_rod", "silence_sphere", "joker_trap", "double_dragon", "crown_of_power", "voodoo_doll", "clan_harpoon"]
+	"black_king_rod", "silence_sphere", "joker_trap", "double_dragon", "crown_of_power", "voodoo_doll", "clan_harpoon",
+	"slingshot", "spell_page", "rusty_dagger", "harpy_feather", "broken_shield"]
 
 var ids: Array = []
 var idx: int = 0

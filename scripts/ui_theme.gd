@@ -168,6 +168,8 @@ static func center_panel(overlay: Control, max_size: Vector2, fill: bool, pad: V
 const TAGS: Dictionary = {
 	"turn": ["tag.turn", Color("#3F7D4E")],
 	"kit": ["tag.kit", Color("#3E6FA8")],
+	"mini": ["tag.mini", Color("#3E6FA8")],
+	"skip": ["tag.skip", Color("#6B5B8C")],
 	"dungeon": ["tag.dungeon", Color("#9B6B1E")],
 	"roll": ["tag.roll", Color("#2F6E8A")],
 	"react": ["tag.react", Color("#8A3B3B")],
@@ -278,13 +280,15 @@ static func make_chip(text: String, color: Color, size: int = 24, font_color: Co
 static func artifact_tags(aid: String) -> Array:
 	var a: Dictionary = GameData.ARTIFACTS[aid]
 	var tags: Array = []
-	for k in ["turn", "roll", "react", "passive"]:
+	for k in ["turn", "roll", "skip", "react", "passive"]:
 		if k in a["use"]:
 			tags.append(k)
 	if a.get("dungeon_only", false):
 		tags.append("dungeon")
 	if GameData.is_kit(aid):
 		tags.append("kit")
+	if GameData.is_mini(aid):
+		tags.append("mini")
 	return tags
 
 # Карточка выбора: пергамент + прозрачная кнопка поверх (hover/pressed/disabled).

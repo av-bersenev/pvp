@@ -81,6 +81,8 @@ func cell_info(idx: int, lane: String) -> Dictionary:
 		effects.append(I18n.t("cell.push") % int(fx["push_enemy"]))
 	if fx.has("artifact"):
 		effects.append(I18n.t("cell.artifact"))
+	if fx.has("mini"):
+		effects.append(I18n.t("cell.mini"))
 	if fx.has("duel"):
 		effects.append(I18n.t("cell.duel"))
 	var mid: String = GameData.monster_at(idx)

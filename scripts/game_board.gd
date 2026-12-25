@@ -298,7 +298,7 @@ func _decide(about: Dictionary, title: String, desc: String, options: Array, who
 	var known: Array = replayer.known_answer(about, who, options)
 	var value: Variant = null
 	if known.is_empty():
-		if about["kind"] == "own_roll":
+		if about["kind"] in ["own_roll", "own_skip"]:
 			value = await roll_stop.ask(title, desc, options, who, about)
 		else:
 			value = await modal.ask(title, desc, options, false, who, header_art, hero_line, about)

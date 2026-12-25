@@ -30,8 +30,8 @@ func on_roll(ctx: RulesContext, idx: int, roll: TurnRoll) -> void:
 	ctx.impact(idx, "double")
 	await ctx.view.relic(id, idx, {"raw": raw, "total": roll.total(p), "mod": p.dice_modifier + roll.bonus})
 
-func bot_on_roll(board: Node, who: int, raw: int, bonus: int) -> bool:
+func bot_on_roll(board: Node, who: int, roll: TurnRoll) -> bool:
 	if BotAI.is_novice(board):
-		return raw >= 3
-	var mod: int = board.players[who].dice_modifier + bonus
-	return BotAI.roll_value(board, who, maxi(raw * 2 + mod, 0)) - BotAI.roll_value(board, who, maxi(raw + mod, 0)) >= BOT_GAIN
+		return roll.raw >= 3
+	var p: PlayerState = board.players[who]
+	return BotAI.roll_value(board, who, roll_total(p, roll)) - BotAI.roll_value(board, who, roll.total(p)) >= BOT_GAIN

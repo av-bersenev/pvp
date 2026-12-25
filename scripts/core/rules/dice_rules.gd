@@ -34,21 +34,37 @@ static func stop(ctx: RulesContext, idx: int, roll: TurnRoll) -> void:
 	var p: PlayerState = ctx.state.players[idx]
 	while not roll.fresh:
 		var opts: Array = []
+		var seen: Array = []
 		for aid in p.artifacts:
 			var def: ArtifactDef = Artifacts.of(aid)
-			if def.fits_roll(roll) and ArtifactRules.block_reason(ctx.state, idx, aid, true).is_empty():
-				opts.append({"label": def.roll_label(p, roll), "value": aid, "cells": def.roll_total(p, roll)})
+			if aid in seen or not def.fits_roll(roll) or not ArtifactRules.block_reason(ctx.state, idx, aid, true).is_empty():
+				continue
+			seen.append(aid) # одинаковые мини-артефакты — одна кнопка
+			for n in def.roll_picks:
+				roll.pick = n
+				var cells: int = def.roll_total(p, roll)
+				if n == 0 or cells != roll.total(p): # ниже нуля не бывает: «−1» от нуля ничего не даст
+					opts.append({"label": def.roll_label(p, roll), "value": aid if n == 0 else "%s:%d" % [aid, n], "cells": cells})
 		if opts.is_empty():
 			return
 		opts.append({"label": I18n.t("roll.go") % roll.total(p), "value": GO, "cells": roll.total(p)})
 		var ans = await ctx.view.ask({"kind": "own_roll", "raw": roll.raw, "bonus": roll.bonus}, I18n.t("roll.title") % [p.display_name(), roll.raw],
 			I18n.t("roll.desc"), opts, idx)
-		if not (ans is String and GameData.ARTIFACTS.has(ans)):
+		if not (ans is String and GameData.ARTIFACTS.has(artifact_of(ans))):
 			return
+		var aid: String = artifact_of(ans)
+		roll.pick = variant_of(ans)
 		ctx.state.roll_artifact = ""
-		await ArtifactRules.use(ctx, idx, ans, true)
-		if ctx.state.roll_artifact == ans: # соперник не отменил
-			await Artifacts.of(ans).on_roll(ctx, idx, roll)
+		await ArtifactRules.use(ctx, idx, aid, true)
+		if ctx.state.roll_artifact == aid: # соперник не отменил
+			await Artifacts.of(aid).on_roll(ctx, idx, roll)
+
+# Ответ на остановке — id артефакта или «id:вариант»
+static func artifact_of(value: String) -> String:
+	return value.get_slice(":", 0)
+
+static func variant_of(value: String) -> int:
+	return value.get_slice(":", 1).to_int() if ":" in value else 0
 
 # Итог с постоянными модификаторами; минимум — 0
 static func total(p: PlayerState, raw: int) -> int:

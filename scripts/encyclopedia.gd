@@ -5,7 +5,7 @@ extends ColorRect
 
 signal closed
 
-const ARTIFACT_GROUPS: Array[String] = ["move", "dice", "control", "defense"] # разделы по порядку; в каком лежит артефакт — в его файле
+const ARTIFACT_GROUPS: Array[String] = ["move", "dice", "control", "defense", "mini"] # разделы по порядку; в каком лежит артефакт — в его файле
 
 var _tab: int = 0
 var _tab_buttons: Array[Button] = []
@@ -128,6 +128,9 @@ func _build_field() -> void:
 		{"title": I18n.t("enc.push_title"),
 			"subtitle": I18n.t("enc.push_subtitle"),
 			"desc": I18n.t("enc.push_desc")},
+		{"title": I18n.t("enc.mini_title"),
+			"subtitle": I18n.t("enc.mini_subtitle"),
+			"desc": I18n.t("enc.mini_desc")},
 		{"title": I18n.t("enc.skip_title"),
 			"subtitle": I18n.t("enc.skip_subtitle"),
 			"desc": I18n.t("enc.skip_desc")},

@@ -44,6 +44,7 @@ static func make(id: String) -> RelicFX:
 		"voodoo_doll": return DollFX.new()
 		"clan_harpoon": return HarpoonFX.new()
 		"horseshoe": return HorseshoeFX.new()
+		"slingshot", "spell_page", "rusty_dagger", "harpy_feather", "broken_shield": return MiniFX.new(id)
 	return null
 
 # Дополнить data для показа на поле: клетки, стороны, движение фишек
@@ -167,6 +168,25 @@ func one(l: CanvasItem, sheet: String, pos: Vector2, k: float, a: float = 1.0, r
 # Лист, начатый в момент from (секунды ролика) с частотой fps; after последнего кадра ничего не рисует
 func seq(l: CanvasItem, sheet: String, from: float, fps: float, pos: Vector2, k: float, flip: float = 1.0, a: float = 1.0) -> void:
 	fr(l, sheet, floori((time - from) * fps + 0.00001), pos, Vector2(k * flip, k), a)
+
+# Кубик со своей гранью: сторона side в мире. После «Двойного дракона» такой грани может не быть — тогда просто число
+func die_face(l: CanvasItem, n: int, pos: Vector2, side: float, a: float) -> void:
+	if n >= 1 and n <= 6:
+		l.draw_set_transform(pos, 0.0, Vector2.ONE * side / (RelicSheets.DATA["spellbook/dice_faces"][0] as Vector2).y)
+		paint(l, _tex, "spellbook/dice_faces", n - 1, Color(1, 1, 1, a))
+		l.draw_set_transform(Vector2.ZERO)
+	else:
+		number(l, str(n), pos, side * 0.75, a)
+
+func number(l: CanvasItem, text: String, pos: Vector2, px: float, a: float) -> void:
+	var font: Font = UITheme.bold_font()
+	const SIZE: int = 64 # крупный шрифт, ужатый до нужного: на приближённой карте буквы чёткие
+	var k: float = px / SIZE
+	var width: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, SIZE).x
+	l.draw_set_transform(pos, 0.0, Vector2(k, k))
+	l.draw_string_outline(font, Vector2(-width * 0.5, SIZE * 0.34), text, HORIZONTAL_ALIGNMENT_LEFT, -1, SIZE, 14, Color(UITheme.OUTLINE, a))
+	l.draw_string(font, Vector2(-width * 0.5, SIZE * 0.34), text, HORIZONTAL_ALIGNMENT_LEFT, -1, SIZE, Color(1, 0.85, 0.3, a))
+	l.draw_set_transform(Vector2.ZERO)
 
 func veil(l: CanvasItem, color: Color) -> void:
 	if color.a > 0.0:

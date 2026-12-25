@@ -75,12 +75,12 @@ static func block_reason(state: GameState, player_idx: int, aid: String, reactiv
 	var uses: Array = GameData.ARTIFACTS[aid]["use"]
 	if not reactive:
 		if not ("turn" in uses):
-			return I18n.t("block.after_roll" if "roll" in uses else "block.later")
+			return I18n.t("block.after_roll" if "roll" in uses else ("block.on_skip" if "skip" in uses else "block.later"))
 		if player_idx != state.current_turn:
 			return I18n.t("block.own_turn")
 		# в пропускаемый ход из своих артефактов играется только защитный «Щит героя» (Жезл чёрного короля и Шлем сомнений —
 		# ответы, им пропуск не мешает); после движения пропуск, полученный в этом ходу, артефактам не мешает
-		if p.skip_turns > 0 and state.turn_phase == GameState.TurnPhase.PRE_ROLL and not def.in_skipped_turn:
+		if state.skips_now(player_idx) and not def.in_skipped_turn:
 			return I18n.t("block.skipping")
 	return def.block_reason(state, player_idx)
 
@@ -88,7 +88,7 @@ static func block_reason(state: GameState, player_idx: int, aid: String, reactiv
 # в чужой ход, в том числе в ответ на артефакт или атаку, играть можно
 static func voodoo_blocks(state: GameState, player_idx: int) -> bool:
 	var p: PlayerState = state.players[player_idx]
-	return p.voodoo and player_idx == state.current_turn and not (p.skip_turns > 0 and state.turn_phase == GameState.TurnPhase.PRE_ROLL)
+	return p.voodoo and player_idx == state.current_turn and not state.skips_now(player_idx)
 
 static func grant_choice(ctx: RulesContext, player_idx: int, title: String, starter: bool = false, allow_dungeon: bool = false) -> void:
 	# Пул не пополняется: взятый или сыгранный артефакт изъят до конца партии
@@ -97,20 +97,10 @@ static func grant_choice(ctx: RulesContext, player_idx: int, title: String, star
 		await ctx.view.pause(0.8)
 		return
 	
-	var pool: Array[String] = ArtifactRules.pool(ctx.state, allow_dungeon)
-	var opts: Array = []
-	for aid in pool:
-		opts.append(ctx.view.artifact_option(aid))
-	
-	var desc: String = ctx.view.artifact_pick_begin(player_idx, starter)
-	var chosen = await ctx.view.ask({"kind": "artifact"}, title, desc, opts, player_idx)
-	ctx.view.artifact_pick_end()
-	if chosen != null and chosen in pool:
+	var chosen: String = await _pick(ctx, player_idx, title, ArtifactRules.pool(ctx.state, allow_dungeon), starter)
+	if not chosen.is_empty():
 		ctx.state.available_artifacts.erase(chosen)
-		ArtifactRules.give(ctx.state, player_idx, chosen)
-		var aname: String = GameData.artifact_name(chosen)
-		ctx.view.event(I18n.t("log.got") % [ctx.state.players[player_idx].display_name(), aname])
-		print("Артефакт: %s выбрал «%s»" % [ctx.state.players[player_idx].display_name(), aname])
+		_take(ctx, player_idx, chosen)
 		if not starter:
 			ctx.impact(player_idx, "artifact")
 			await ctx.view.pause(0.7)
@@ -119,6 +109,30 @@ static func grant_choice(ctx: RulesContext, player_idx: int, title: String, star
 			await ctx.view.draft_pause(player_idx)
 		if Artifacts.of(chosen).on_take:
 			await turn_on(ctx, player_idx, chosen)
+
+# Клетка с мешком: один из пяти мини-артефактов. Они не из пула: не кончаются, и одинаковых в руке может быть несколько
+static func grant_mini(ctx: RulesContext, player_idx: int, title: String) -> void:
+	var chosen: String = await _pick(ctx, player_idx, title, GameData.mini_ids(), false)
+	if not chosen.is_empty():
+		_take(ctx, player_idx, chosen)
+		ctx.impact(player_idx, "artifact")
+		await ctx.view.pause(0.7)
+
+# Окно выбора из списка; "" — ничего не выбрано
+static func _pick(ctx: RulesContext, player_idx: int, title: String, ids: Array, starter: bool) -> String:
+	var opts: Array = []
+	for aid in ids:
+		opts.append(ctx.view.artifact_option(aid))
+	var desc: String = ctx.view.artifact_pick_begin(player_idx, starter)
+	var chosen = await ctx.view.ask({"kind": "artifact"}, title, desc, opts, player_idx)
+	ctx.view.artifact_pick_end()
+	return chosen if chosen is String and chosen in ids else ""
+
+static func _take(ctx: RulesContext, player_idx: int, aid: String) -> void:
+	ArtifactRules.give(ctx.state, player_idx, aid)
+	var aname: String = GameData.artifact_name(aid)
+	ctx.view.event(I18n.t("log.got") % [ctx.state.players[player_idx].display_name(), aname])
+	print("Артефакт: %s выбрал «%s»" % [ctx.state.players[player_idx].display_name(), aname])
 
 # Включить артефакт, который работает сам (on_take): в руке не лежит, ответить на него соперник не может
 static func turn_on(ctx: RulesContext, player_idx: int, aid: String) -> void:

@@ -22,12 +22,13 @@ func on_roll(ctx: RulesContext, idx: int, roll: TurnRoll) -> void:
 	roll.raw = ctx.base_roll()
 	roll.fresh = true
 	ctx.impact(idx, "reroll")
-	await ctx.view.relic(id, idx, {"from": old, "to": roll.raw, "total": roll.total(p), "mod": p.dice_modifier})
-	ctx.view.event(I18n.t("log.spellbook") % [p.display_name(), old, roll.raw])
-	print("Книга заклинаний: %s перебросил %d -> %d" % [p.display_name(), old, roll.raw])
+	await ctx.view.relic(id, idx, {"from": old, "to": roll.raw, "total": roll.total(p), "mod": p.dice_modifier + roll.bonus})
+	ctx.view.event(I18n.t("log.art_reroll") % [title(), p.display_name(), old, roll.raw])
+	print("%s: %s перебросил %d -> %d" % [GameData.ARTIFACTS[id]["name"], p.display_name(), old, roll.raw])
 
 # перебросить, если средний бросок лучше выпавшего
-func bot_on_roll(board: Node, who: int, raw: int, _bonus: int) -> bool:
+func bot_on_roll(board: Node, who: int, roll: TurnRoll) -> bool:
+	var raw: int = roll.raw
 	if BotAI.is_novice(board):
 		return raw <= 2
 	var mod: int = board.players[who].dice_modifier

@@ -67,6 +67,8 @@ func punish(ctx: RulesContext, idx: int, turns: int) -> void:
 	ctx.state.players[1 - idx].skip_turns += turns
 	ctx.impact(1 - idx, "skip", turns)
 
+var roll_picks: Array = [0] # варианты на остановке после броска, каждый своей кнопкой (TurnRoll.pick); 0 — вариант один
+
 # --- БРОСОК (use: "roll") --- остановка после своего броска, DiceRules.stop. apply() такого артефакта только отмечает
 # state.roll_artifact: соперник мог его и отменить; число меняет on_roll
 # Можно ли сыграть артефакт на этот бросок
@@ -97,9 +99,13 @@ func bot_own_step(_me: PlayerState, _v: int) -> Variant:
 func bot_worth(_board: Node, _idx: int) -> bool:
 	return true
 
-# Играть ли на своё выпавшее число raw (bonus — уже полученная прибавка)
-func bot_on_roll(_board: Node, _who: int, _raw: int, _bonus: int) -> bool:
+# Играть ли на свой бросок: roll — выпавшее число с уже полученной прибавкой, roll.pick — какой вариант артефакта
+func bot_on_roll(_board: Node, _who: int, _roll: TurnRoll) -> bool:
 	return false
+
+# Тратить ли Жезл или Щит, чтобы отменить этот артефакт соперника. who — кто отвечает
+func bot_negate(_board: Node, _who: int) -> bool:
+	return true
 
 # Отвечать ли на бросок соперника, который стоит worth (см. BotAI.roll_value)
 func bot_answers_roll(_worth: float) -> bool:

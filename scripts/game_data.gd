@@ -121,17 +121,52 @@ const ARTIFACTS: Dictionary = {
 		"desc": "После своего броска: +2 клетки к этому ходу. Есть у каждого героя с начала партии, за порталом пропадает.",
 		"use": ["roll"], "targets": false, "kit": true, "timing": "own_roll",
 	},
+	"slingshot": {
+		"name": "Рогатка",
+		"desc": "Отбрось противника на 1 клетку назад.",
+		"use": ["turn"], "targets": true, "mini": true,
+	},
+	"spell_page": {
+		"name": "Страница заклинаний",
+		"desc": "После своего броска: перебрось кубик. Новый результат обязателен.",
+		"use": ["roll"], "targets": false, "mini": true, "timing": "own_roll",
+	},
+	"rusty_dagger": {
+		"name": "Ржавый кинжал",
+		"desc": "Передвинь своего героя на 1 клетку вперёд.",
+		"use": ["turn"], "targets": false, "mini": true,
+	},
+	"harpy_feather": {
+		"name": "Перо гарпии",
+		"desc": "После своего броска: прибавь 1 к результату или вычти 1.",
+		"use": ["roll"], "targets": false, "mini": true, "timing": "own_roll",
+	},
+	"broken_shield": {
+		"name": "Сломанный щит",
+		"desc": "В начале пропускаемого хода: отмени один пропуск и сразу ходи.",
+		"use": ["skip"], "targets": false, "mini": true, "timing": "own_skip",
+	},
 }
 
-# Артефакты, которые разбирают игроки: на старте, на клетках и за портал. Остальные есть у каждого сразу (kit)
+# Артефакты, которые разбирают игроки: на старте, на клетках с кубком и за портал; каждый — в одном экземпляре на партию.
+# Остальные есть у каждого сразу (kit) или берутся на клетках с мешком, сколько угодно одинаковых (mini)
 static func pool_ids() -> Array:
-	return ARTIFACTS.keys().filter(func(aid): return not is_kit(aid))
+	return ARTIFACTS.keys().filter(in_pool)
+
+static func in_pool(aid: String) -> bool:
+	return not is_kit(aid) and not is_mini(aid)
 
 static func kit_ids() -> Array:
 	return ARTIFACTS.keys().filter(is_kit)
 
 static func is_kit(aid: String) -> bool:
 	return ARTIFACTS[aid].get("kit", false)
+
+static func mini_ids() -> Array:
+	return ARTIFACTS.keys().filter(is_mini)
+
+static func is_mini(aid: String) -> bool:
+	return ARTIFACTS[aid].get("mini", false)
 
 const HEROES: Dictionary = {
 	"charlie": {
@@ -182,8 +217,10 @@ const LEFT_CELLS: Dictionary = {
 	4:  {"skip": 1},
 	5:  {"teleport": 10},
 	9:  {"skip": 1},
+	11: {"mini": true},
 	13: {"push_enemy": 4},
 	16: {"duel": true},
+	17: {"mini": true},
 	18: {"teleport": 10},
 	22: {"teleport": 19},
 	23: {"artifact": true},
@@ -196,7 +233,9 @@ const RIGHT_CELLS: Dictionary = {
 	4:  {"skip": 1},
 	5:  {"teleport": 10},
 	7:  {"skip": 1},
+	9:  {"mini": true},
 	12: {"duel": true},
+	15: {"mini": true},
 	16: {"push_enemy": 4},
 	18: {"teleport": 10},
 	22: {"teleport": 19},

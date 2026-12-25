@@ -38,6 +38,11 @@ var duel_move: bool = false # ближайшее перемещение — ит
 var roll_walk: bool = false # ближайшее перемещение — обычный шаг по броску, а не эффект
 var linked: bool = false # следующий эффект — вторая половина того же события: комбо не растёт
 var skipped_turn: bool = false # идущий ход пропущен: Кукла Вуду на нём не тратится
+var skip_lifted: bool = false # пропуск этого хода отменён («Сломанный щит»): герой ходит, даже если впереди есть ещё пропуски
+
+# Пропадёт ли ход, который игрок сейчас начинает
+func skips_now(player_idx: int) -> bool:
+	return players[player_idx].skip_turns > 0 and turn_phase == TurnPhase.PRE_ROLL and not skip_lifted
 
 func log_event(kind: String, player_idx: int, id: String) -> void:
 	event_log.append({"kind": kind, "player": player_idx, "id": id})

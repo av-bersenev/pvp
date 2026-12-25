@@ -11,27 +11,29 @@ static func resolve_cell_effect(ctx: RulesContext, player_idx: int, chain_depth:
 	if effect.is_empty():
 		return
 	
-	if effect.get("artifact", false):
-		await CellRules.give_artifact(ctx, player_idx)
+	await CellRules.give_reward(ctx, player_idx, effect)
 	await CellRules.resolve_late(ctx, player_idx, chain_depth)
 
-# Остановка ходящего: артефакт с кубка — сразу, остальное (пропуск, стрелки, отбрасывание, поединок) ждёт «ЗАВЕРШИТЬ ХОД»:
+# Остановка ходящего: артефакт с кубка и мини-артефакт из мешка — сразу, остальное (пропуск, стрелки, отбрасывание, поединок) ждёт «ЗАВЕРШИТЬ ХОД»:
 # до этого герой ещё может уйти с клетки артефактом
 static func stop_in_own_turn(ctx: RulesContext, player_idx: int) -> void:
 	var p: PlayerState = ctx.state.players[player_idx]
 	var effect: Dictionary = MoveRules.cell_effect(p)
-	if effect.get("artifact", false):
-		await CellRules.give_artifact(ctx, player_idx)
+	await CellRules.give_reward(ctx, player_idx, effect)
 	if LATE_EFFECTS.any(func(key): return effect.has(key)):
 		ctx.state.cell_pending = true
 		ctx.view.event(I18n.t("log.cell_wait") % p.step)
 		print("Клетка %d: эффект сработает в конце хода %s" % [p.step, p.display_name()])
 
-static func give_artifact(ctx: RulesContext, player_idx: int) -> void:
+# Награда клетки: артефакт из общего пула (кубок) или мини-артефакт (мешок)
+static func give_reward(ctx: RulesContext, player_idx: int, effect: Dictionary) -> void:
 	var p: PlayerState = ctx.state.players[player_idx]
-	await ArtifactRules.grant_choice(ctx, player_idx, I18n.t("draft.cell_title") % [p.step, p.display_name()], false, p.step >= GameData.PORTAL_TO)
+	if effect.get("artifact", false):
+		await ArtifactRules.grant_choice(ctx, player_idx, I18n.t("draft.cell_title") % [p.step, p.display_name()], false, p.step >= GameData.PORTAL_TO)
+	if effect.get("mini", false):
+		await ArtifactRules.grant_mini(ctx, player_idx, I18n.t("draft.mini_title") % [p.step, p.display_name()])
 
-# Всё, кроме артефакта с кубка
+# Всё, кроме наград
 static func resolve_late(ctx: RulesContext, player_idx: int, chain_depth: int) -> void:
 	var p: PlayerState = ctx.state.players[player_idx]
 	var effect: Dictionary = MoveRules.cell_effect(p)

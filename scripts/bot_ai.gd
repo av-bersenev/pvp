@@ -38,6 +38,8 @@ static func pick(board: Node, who: int, about: Dictionary, options: Array) -> Va
 			return _pick_reaction(values, board, about, who)
 		"own_roll":
 			return _pick_on_roll(board, who, values, int(about["raw"]), int(about["bonus"]))
+		"own_skip": # «Сломанный щит»: ход дороже, чем щит про запас. Новичок иногда о нём забывает
+			return "__pass__" if is_novice(board) and board.rng_choices.chance(0.4) else TurnRules.SHIELD
 		"reroll":
 			return Heroes.of("fatih").bot_reroll(board, int(about["result"])) if (true in values and false in values) else null
 		"param":
@@ -68,6 +70,8 @@ static func pick_hero(values: Array, board: Node = null) -> Variant:
 	return best
 
 static func pick_artifact(board: Node, who: int, values: Array) -> Variant:
+	if values.all(GameData.is_mini):
+		return pick_mini(board, who, values)
 	var hero_id: String = board.players[who].hero_id
 	if is_novice(board):
 		return _top_half(values, func(aid): return _artifact_score(aid, hero_id), board.rng_choices)
@@ -80,6 +84,12 @@ static func pick_artifact(board: Node, who: int, values: Array) -> Variant:
 			best = aid
 	return best
 
+# Мини-артефакты близки по силе: бот берёт то один, то другой, а уже лежащий в руке — реже
+static func pick_mini(board: Node, who: int, values: Array) -> Variant:
+	var held: Array = board.players[who].artifacts
+	var fresh: Array = values.filter(func(aid): return not (aid in held))
+	return board.rng_choices.pick(fresh if not fresh.is_empty() else values)
+
 static func _artifact_score(aid: String, hero_id: String) -> float:
 	return Artifacts.of(aid).bot_value + float(Heroes.of(hero_id).bot_likes.get(aid, 0.0))
 
@@ -87,6 +97,8 @@ static func _artifact_score(aid: String, hero_id: String) -> float:
 static func _pick_reaction(values: Array, board: Node = null, about: Dictionary = {}, who: int = -1) -> Variant:
 	if is_novice(board) and "__pass__" in values and board.rng_choices.chance(0.45):
 		return "__pass__" # новичок часто даёт сопернику реализовать ход
+	if about.has("against") and "__pass__" in values and not Artifacts.of(about["against"]).bot_negate(board, who):
+		return "__pass__" # мелкий артефакт: Жезл и Щит пригодятся против крупного
 	if about.has("roll"): # бросок соперника уже виден: часть карт бережём на удачный
 		var worth: float = roll_value(board, 1 - who, int(about["roll"]))
 		var kept: Array = values.filter(func(v): return not GameData.ARTIFACTS.has(v) or Artifacts.of(v).bot_answers_roll(worth))
@@ -104,11 +116,18 @@ static func _pick_reaction(values: Array, board: Node = null, about: Dictionary 
 			return v
 	return null
 
-# Остановка после своего броска: идти или сыграть артефакт. Порядок — как в GameData: Книга раньше Дракона
+# Остановка после своего броска: идти или сыграть артефакт. Сначала мини-артефакты (их не жалко), дальше порядок
+# как в GameData: Книга раньше Дракона
 static func _pick_on_roll(board: Node, who: int, values: Array, raw: int, bonus: int) -> Variant:
-	for aid in GameData.ARTIFACTS:
-		if aid in values and Artifacts.of(aid).bot_on_roll(board, who, raw, bonus):
-			return aid
+	var roll := TurnRoll.new()
+	roll.raw = raw
+	roll.bonus = bonus
+	for aid in GameData.mini_ids() + GameData.ARTIFACTS.keys():
+		for v in values:
+			if v is String and DiceRules.artifact_of(v) == aid:
+				roll.pick = DiceRules.variant_of(v)
+				if Artifacts.of(aid).bot_on_roll(board, who, roll):
+					return v
 	return DiceRules.GO
 
 # Чего стоит ход на dice клеток: сами шаги и клетка, на которой герой встанет
@@ -176,7 +195,11 @@ static func landing_score(board: Node, idx: int, dest: int) -> float:
 		s += 3.0
 	if fx.has("artifact"):
 		s += 3.0
+	if fx.has("mini"):
+		s += MINI_WORTH
 	return s
+
+const MINI_WORTH: float = 1.5 # клетка с мини-артефактом
 
 static func cell_effects(side: String, idx: int) -> Dictionary:
 	if idx >= GameData.SHARED_START:
@@ -225,11 +248,12 @@ static func _must_escape(board: Node, idx: int) -> bool:
 static func _lair_waits(board: Node, idx: int) -> bool:
 	return board._monster_pending and not GameData.monster_at(board.players[idx].step).is_empty()
 
-# Что принесёт в конце хода клетка, на которой стоит герой (артефакт с кубка уже выдан; поединок — ни плюс ни минус)
+# Что принесёт в конце хода клетка, на которой стоит герой (награда уже выдана; поединок — ни плюс ни минус)
 static func _late_score(board: Node, idx: int) -> float:
 	var p = board.players[idx]
 	var s: float = landing_score(board, idx, p.step)
-	return s - 3.0 if cell_effects(p.side, p.step).has("artifact") else s
+	var fx: Dictionary = cell_effects(p.side, p.step)
+	return s - (3.0 if fx.has("artifact") else 0.0) - (MINI_WORTH if fx.has("mini") else 0.0)
 
 # Выводит ли сдвиг на delta из логова (и не в чужую ловушку)
 static func _escapes(board: Node, idx: int, delta: int) -> bool:

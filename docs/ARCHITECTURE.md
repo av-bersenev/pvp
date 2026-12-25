@@ -62,8 +62,8 @@
 | Почему сейчас нельзя | `block_reason` (общие запреты — в `ArtifactRules.block_reason`) | `block_reason` (общие — в `HeroRules.power_block_reason`) |
 | Вопрос до розыгрыша | `choose`: `null` — передумал; помощники `ask_shift`, `ask_confirm` | внутри `activate` |
 | Действие | `apply`; помощники `shift`, `punish` | `activate`, `show_call` |
-| Выпавшее число | `fits_roll`, `roll_label`, `roll_total`, `on_roll` (Подкова, Книга, Дракон): варианты остановки `DiceRules.stop`, бросок — `TurnRoll` | `on_foe_roll` (Фатих) |
-| Бот | `bot_value`, `bot_reaction`, `self_moves`, `bot_param`, `bot_worth`… | `bot_value`, `bot_likes`, `bot_should_use`, `bot_reroll` |
+| Выпавшее число | `fits_roll`, `roll_label`, `roll_total`, `on_roll`, `roll_picks` (Подкова, Книга, Дракон, Страница, Перо): варианты остановки `DiceRules.stop`, бросок — `TurnRoll`; несколько вариантов у одного артефакта — ответ `id:вариант` | `on_foe_roll` (Фатих) |
+| Бот | `bot_value`, `bot_reaction`, `self_moves`, `bot_param`, `bot_worth`, `bot_on_roll`, `bot_negate`… | `bot_value`, `bot_likes`, `bot_should_use`, `bot_reroll` |
 | Окна | `hint`, `action`, `group` и `shelf` (место в энциклопедии) | `action` |
 | Показ на поле | `show_data` — данные; сам показ — класс в `scripts/fx/` | анимации героя |
 
@@ -73,7 +73,7 @@
 
 1. Игрок нажимает кнопку, или ходит ИИ, или автотест, или приходит команда по сети. Всё это превращается в `do_command({"c": "turn", "p": idx})` и записывается в журнал решений.
 2. `game_board.gd` готовит экран (кнопки, таймер) и зовёт `TurnRules.play`:
-   пропуск хода → бросок (`DiceRules`: Фатих, потом остановка «Идти» / Подкова / Книга / Дракон) → окно ответа соперника на выпавшее число (`ReactionRules.roll_window`: Сфера, Корона) → шаг (`MoveRules`: портал, «Сторожевой пёс», ловушки, артефакт с кубка). Чудище и эффект клетки ходящего ждут конца хода (`monster_pending`, `cell_pending`).
+   пропуск хода (перед ним вопрос «Сломанного щита»: `own_skip`, `GameState.skip_lifted`) → бросок (`DiceRules`: Фатих, потом остановка «Идти» / артефакт на бросок) → окно ответа соперника на выпавшее число (`ReactionRules.roll_window`: Сфера, Корона) → шаг (`MoveRules`: портал, «Сторожевой пёс», ловушки, артефакт с кубка). Чудище и эффект клетки ходящего ждут конца хода (`monster_pending`, `cell_pending`).
 3. Игрок после шага может сыграть артефакт или силу героя (`ArtifactRules.use`, `HeroRules.activate`), потом команда `end`.
 4. `TurnRules.finish`: отложенная атака чудища и эффект клетки (они могут снова двигать героев; с этого момента `turn_ending` и всё срабатывает сразу), сброс одноходовых эффектов, ход переходит к сопернику.
 5. Если игроку нужно ответить (выбор клетки, реакция), правила зовут `ctx.view.ask(...)`: экран покажет окно, ИИ ответит сам, по сети придёт ответ соперника, при повторе возьмётся из записи.

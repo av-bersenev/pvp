@@ -60,7 +60,7 @@ static func artifact_negated(ctx: RulesContext, actor_idx: int, aid: String, cho
 		return false
 	opts.append({"label": I18n.t("react.pass"), "value": "__pass__"})
 
-	var ans = await ctx.view.ask({"kind": "reaction"}, I18n.t("react.title") % victim.display_name(),
+	var ans = await ctx.view.ask({"kind": "reaction", "against": aid}, I18n.t("react.title") % victim.display_name(),
 		I18n.t("react.art_desc") % [ctx.state.players[actor_idx].display_name(), aname], opts, victim_idx)
 	if ans == "black_king_rod" or ans == "hero_shield":
 		ArtifactRules.consume(ctx, victim_idx, ans)

@@ -29,9 +29,9 @@ func on_roll(ctx: RulesContext, idx: int, roll: TurnRoll) -> void:
 	await ctx.view.relic(id, idx, {"raw": roll.raw, "bonus": BONUS, "total": roll.total(p), "mod": p.dice_modifier})
 
 # Две клетки пригодятся всегда, поэтому ждём хорошей клетки; если этим ходом уже портал — играем, лишь бы не во вред
-func bot_on_roll(board: Node, who: int, raw: int, bonus: int) -> bool:
+func bot_on_roll(board: Node, who: int, roll: TurnRoll) -> bool:
 	var p: PlayerState = board.players[who]
-	var now: int = maxi(0, raw + bonus + p.dice_modifier)
+	var now: int = roll.total(p)
 	var gain: float = BotAI.roll_value(board, who, now + BONUS) - BotAI.roll_value(board, who, now)
 	if p.step + now >= GameData.PORTAL_FROM:
 		return gain > 0.0

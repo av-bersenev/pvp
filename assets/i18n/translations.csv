@@ -61,23 +61,23 @@ The hero reaches 33, is carried to 34 and walks the remaining steps. The step on
 Fireball and Horseshoe work only on the Mountain: they are lost beyond the Portal."
 rules.3.title,3. Порядок хода,3. Turn order
 rules.3.subtitle,Что происходит по очереди,"What happens, step by step"
-rules.3.desc,"1. Пропуск хода: если он есть, счётчик уменьшается и ход переходит сопернику.
+rules.3.desc,"1. Пропуск хода: если он есть, счётчик уменьшается и ход переходит сопернику. Сломанный щит отменяет один пропуск.
 2. Подготовка: сила героя и артефакты «в свой ход». Огненный шар и Подкова есть у каждого с начала партии.
-3. Бросок кубика, модификаторы (+1, −1). Меньше нуля не бывает. Увидев число, нажмите «ИДТИ» или сыграйте Подкову, Книгу заклинаний или Двойного дракона.
+3. Бросок кубика, модификаторы (+1, −1). Меньше нуля не бывает. Увидев число, нажмите «ИДТИ» или сыграйте Подкову, Книгу заклинаний, Двойного дракона, Перо гарпии или Страницу заклинаний.
 4. Ответ соперника на бросок (Сфера безмолвия, Корона власти).
-5. Движение вперёд. Ловушки срабатывают сразу, артефакт с кубка выдаётся сразу.
+5. Движение вперёд. Ловушки срабатывают сразу; артефакт с кубка и мини-артефакт из мешка выдаются сразу.
 6. Можно ещё сыграть артефакты и уйти с плохой клетки.
-7. «ЗАВЕРШИТЬ ХОД»: срабатывает клетка, на которой стоит герой.","1. Skipped turn: if you have one, the counter goes down and play passes to the opponent.
+7. «ЗАВЕРШИТЬ ХОД»: срабатывает клетка, на которой стоит герой.","1. Skipped turn: if you have one, the counter goes down and play passes to the opponent. A Broken Shield cancels one skip.
 2. Preparation: hero power and “Your Turn” artifacts. Everyone starts with a Fireball and a Horseshoe.
-3. Roll the die, then modifiers (+1, −1). Never below zero. Once you see the number, press “GO” or play the Horseshoe, Spellbook or Double Dragon.
+3. Roll the die, then modifiers (+1, −1). Never below zero. Once you see the number, press “GO” or play the Horseshoe, Spellbook, Double Dragon, Harpy Feather or Spell Page.
 4. The opponent's answer to the roll (Sphere of Silence, Crown of Power).
-5. Move forward. Traps trigger at once, a cup gives its artifact at once.
+5. Move forward. Traps trigger at once; a cup gives its artifact and a pouch its mini artifact at once.
 6. You may still play artifacts and leave a bad cell.
 7. “END TURN”: the cell your hero stands on takes effect."
 rules.4.title,4. Особые клетки и чудища,4. Special cells and monsters
 rules.4.subtitle,"Эффект только там, где остановился",Effects apply only where you stop
-rules.4.desc,"Эффект срабатывает на клетке остановки, а не при пролёте. В свой ход он ждёт нажатия «ЗАВЕРШИТЬ ХОД», у соперника срабатывает сразу. Бывают: телепорты, пропуск хода, отбрасывание противника на 4 клетки назад, поединок на кубиках и награда-артефакт.
-В логове чудища (клетки 44–47, 66–69, 81–86) нападение происходит при каждой остановке: герой пропускает 2 или 3 хода. Исключение — Король Бездны: он бьёт один раз за пребывание в логове и снова нападёт, только если вы выйдете за клетки 81–86 и вернётесь. Тап по любой клетке на поле покажет её эффект.","An effect triggers on the cell where you stop, not when passing over it. On your own turn it waits for “END TURN”; for the opponent it triggers at once. There are teleports, skipped turns, pushing the opponent back 4 cells, dice duels and artifact rewards.
+rules.4.desc,"Эффект срабатывает на клетке остановки, а не при пролёте. В свой ход он ждёт нажатия «ЗАВЕРШИТЬ ХОД», у соперника срабатывает сразу. Бывают: телепорты, пропуск хода, отбрасывание противника на 4 клетки назад, поединок на кубиках и награды: артефакт с кубка и мини-артефакт из мешка.
+В логове чудища (клетки 44–47, 66–69, 81–86) нападение происходит при каждой остановке: герой пропускает 2 или 3 хода. Исключение — Король Бездны: он бьёт один раз за пребывание в логове и снова нападёт, только если вы выйдете за клетки 81–86 и вернётесь. Тап по любой клетке на поле покажет её эффект.","An effect triggers on the cell where you stop, not when passing over it. On your own turn it waits for “END TURN”; for the opponent it triggers at once. There are teleports, skipped turns, pushing the opponent back 4 cells, dice duels and rewards: an artifact from a cup and a mini artifact from a pouch.
 In a monster lair (cells 44–47, 66–69, 81–86) the monster attacks on every stop: the hero skips 2 or 3 turns. The exception is the Abyss King: he strikes once per stay in his lair and attacks again only if you leave cells 81–86 and come back. Tap any cell on the board to see its effect."
 rules.5.title,5. Реакции и Щит героя,5. Reactions and Hero's Shield
 rules.5.subtitle,Ответ в чужой ход,Answering on the opponent's turn
@@ -207,7 +207,6 @@ log.roar,Яростный рёв! %s отталкивает %s на клетку
 choice.bones,Бросить кости (%d/2),Roll the Bones (%d/2)
 choice.skeleton_cell,Выберите клетку для скелета:,Choose a cell for a skeleton:
 log.skeletons,Скайрон призвал скелетов на клетки %d и %d!,Skairon summoned skeletons on cells %d and %d!
-log.spellbook,Книга заклинаний: %s перебрасывает %d → %d,Spellbook: %s rerolls %d → %d
 log.double,Двойной дракон: бросок %s удвоен до %d,Double Dragon: %s's roll is doubled to %d
 modal.mod_note, (с учётом %+d), (with %+d)
 modal.force_reroll,Заставить перебросить (ост: %d),Force a reroll (left: %d)
@@ -580,3 +579,32 @@ roll.bonus,+%d → %d,+%d → %d
 log.horseshoe,Подкова: %s прибавляет %d — идёт на %d,Horseshoe: %s adds %d and goes %d
 log.kit_gone,%s за порталом — больше не действуют: %s,%s is beyond the Portal — no longer usable: %s
 tag.kit,До портала,Before the Portal
+draft.mini_title,Клетка %d — Мини-артефакт (%s),Cell %d — Mini artifact (%s)
+block.on_skip, [предложится в начале пропускаемого хода], [will be offered at the start of a skipped turn]
+artifact.timing.own_skip,При пропуске хода,When you skip a turn
+artifact.slingshot.name,Рогатка,Slingshot
+artifact.slingshot.desc,Отбрось противника на 1 клетку назад.,Knock the opponent back 1 cell.
+artifact.spell_page.name,Страница заклинаний,Spell Page
+artifact.spell_page.desc,После своего броска: перебрось кубик. Новый результат обязателен.,After your roll: reroll the die. The new result stands.
+artifact.rusty_dagger.name,Ржавый кинжал,Rusty Dagger
+artifact.rusty_dagger.desc,Передвинь своего героя на 1 клетку вперёд.,Move your hero 1 cell forward.
+artifact.harpy_feather.name,Перо гарпии,Harpy Feather
+artifact.harpy_feather.desc,После своего броска: прибавь 1 к результату или вычти 1.,After your roll: add 1 to the result or subtract 1.
+artifact.broken_shield.name,Сломанный щит,Broken Shield
+artifact.broken_shield.desc,В начале пропускаемого хода: отмени один пропуск и сразу ходи.,At the start of a skipped turn: cancel one skip and move at once.
+note.dagger,Встанешь на клетку %d,You will land on cell %d
+roll.malus,−%d → %d,−%d → %d
+log.art_reroll,%s: %s перебрасывает %d → %d,%s: %s rerolls %d → %d
+log.feather,%s: %s меняет бросок на %s — идёт на %d,%s: %s changes the roll by %s and goes %d
+log.broken_shield,%s: %s отменяет пропуск и ходит!,%s: %s cancels the skip and moves!
+skip.title,%s пропускает ход,%s skips a turn
+skip.desc,Можно отменить его и сразу бросить кубик. Пропусков: %d,You may cancel it and roll at once. Skips: %d
+skip.use,Отменить пропуск,Cancel the skip
+skip.pass,ПРОПУСТИТЬ,SKIP
+tag.mini,Мини,Mini
+tag.skip,При пропуске хода,On a skipped turn
+cell.mini,"Мешок: выбор одного из пяти мини-артефактов, при каждой остановке.","Pouch: choose one of the five mini artifacts, every time you stop here."
+enc.group.mini,Мини-артефакты (клетки с мешком),Mini artifacts (pouch cells)
+enc.mini_title,Мешок,Pouch
+enc.mini_subtitle,Мини-артефакт на выбор,A mini artifact of your choice
+enc.mini_desc,"Левая ветка: клетки 11 и 17. Правая: 9 и 15. Каждая остановка даёт один из пяти мини-артефактов, одинаковые можно копить. За порталом они остаются.","Left branch: cells 11 and 17. Right branch: 9 and 15. Every stop gives one of the five mini artifacts; you may hold several of the same kind. You keep them beyond the Portal."

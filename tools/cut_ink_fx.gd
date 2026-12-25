@@ -5,7 +5,7 @@ extends SceneTree
 
 const SRC: String = "res://assets/incoming/23.12.2026/InkFX/BattleWords/art/"
 const OUT: String = "res://assets/art/fx/ink_words/"
-const WHOLE: Array[String] = ["lose_turn", "shield", "forward", "back"] # «+1 ход» в игре не бывает, «оглушение» скрыло бы число пропусков
+const WHOLE: Array[String] = ["lose_turn", "shield", "forward", "back", "extra_turn"] # «оглушение» не берём: оно скрыло бы число пропусков
 const PARTS: Dictionary = {
 	"good_crest": ["forward", Rect2i(190, 4, 262, 58)],
 	"good_base": ["forward", Rect2i(166, 253, 354, 66)],

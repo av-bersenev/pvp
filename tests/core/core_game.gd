@@ -75,7 +75,7 @@ func check() -> Array:
 	var bad: Array = []
 	var seen: Dictionary = {}
 	for aid in state.available_artifacts + p0.artifacts + p1.artifacts:
-		if GameData.is_kit(aid): # есть у обоих игроков
+		if not GameData.in_pool(aid): # «Шар» и «Подкова» есть у обоих, мини-артефакты повторяются
 			continue
 		if seen.has(aid):
 			bad.append("артефакт в двух местах: " + aid)
@@ -86,6 +86,9 @@ func check() -> Array:
 			bad.append("клетка вне маршрута: %d" % p.step)
 		if p.skip_turns < 0 or p.hero_uses < 0:
 			bad.append("отрицательный счётчик у игрока %d" % i)
+		for aid in GameData.mini_ids():
+			if aid in state.available_artifacts:
+				bad.append("мини-артефакт в пуле: " + aid)
 		for aid in GameData.kit_ids():
 			if p.artifacts.count(aid) > 1 or aid in state.available_artifacts or (aid in p.artifacts and p.step >= GameData.PORTAL_TO):
 				bad.append("лишний артефакт Горы у игрока %d: %s" % [i, aid])
@@ -100,6 +103,6 @@ func check() -> Array:
 		cells[key] = true
 	if state.game_over != (p0.step == GameData.FINISH_STEP or p1.step == GameData.FINISH_STEP) or (state.game_over and view.winner < 0):
 		bad.append("конец партии и финиш не совпадают")
-	if state.linked or not state.move_effect.is_empty() or state.roll_walk or state.turn_ending and not state.game_over:
+	if state.linked or not state.move_effect.is_empty() or state.roll_walk or state.skip_lifted or state.turn_ending and not state.game_over:
 		bad.append("после хода остался временный флаг")
 	return bad

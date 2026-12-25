@@ -2,12 +2,15 @@ class_name RollStop
 extends RefCounted
 # Остановка после своего броска (DiceRules.stop): главная кнопка становится «ИДТИ НА N», над лентой событий — артефакты,
 # которые можно сыграть на это число, на карте подсвечены клетки, куда каждый вариант приведёт. Для правил это обычный
-# вопрос партии: ответ — DiceRules.GO или id артефакта, он попадает в запись и по сети.
+# вопрос партии: ответ — DiceRules.GO, id артефакта или «id:вариант» («Перо гарпии»), он попадает в запись и по сети.
+# Так же выглядит вопрос перед пропуском хода («Сломанный щит», TurnRules): кнопка «ПРОПУСТИТЬ», на плашке — щит.
+# Последний вариант в списке — всегда отказ от артефактов, он на главной кнопке.
 
 var board: Node2D # game_board.gd
 var is_open: bool = false
 var plate: PanelContainer
 var _steps: int = 0
+var _refusal: String = DiceRules.GO # ответ главной кнопки
 
 func _init(p_board: Node2D) -> void:
 	board = p_board
@@ -19,20 +22,21 @@ func ask(title: String, desc: String, options: Array, who: int, about: Dictionar
 		return board.ai_player.bot_answer(about, title, options, who)
 	if board._is_ai_player(who):
 		var ai_value: Variant = board.ai_player.bot_answer(about, title, options, who)
-		if not (ai_value is String and ai_value == DiceRules.GO):
+		if not (ai_value is String and ai_value == str(options.back()["value"])):
 			await board.ai_player.pause()
 		return ai_value
 	if board.timer.timed_out and who == board.current_turn: # время хода вышло: артефакты не тратятся
-		return DiceRules.GO
+		return options.back()["value"]
 
 	board.player_info.close()
 	board.cell_hints.close()
 	board._modal_who = who
-	board.timer.answer_on_timeout = func() -> Variant: return DiceRules.GO
+	_refusal = str(options.back()["value"])
+	board.timer.answer_on_timeout = func() -> Variant: return _refusal
 	board.timer.start_reaction_timer()
 	board.is_modal_open = true
 	is_open = true
-	_steps = int(options.back()["cells"])
+	_steps = int(options.back().get("cells", 0))
 	_show(title, desc, options, who)
 	_mark_cells(options, who)
 	refresh_button()
@@ -44,15 +48,17 @@ func ask(title: String, desc: String, options: Array, who: int, about: Dictionar
 	board._modal_who = -1
 	board.turn_screen.set_buttons_disabled(true)
 	board.turn_screen.refresh_texts()
+	if _refusal != DiceRules.GO and chosen is String and chosen != _refusal: # пропуск отменяют: сейчас будет бросок
+		board.hud.set_roll_text(I18n.t("hud.roll"))
 	return chosen
 
 func go() -> void:
-	board._modal_selected.emit(DiceRules.GO)
+	board._modal_selected.emit(_refusal)
 
 # Главная кнопка на время остановки. Зовёт и смена языка
 func refresh_button() -> void:
 	board.hud.set_roll_mode(true)
-	board.hud.set_roll_text(I18n.t("roll.go") % _steps)
+	board.hud.set_roll_text(I18n.t("roll.go") % _steps if _refusal == DiceRules.GO else I18n.t("skip.pass"))
 	board.roll_button.disabled = false
 
 # Нажали «Инвентарь»: играть сейчас можно только то, что на плашке
@@ -68,7 +74,7 @@ func _mark_cells(options: Array, who: int) -> void:
 	var p: PlayerState = board.players[who]
 	var items: Array = []
 	for o in options:
-		var steps: int = int(o["cells"])
+		var steps: int = int(o.get("cells", 0))
 		if steps <= 0: # новое число заранее не известно; на месте отмечать нечего
 			continue
 		var cell: int = board._resolve_destination(who, p.step + steps)["step"]
@@ -89,22 +95,26 @@ func _show(title: String, desc: String, options: Array, who: int) -> void:
 		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		lbl.custom_minimum_size.x = 940
 		vb.add_child(lbl)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 14)
-	vb.add_child(row)
+	var cards: int = options.size() - 1
+	var grid := GridContainer.new()
+	grid.columns = cards if cards <= 4 else 3 # больше четырёх в ряд не читаются
+	grid.add_theme_constant_override("h_separation", 14)
+	grid.add_theme_constant_override("v_separation", 14)
+	vb.add_child(grid)
 	for o in options:
-		if o["value"] != DiceRules.GO:
-			row.add_child(_card(str(o["value"]), str(o["label"]), who, options.size() > 3))
+		if o["value"] != _refusal:
+			grid.add_child(_card(str(o["value"]), str(o["label"]), who, cards > 2))
 	board.hud_layer.add_child(plate)
 	_place.call_deferred()
 	plate.resized.connect(_place)
 
 # Кнопка артефакта: картинка, что он сделает с числом, название. Три карточки в ряд узкие: в них картинка сверху
-func _card(aid: String, label: String, who: int, narrow: bool) -> Button:
+func _card(value: String, label: String, who: int, narrow: bool) -> Button:
+	var aid: String = DiceRules.artifact_of(value)
 	var btn := UITheme.make_button("", "stone", 28, 224.0 if narrow else 132.0)
 	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn.set_meta("artifact", aid)
-	btn.pressed.connect(board.modal.answer.bind(aid))
+	btn.pressed.connect(board.modal.answer.bind(value))
 	var box: BoxContainer = VBoxContainer.new() if narrow else HBoxContainer.new()
 	box.add_theme_constant_override("separation", 4 if narrow else 12)
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE

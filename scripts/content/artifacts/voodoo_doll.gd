@@ -17,9 +17,9 @@ func apply(ctx: RulesContext, idx: int, _picked: Dictionary) -> void:
 	print("Кукла Вуду: %s не сможет играть артефакты в свой следующий ход" % opp.display_name())
 	await ctx.view.relic(id, idx)
 
-# запрет бьёт только по тому, у кого есть что играть; ради одних «Шара» и «Подковы» куклу не тратим
+# запрет бьёт только по тому, у кого есть что играть; ради «Шара», «Подковы» и мини-артефактов куклу не тратим
 func bot_worth(board: Node, idx: int) -> bool:
-	return board.players[1 - idx].artifacts.any(func(aid): return not GameData.is_kit(aid))
+	return board.players[1 - idx].artifacts.any(GameData.in_pool)
 
 func hint(state: GameState, idx: int) -> String:
 	return I18n.t("note.voodoo") % state.players[1 - idx].artifacts.size()
