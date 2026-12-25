@@ -7,6 +7,7 @@ var board: Node2D # game_board.gd
 var overlay: ColorRect
 var title: Label
 var desc: Label
+var time_label: Label # сколько длилась партия
 var header: Label # «ПОБЕДА» / «ПОРАЖЕНИЕ»
 var again_button: Button
 var portrait: TextureRect
@@ -46,6 +47,10 @@ func build() -> void:
 	desc = UITheme.make_label("", 28, UITheme.PARCHMENT_DARK)
 	desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(desc)
+	time_label = UITheme.make_label("", 28, UITheme.PARCHMENT_DARK)
+	time_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	time_label.visible = false
+	vb.add_child(time_label)
 
 	var card := PanelContainer.new()
 	card.add_theme_stylebox_override("panel", UITheme.card_style())
@@ -84,6 +89,9 @@ func show(p: PlayerState, note: String = "") -> void:
 	desc.text = I18n.t("victory.desc") % [p.step, board.turn_count, board._turns_word(board.turn_count)]
 	if not note.is_empty():
 		desc.text = note # победа по неявке: «достиг клетки…» к ней не подходит, клетки видны в таблице
+	var minutes: int = board.clock.minutes()
+	time_label.visible = minutes > 0
+	time_label.text = I18n.t("victory.time") % minutes
 	_fill_stats()
 	overlay.visible = not board._fast_mode()
 

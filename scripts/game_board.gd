@@ -85,6 +85,7 @@ var timer := TurnTimer.new(self) # время на ход и на ответ
 # Ход партии: драфт, сохранение, повтор, сеть, ИИ, автотест
 var draft := MatchDraft.new(self) # выбор героев
 var saves := MatchSave.new(self) # сохранение партии
+var clock := MatchClock.new(self) # сколько партия длится в жизни
 var replayer := MatchReplay.new(self) # повтор партии по записи
 var online := OnlineMatch.new(self) # партия по сети
 var ai_player := AiPlayer.new(self) # ход и ответы ИИ
@@ -349,6 +350,7 @@ func start_new_game(auto_draft: bool = false) -> void:
 	event_log.clear()
 	_reset_match_stats()
 	_reset_turn_state()
+	clock.reset()
 	onboarding.reset()
 	feed.recent_events.clear()
 	feed.refresh()
@@ -674,6 +676,7 @@ static func _turns_word(n: int) -> String:
 func _process(delta: float) -> void:
 	onboarding.layout()
 	timer.tick(delta)
+	clock.tick()
 	if pause_button != null:
 		pause_button.disabled = pause_menu.blocked()
 	if results_button != null:

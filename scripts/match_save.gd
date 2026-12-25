@@ -38,6 +38,8 @@ func to_dict() -> Dictionary:
 	d["rng_choices"] = board.rng_choices.state_text()
 	d["auto_draft"] = board._auto_draft
 	d["decisions"] = board.decision_log.entries.duplicate(true) if board.decision_log.complete else null
+	if board.clock.total() >= 1.0: # ключ только когда есть что писать: вид старых сохранений не меняется
+		d["play_time"] = board.clock.to_list()
 	d["recent_events"] = board.feed.recent_events.slice(maxi(0, board.feed.recent_events.size() - RECENT_SAVED)).duplicate(true)
 	return d
 
@@ -76,6 +78,8 @@ func restore(d: Dictionary) -> void:
 		board._spawn_trap(int(t["step"]), int(t["owner_idx"]), str(t["type"]))
 	board._reset_turn_state()
 	board.state.apply_dict(d) # остальное состояние: пул, ход и его фаза, счётчики, журнал баланса
+	var play_time: Variant = d.get("play_time", [])
+	board.clock.from_list(play_time if play_time is Array else [], board.turn_count)
 	board.feed.recent_events.clear()
 	for e in d.get("recent_events", []):
 		board.feed.recent_events.append({"turn": int(e.get("turn", 0)), "text": str(e.get("text", ""))})

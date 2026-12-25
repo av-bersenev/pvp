@@ -21,6 +21,7 @@ static func play(ctx: RulesContext, idx: int, skip_announced: bool) -> int:
 
 	if p.skip_turns > 0:
 		p.skip_turns -= 1
+		ctx.stat("turn_skipped")
 		state.skipped_turn = true
 		if not skip_announced:
 			ctx.view.event(I18n.t("log.skipped") % [p.display_name(), p.skip_turns])

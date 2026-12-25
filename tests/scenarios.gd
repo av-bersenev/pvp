@@ -3181,6 +3181,52 @@ func _t_victory_screen() -> void:
 	board.victory.show(p0)
 	_check(board.victory.header.text == "ПОБЕДА" and board.victory.desc.text == "Достиг клетки 90 за 25 ходов", "шапка итогов")
 	_check([1, 3, 11, 34].map(board._turns_word) == ["ход", "хода", "ходов", "хода"], "склонение слова «ход»")
+	_check(not board.victory.time_label.visible, "часы без окна стоят: длины партии на экране нет")
+	board.clock.reset() # от старого сохранения выше осталась пометка «начало не учтено»
+	board.clock.choosing = 30.0
+	board.clock.thinking = 600.0
+	board.clock.showing = 215.0
+	board.victory.show(p0)
+	_check(board.victory.time_label.visible and board.victory.time_label.text == "Партия длилась 14 мин", "длина партии на экране победы")
+	_check(board.clock.summary() == "Длина партии: 14:05 (выбор 0:30, раздумья 10:00, показ 3:35), ходов 25", "длина партии в журнале: %s" % board.clock.summary())
+	var hash_was: String = board.state_hash()
+	var timed: Array = JSON.parse_string(JSON.stringify(board.saves.to_dict()))["play_time"]
+	board.clock.reset()
+	_check(board.state_hash() == hash_was and not board.saves.to_dict().has("play_time"), "длина партии не входит в отпечаток, пустая не пишется")
+	board.clock.from_list(timed, 25)
+	_check(board.clock.minutes() == 14, "длина партии пережила сохранение")
+	board.clock.from_list([], 25)
+	board.clock.thinking = 60.0
+	board.victory.show(p0)
+	_check(not board.victory.time_label.visible, "начало партии прошло без часов: длину не показываем")
+	board.clock.reset()
+	RunMode.allow("timer")
+	board._in_draft = true
+	board.game_over = false
+	var auto_was: bool = board.is_auto_test
+	board.is_auto_test = false
+	board.clock.tick()
+	OS.delay_msec(30)
+	board.clock.tick()
+	_check(board.clock.choosing > 0.02 and board.clock.thinking == 0.0, "выбор героев считается отдельно")
+	board._in_draft = false
+	var chosen: float = board.clock.choosing
+	board.is_busy = true
+	OS.delay_msec(30)
+	board.clock.tick()
+	board.is_busy = false
+	OS.delay_msec(30)
+	board.clock.tick()
+	_check(board.clock.choosing == chosen and board.clock.showing > 0.02 and board.clock.thinking > 0.02, "показ и раздумья считаются отдельно")
+	board.pause_menu.is_open = true
+	var before: float = board.clock.total()
+	OS.delay_msec(30)
+	board.clock.tick()
+	board.pause_menu.is_open = false
+	_check(board.clock.total() == before, "меню паузы время партии не тратит")
+	board.is_auto_test = auto_was
+	RunMode.allow("timer", false)
+	board.clock.reset()
 	var cells: Array = board.victory.stats_grid.get_children().map(func(c): return c.text)
 	var at: int = cells.find("Выиграно поединков")
 	_check(cells.size() == 30 and at > 0 and cells[at + 1] == "3" and cells[at + 2] == "7", "таблица: 9 строк по двум игрокам")

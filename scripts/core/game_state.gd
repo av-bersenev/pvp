@@ -13,7 +13,7 @@ enum TurnPhase { PRE_ROLL, POST_MOVE } # до броска / после движ
 
 # Данные, зависящие от устройства или от способа игры: в отпечаток партии (его сверяют две копии игры
 # по сети) они не входят
-const HASH_EXCLUDED: Array[String] = ["rng_choices", "recent_events", "decisions", "ai_difficulty", "fate"]
+const HASH_EXCLUDED: Array[String] = ["rng_choices", "recent_events", "decisions", "ai_difficulty", "fate", "play_time"]
 
 var players: Array[PlayerState] = []
 var available_artifacts: Array[String] = [] # каждый артефакт существует в одном экземпляре на партию

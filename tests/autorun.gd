@@ -121,7 +121,8 @@ func _merge(files: PackedStringArray) -> void:
 			total_stats[key] = int(total_stats.get(key, 0)) + int(data["stats"][key])
 		for r in data["records"]: # числа из JSON — float
 			r["turns"] = int(r["turns"])
-			r["winner"] = int(r["winner"])
+			for key in ["winner", "skipped", "portal_first", "choice_turns"]:
+				r[key] = int(r[key])
 			records.append(r)
 	_report(games, finished)
 
@@ -228,12 +229,39 @@ func _record_game(board: Node) -> void:
 	for i in 2:
 		if board.players[i].step >= max_index:
 			winner = i
+	var first: int = -1 # кто первым прошёл портал
+	for i in 2:
+		if board.play_stats.has("portal_first:%d" % i):
+			first = i
 	records.append({
 		"turns": board.turn_count,
+		"skipped": int(board.play_stats.get("turn_skipped", 0)),
+		"portal_first": first,
+		"choice_turns": _choice_turns(board.decision_log.entries),
 		"winner": winner,
 		"heroes": [board.players[0].hero_id, board.players[1].hero_id],
 		"log": board.event_log.duplicate(true),
 	})
+
+# В скольких ходах ходящий что-то выбирал, кроме «Бросить» и «Завершить ход»: сыграл артефакт или силу, ответил на вопрос.
+# Ходы идут по очереди, поэтому k-й «turn» принадлежит игроку k % 2; после «end» действия относятся уже к следующему ходу.
+func _choice_turns(entries: Array) -> int:
+	var turns: Dictionary = {}
+	var k: int = -1
+	var ended: bool = true
+	for e in entries:
+		if e.has("c"):
+			match str(e["c"]):
+				"turn":
+					k += 1
+					ended = false
+				"end":
+					ended = true
+				_:
+					turns[k + 1 if ended or int(e["p"]) != k % 2 else k] = true
+		elif k >= 0 and int(e["p"]) == ((k + 1) % 2 if ended else k % 2):
+			turns[k + 1 if ended else k] = true
+	return turns.size()
 
 func _pct(a: int, b: int) -> String:
 	return "—" if b == 0 else "%.1f%%" % (100.0 * a / b)
@@ -263,8 +291,18 @@ func _print_balance() -> void:
 	var min_t: int = 1 << 30
 	var max_t: int = 0
 	var wins: Array[int] = [0, 0]
+	var skipped: int = 0
+	var choices: int = 0
+	var leaders: int = 0
+	var leader_wins: int = 0
 	for r in records:
 		sum_t += r["turns"]
+		skipped += r["skipped"]
+		choices += r["choice_turns"]
+		if r["portal_first"] >= 0:
+			leaders += 1
+			if r["winner"] == r["portal_first"]:
+				leader_wins += 1
 		min_t = mini(min_t, r["turns"])
 		max_t = maxi(max_t, r["turns"])
 		if r["winner"] >= 0:
@@ -276,6 +314,9 @@ func _print_balance() -> void:
 		["длительность, ходов: макс", max_t],
 		["победы 1-го игрока (ходит первым)", "%d (%s)" % [wins[0], _pct(wins[0], n)]],
 		["победы 2-го игрока", "%d (%s)" % [wins[1], _pct(wins[1], n)]],
+		["победы первого у портала", "%d (%s)" % [leader_wins, _pct(leader_wins, leaders)]],
+		["пропущено ходов за партию", "%.1f (%s)" % [float(skipped) / n, _pct(skipped, sum_t)]],
+		["ходов, где ходящий что-то выбирал", "%.1f (%s)" % [float(choices) / n, _pct(choices, sum_t)]],
 	], [38, 16])
 
 	# Герои

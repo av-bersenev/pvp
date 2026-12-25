@@ -35,6 +35,7 @@
 | `hero_panel`, `cards`, `player_info` | `ui/hero_panel.gd`, `player_cards.gd`, `player_info.gd` | Инвентарь и портреты; карточки игроков; просмотр чужого инвентаря (`InventoryPanel`) |
 | `feed`, `cell_hints`, `onboarding`, `pause_menu`, `victory`, `intro`, `timer` | `ui/event_feed.gd`, `cell_hints.gd`, `onboarding.gd`, `pause_menu.gd`, `victory_screen.gd`, `match_intro.gd`, `turn_timer.gd` | Лента, подсказки, обучение, меню, итоги, вступление, время на ход |
 | `draft`, `saves`, `replayer`, `online` | `ui/match_draft.gd`, `match_save.gd`, `decisions/match_replay.gd`, `net/online_match.gd` | Выбор героев, сохранение, повтор, партия по сети |
+| `clock` | `match_clock.gd` | Сколько партия длится в жизни: выбор, раздумья, показ. Правила и отпечаток партии от него не зависят |
 | `ai_player`, `autotest` | `ai/ai_player.gd`, `ai/auto_test.gd` | Ход и ответы ИИ; автотест |
 
 Фишка на карте (`PlayerToken`: картинка, герой, точки маршрута) отделена от данных игрока: в `PlayerState` на неё только ссылка `token`, правила её не читают.

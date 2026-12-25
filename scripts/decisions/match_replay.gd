@@ -96,6 +96,7 @@ func replay_record(record: Dictionary) -> bool:
 func go_live() -> void:
 	board.replay = null
 	live = true
+	board.clock.partial = true # сколько шла партия до возвращения, здесь неизвестно
 	Engine.time_scale = _speed
 	board.online.show_rejoin_cover(false)
 	if not board.net.forfeit_entry().is_empty(): # партия, пока нас не было, закончилась неявкой или сдачей

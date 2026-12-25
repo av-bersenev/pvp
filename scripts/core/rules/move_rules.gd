@@ -113,6 +113,8 @@ static func move_player_body(ctx: RulesContext, player_idx: int, new_step: int, 
 		await ctx.view.portal_out(player_idx)
 		ctx.view.event(I18n.t("log.portal") % [p.display_name(), GameData.PORTAL_TO])
 		print("Портал: %s (%d -> %d)" % [p.display_name(), GameData.PORTAL_FROM, GameData.PORTAL_TO])
+		if not ctx.play_stats.has("portal"): # кто первым дошёл до портала: показатель баланса
+			ctx.stat("portal_first:%d" % player_idx)
 		ctx.stat("portal")
 		await ctx.view.delay(0.5)
 		ctx.view.camera_to_dungeon(player_idx)

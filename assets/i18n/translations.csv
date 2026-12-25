@@ -280,6 +280,7 @@ victory.menu,В главное меню,Main Menu
 victory.board,Посмотреть поле,View Board
 victory.lose,ПОРАЖЕНИЕ,DEFEAT
 victory.desc,Достиг клетки %d за %d %s,Reached cell %d in %d %s
+victory.time,Партия длилась %d мин,Match length: %d min
 plural.turn.one,ход,turn
 plural.turn.few,хода,turns
 plural.turn.many,ходов,turns
