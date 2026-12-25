@@ -39,6 +39,7 @@ func walk(p: PlayerState, from_step: int, to_step: int) -> void:
 const EFFECTS: Dictionary = {
 	"sword_of_honor": preload("res://scripts/sword_fx.gd"), "diamond_arrow": preload("res://scripts/arrow_fx.gd"),
 	"lords_mark": preload("res://scripts/mark_fx.gd"), "portal_scroll": preload("res://scripts/scroll_fx.gd"),
+	"fireball": preload("res://scripts/fx/fireball_fx.gd"),
 }
 
 func by_artifact(effect_id: String, player_idx: int, from_step: int, to_step: int) -> void:
@@ -46,6 +47,32 @@ func by_artifact(effect_id: String, player_idx: int, from_step: int, to_step: in
 		await EFFECTS[effect_id].carry(board, board.players[player_idx], from_step, to_step)
 	else:
 		await walk(board.players[player_idx], from_step, to_step)
+
+# Герой проходит путь внутри показа артефакта за seconds секунд, каждый по-своему: бегом, полётом, дымом Джейн, прыжком
+# Лжеричарда VII. Дым и прыжок короче бега: герой ждёт и приходит на место в тот же миг. pace — скорость листа бега
+func carried(p: PlayerState, from_step: int, to_step: int, seconds: float, pace: float = 1.0) -> void:
+	var actor: HeroActor = p.token.actor
+	if actor.has_blink_move():
+		await _hold_until(seconds - actor.blink_out_time())
+		await blink(p, to_step)
+		return
+	if actor.has_leap_move():
+		await _hold_until(seconds - leap_time(to_step - from_step))
+		await leap(p, from_step, to_step)
+		return
+	actor.play_run()
+	actor.set_run_speed(pace)
+	var cells: Array[Vector2] = path(p, from_step, to_step)
+	var tween := board.create_tween()
+	for i in range(1, cells.size()):
+		tween.tween_callback(walk_step_fx.bind(p, cells[i - 1], cells[i]))
+		tween.tween_property(p.token.sprite, "global_position", cells[i] + p.token.offset, seconds / (cells.size() - 1))
+	await tween.finished
+	actor.play_idle()
+
+func _hold_until(seconds: float) -> void:
+	if seconds > 0.0:
+		await board.get_tree().create_timer(seconds).timeout
 
 # Центры клеток пути от from_step до to_step включительно
 static func path(p: PlayerState, from_step: int, to_step: int) -> Array[Vector2]:
@@ -77,6 +104,10 @@ func fly(p: PlayerState, from_step: int, to_step: int, direction: int) -> void:
 	await tween.finished
 	await p.token.actor.play_run_end()
 
+# Через сколько секунд после начала прыжка меч входит в землю
+static func leap_time(cells: int) -> float:
+	return clampf(0.55 + 0.03 * absi(cells), 0.55, 0.70)
+
 # Героический прыжок (Лжеричард VII): дуга над маршрутом прямо к целевой клетке, удар меча — в миг приземления.
 # Якорь скользит по самому маршруту (дробный индекс), поэтому карта и диорама показывают один и тот же прыжок;
 # высоту дуги даёт подъём тела актёра, тень остаётся на земле.
@@ -86,7 +117,7 @@ func leap(p: PlayerState, from_step: int, to_step: int) -> void:
 		p.token.sprite.global_position = to
 		return
 	var cells: int = absi(to_step - from_step)
-	var land: float = clampf(0.55 + 0.03 * cells, 0.55, 0.70) # миг приземления = кадр удара
+	var land: float = leap_time(cells) # миг приземления = кадр удара
 	var take_off: float = land * 0.3 # присед перед прыжком (кадры 0–1)
 	var peak: float = minf(16.0 + 3.0 * cells, 46.0)
 	if absf(to.x - p.token.sprite.global_position.x) > 0.5:

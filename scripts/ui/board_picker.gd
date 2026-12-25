@@ -5,7 +5,7 @@ extends RefCounted
 
 var board: Node2D # game_board.gd
 
-const ZONE_ZOOM: float = 1.6 # крупность камеры на зоне
+const ZONE_ZOOM: float = 1.6 # крупность камеры на зоне (кнопки «Гора» и «Подземелье»)
 
 var modal_picks_cells: bool = false # открыто окно выбора клетки на карте (обзор разрешён)
 var last_board_highlights: Array = [] # подсветка последнего выбора на карте (для тестов)
@@ -41,7 +41,7 @@ func _cell_kind(player_idx: int, cell: int, via_portal: bool) -> String:
 			danger = true
 	if danger:
 		return "danger"
-	return "reward" if via_portal or effect.has("artifact") else "normal"
+	return "reward" if (via_portal and not board.players[player_idx].portal_passed) or effect.has("artifact") else "normal"
 
 func refresh_passive_highlights() -> void:
 	board.highlight_layer.clear()
@@ -122,6 +122,7 @@ func ask(title: String, desc: String, options: Array, highlights: Array, who: in
 	board._modal_who = -1
 	board.cam.refresh_view_ui()
 	board.cam.turn_follow_on = follow_before and board.cam.turn_zoom_active
+	board.cam.rest_soon()
 
 	if chosen is String and chosen == "__list__":
 		var list: Array = options.duplicate()
@@ -149,7 +150,7 @@ func aim_at_choice(highlights: Array, who: int) -> void:
 		box = box.expand(h["pos"])
 	box = box.grow(70.0)
 	var vs := Vector2(board.board_viewport.size)
-	var zoom: float = clampf(minf(vs.x / box.size.x, vs.y / box.size.y), board.cam.fit_zoom(), board.cam.fit_zoom() * ZONE_ZOOM)
+	var zoom: float = clampf(minf(vs.x / box.size.x, vs.y / box.size.y), board.cam.fit_zoom(), board.cam.fit_zoom() * board.cam.HOME_ZOOM)
 	var center: Vector2 = board.cam.clamped_center(box.get_center(), board.cam.zone_rect(board.cam.ZONE_ALL), zoom)
 	board.cam.view_mode = board.cam.ZONE_FREE
 	board.cam.update_view_buttons()

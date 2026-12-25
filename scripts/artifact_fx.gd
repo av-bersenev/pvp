@@ -21,6 +21,7 @@ const MAX_STEP: float = 0.1 # подлагивание (загрузка лис�
 var done: bool = false
 var time: float = 0.0
 var duration: float = 1.0
+var tempo: float = PACE # скорость именно этого показа; ставится до первых вспышек
 var effect_id: String = ""
 var back: Node2D # слой под героями
 var dim: Polygon2D
@@ -73,7 +74,7 @@ func wait_end() -> void:
 func _process(delta: float) -> void:
 	if done:
 		return
-	time += minf(delta, MAX_STEP) * PACE
+	time += minf(delta, MAX_STEP) * tempo
 	while not _events.is_empty() and time >= _events[0]["t"]:
 		_events.pop_front()["call"].call()
 	_tick()
@@ -144,7 +145,7 @@ func sprite(parent: Node, file: String, width: float, pivot: Vector2, scale_k: f
 func burst(parent: Node, files: Array, count: int, frame: Vector2, pivot: Vector2, scale_k: float, seconds: float, at_pos: Vector2) -> AnimatedSprite2D:
 	var frames := SpriteFrames.new()
 	frames.set_animation_loop("default", false)
-	frames.set_animation_speed("default", count / seconds * PACE)
+	frames.set_animation_speed("default", count / seconds * tempo)
 	var shrink: float = 1.0
 	var left: int = count
 	for file in files:

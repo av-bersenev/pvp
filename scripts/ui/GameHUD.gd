@@ -12,6 +12,7 @@ signal inventory_pressed # правый портрет: свой герой
 signal roll_pressed
 signal zoom_in_pressed
 signal zoom_out_pressed
+signal whole_map_pressed
 signal hero_pressed # тап по строке хода
 signal fullscreen_changed(on: bool)
 
@@ -24,7 +25,7 @@ const BOTTOM_H: float = 264.0
 const BOTTOM_CURVE: float = 44.0 # скруглённые углы нижней панели: карта заходит под них
 const CARDS_H: float = 96.0 # карточки игроков поверх карты
 const FEED_H: float = 92.0 # лента событий поверх карты
-const SIDE_W: float = 292.0 # кнопки масштаба и «весь экран» справа в строке ленты: поле они не закрывают
+const SIDE_W: float = 356.0 # «вся карта», масштаб и «весь экран» справа в строке ленты: поле они не закрывают
 const ROLL_FONT: int = 64
 const TURN_FONT: int = 44
 
@@ -32,6 +33,7 @@ var fullscreen: bool = false
 var _hero_button: Button
 var _fullscreen_button: TextureButton
 var _side_buttons: HBoxContainer
+var _map_icon: MapIcon
 var _glow_tween: Tween
 var _slots: Dictionary = {} # is_left -> {portrait, fill, initial, ring, badge}
 @onready var _root: Control = %Root
@@ -140,6 +142,12 @@ func _build_side_buttons() -> void:
 	_side_buttons.offset_right = -8.0
 	_side_buttons.offset_top = -86.0
 	_side_buttons.offset_bottom = -6.0
+	var map_button := _side_button("WholeMapButton", "btn_blank", "")
+	map_button.pressed.connect(whole_map_pressed.emit)
+	_map_icon = MapIcon.new()
+	_map_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	map_button.add_child(_map_icon)
+	_map_icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_side_button("ZoomInButton", "btn_blank", "+").pressed.connect(zoom_in_pressed.emit)
 	_side_button("ZoomOutButton", "btn_blank", "−").pressed.connect(zoom_out_pressed.emit)
 	_fullscreen_button = _side_button("FullscreenButton", "btn_fullscreen", "")
@@ -151,7 +159,7 @@ func _side_button(id: String, art: String, sign_text: String) -> TextureButton:
 	b.texture_normal = load(ART + art + ".png")
 	b.ignore_texture_size = true
 	b.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
-	b.custom_minimum_size = Vector2(90, 80)
+	b.custom_minimum_size = Vector2(84, 80)
 	b.focus_mode = Control.FOCUS_NONE
 	_side_buttons.add_child(b)
 	b.owner = self
@@ -257,10 +265,14 @@ func set_end_turn_highlight(on: bool, animate: bool = true) -> void:
 # --- ТАЙМЕР ---
 ## Остаток времени хода и тонкая полоса под ним; когда отсчёта нет, часы бледные
 func set_turn_timer(seconds_left: float, total: float, visible: bool) -> void:
-	_timer_label.visible = visible
-	_timer_bar.visible = visible
-	%Hourglass.modulate.a = 1.0 if visible else 0.4
-	if not visible or total <= 0.0:
+	var endless: bool = total <= 0.0 # лимита нет: «∞» вместо отсчёта
+	_timer_label.visible = visible or endless
+	_timer_bar.visible = visible and not endless
+	%Hourglass.modulate.a = 1.0 if visible or endless else 0.4
+	if endless:
+		_timer_label.text = "∞"
+		_timer_label.add_theme_color_override("font_color", Color("#FFF1CE"))
+	if not visible or endless:
 		return
 	var secs := ceili(maxf(seconds_left, 0.0))
 	var alarm := secs <= 10
@@ -292,3 +304,29 @@ func get_board_viewport() -> SubViewport:
 func set_zoom_visible(on: bool) -> void:
 	%ZoomInButton.visible = on
 	%ZoomOutButton.visible = on
+	%WholeMapButton.visible = on
+
+## Значок кнопки «вся карта»: при виде целиком она возвращает к герою
+func set_whole_map(on: bool) -> void:
+	if _map_icon != null:
+		_map_icon.back_to_hero = on
+
+# Сложенная карта; когда карта уже видна целиком — фигурка героя
+class MapIcon extends Control:
+	const INK := Color("#F7E5BC")
+	var back_to_hero: bool = false:
+		set(v):
+			back_to_hero = v
+			queue_redraw()
+	func _draw() -> void:
+		var c: Vector2 = size / 2.0 + Vector2(0, -2)
+		if back_to_hero:
+			draw_circle(c + Vector2(0, -12), 9.0, INK)
+			draw_colored_polygon(PackedVector2Array([c + Vector2(-17, 20), c + Vector2(-13, 3), c + Vector2(-6, -1), c + Vector2(6, -1), c + Vector2(13, 3), c + Vector2(17, 20)]), INK)
+			return
+		var top := [Vector2(-22, -12), Vector2(-7, -18), Vector2(7, -12), Vector2(22, -18)]
+		var low := [Vector2(22, 12), Vector2(7, 18), Vector2(-7, 12), Vector2(-22, 18)]
+		var edge := PackedVector2Array((top + low + [top[0]]).map(func(v): return c + v))
+		draw_polyline(edge, INK, 4.0, true)
+		draw_line(c + top[1], c + low[2], INK, 3.0, true)
+		draw_line(c + top[2], c + low[1], INK, 3.0, true)

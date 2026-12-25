@@ -91,9 +91,10 @@ func restore(d: Dictionary) -> void:
 func resume(d: Dictionary) -> void:
 	board.is_busy = true
 	restore(d)
+	for i in board.players.size(): # сохранение до 25.12.2026: «Огненный шар» и «Подкова» тем, кто ещё на Горе
+		ArtifactRules.give_kit(board.state, i)
 	print("=== ПАРТИЯ ВОССТАНОВЛЕНА (ход %d) ===" % board.turn_count)
-	board.cam.view_mode = board.cam.ZONE_ALL
-	board.cam.view_zone(board.cam.zone_of(board.players[board.current_turn].step), Vector2.INF, 0.0)
+	board.cam.go_home(0.0)
 	board._game_started = true
 	board.is_busy = false
 	board.turn_screen.prepare()

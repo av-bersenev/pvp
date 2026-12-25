@@ -17,7 +17,7 @@ var build: String = "" # метка сборки для сверки верси�
 var state: String = "" # "choice" | "create" | "wait" | "join" | "busy"
 var room_code: String = "" # код созданной комнаты
 var error_key: String = "" # причина последнего отказа сервера (no_room, room_full, …)
-var turn_limit: int = 45 # выбор создателя комнаты, секунды; 0 — без лимита
+var turn_limit: int = 0 # выбор создателя комнаты, секунды; 0 — без лимита
 var code_edit: LineEdit
 var join_button: Button
 var copy_code_button: Button
@@ -41,7 +41,7 @@ func _ready() -> void:
 		server = _session.online_server() if _session != null else "http://127.0.0.1:8765"
 	if build.is_empty():
 		build = BuildInfo.STAMP
-	turn_limit = _session.turn_time_limit if _session != null else 45
+	turn_limit = _session.turn_time_limit if _session != null else 0
 	if _invite.is_empty():
 		_show_choice()
 	else:

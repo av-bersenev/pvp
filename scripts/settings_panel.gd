@@ -120,7 +120,7 @@ func _refresh() -> void:
 	var volume: float = _session.sound_volume if _session != null else 1.0
 	for i in _volume_buttons.size():
 		_volume_buttons[i].button_pressed = is_equal_approx(VOLUMES[i], volume)
-	var limit: int = _session.turn_time_limit if _session != null else 45
+	var limit: int = _session.turn_time_limit if _session != null else 0
 	for i in _limit_buttons.size():
 		_limit_buttons[i].button_pressed = [0, 30, 45, 60][i] == limit
 	var follow: bool = _session.camera_follow if _session != null else true

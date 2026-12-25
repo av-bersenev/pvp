@@ -72,6 +72,7 @@ var hud_setup := HudSetup.new(self) # сборка экрана партии
 var turn_screen := TurnScreen.new(self) # экран хода
 var modal := ModalWindow.new(self) # окно выбора
 var picker := BoardPicker.new(self) # выбор клетки на карте
+var roll_stop := RollStop.new(self) # остановка после броска: идти или сыграть артефакт
 var hero_panel := HeroPanel.new(self) # окно героя и портреты
 var cards := PlayerCards.new(self) # карточки игроков
 var player_info := PlayerInfo.new(self) # сведения об игроке
@@ -111,6 +112,7 @@ var turn_phase: int:
 var highlight_layer: BoardHighlights
 var symbols_overlay: Sprite2D # SymbolsOverlay (assets/PvP_Symbols.png)
 var _turn_executing: bool = false
+var commands_running: int = 0 # идёт действие игрока со всеми последствиями: камера до его конца не отъезжает
 var _auto_skip_running: bool = false
 var _skip_announced: bool = false
 var _monster_pending: bool: # ходящий встал в логово: чудище нападёт в конце хода, если он не уйдёт
@@ -189,6 +191,7 @@ func _ready() -> void:
 	hud.settings_pressed.connect(_on_settings_pressed)
 	hud.zoom_in_pressed.connect(cam.zoom_by.bind(ZOOM_STEP))
 	hud.zoom_out_pressed.connect(cam.zoom_by.bind(1.0 / ZOOM_STEP))
+	hud.whole_map_pressed.connect(cam.toggle_whole)
 	
 	# Прямой запуск сцены (тесты, F6) идёт без главного меню: режим по умолчанию — сразу драфт
 	var sess: Node = _session()
@@ -273,6 +276,7 @@ func do_command(command: Dictionary) -> void:
 	decision_log.add_command(command)
 	if share: # вместе с отпечатком состояния: соперник сверит его со своим
 		online.share_decision({"h": state_hash()})
+	commands_running += 1
 	match str(command["c"]):
 		"turn":
 			await _execute_turn()
@@ -282,6 +286,7 @@ func do_command(command: Dictionary) -> void:
 			await _activate_hero_power(int(command["p"]))
 		"artifact":
 			await _use_artifact(int(command["p"]), str(command["id"]))
+	commands_running -= 1
 
 # Вопрос игры окном выбора. about — {"kind": вид вопроса для BotAI и записи, …подробности};
 # "auto" / "ai" в нём — готовый ответ автотеста / ИИ там, где вопрос им не задаётся.
@@ -293,7 +298,10 @@ func _decide(about: Dictionary, title: String, desc: String, options: Array, who
 	var known: Array = replayer.known_answer(about, who, options)
 	var value: Variant = null
 	if known.is_empty():
-		value = await modal.ask(title, desc, options, false, who, header_art, hero_line, about)
+		if about["kind"] == "own_roll":
+			value = await roll_stop.ask(title, desc, options, who, about)
+		else:
+			value = await modal.ask(title, desc, options, false, who, header_art, hero_line, about)
 	else:
 		value = known[0]
 	if not net_error.is_empty(): # окно закрылось уже после остановки сетевой партии
@@ -341,6 +349,7 @@ func start_new_game(auto_draft: bool = false) -> void:
 	cam.turn_zoom_depth = 0
 	cam.turn_zoom_focus.clear()
 	cam.reset_turn_zoom(false)
+	commands_running = 0
 	game_over = false
 	_game_started = false
 	victory.overlay.visible = false
@@ -358,7 +367,7 @@ func start_new_game(auto_draft: bool = false) -> void:
 	highlight_layer.clear()
 	
 	available_artifacts.clear()
-	for id in GameData.ARTIFACTS.keys():
+	for id in GameData.pool_ids():
 		available_artifacts.append(id)
 	_clear_traps()
 	
@@ -391,6 +400,8 @@ func start_new_game(auto_draft: bool = false) -> void:
 	print("=== НОВАЯ ПАРТИЯ №%d (%s) ===" % [game_seed, mode_name])
 	_in_draft = true
 	await draft.run(auto_draft)
+	for i in players.size():
+		ArtifactRules.give_kit(state, i)
 	_in_draft = false
 	modal.draft_menu_button.visible = false
 	await intro.play()
@@ -422,6 +433,7 @@ func _end_turn() -> void:
 
 func _reset_turn_state() -> void:
 	_skipped_turn = false
+	state.turn_lost = false
 	turn_phase = TurnPhase.PRE_ROLL
 	_turn_executing = false
 	_auto_skip_running = false

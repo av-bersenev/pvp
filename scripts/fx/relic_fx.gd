@@ -43,6 +43,7 @@ static func make(id: String) -> RelicFX:
 		"crown_of_power": return CrownFX.new()
 		"voodoo_doll": return DollFX.new()
 		"clan_harpoon": return HarpoonFX.new()
+		"horseshoe": return HorseshoeFX.new()
 	return null
 
 # Дополнить data для показа на поле: клетки, стороны, движение фишек

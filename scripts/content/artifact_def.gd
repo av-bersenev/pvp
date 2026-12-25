@@ -15,6 +15,7 @@ var group: String = "" # раздел энциклопедии: move, dice, cont
 var shelf: int = 0 # место в разделе
 var action: String = "inv.apply" # надпись на кнопке инвентаря
 var in_skipped_turn: bool = false # играется и в свой пропускаемый ход
+var on_take: bool = false # включается сразу, как получен: в руку не попадает, отменить его нельзя
 
 func title() -> String:
 	return GameData.artifact_name(id)
@@ -66,21 +67,22 @@ func punish(ctx: RulesContext, idx: int, turns: int) -> void:
 	ctx.state.players[1 - idx].skip_turns += turns
 	ctx.impact(1 - idx, "skip", turns)
 
-# --- БРОСОК (use: "roll") ---
-# Предложить артефакт на своё выпавшее число raw; возвращает новое число
-func on_roll(_ctx: RulesContext, _idx: int, raw: int) -> int:
-	return raw
+# --- БРОСОК (use: "roll") --- остановка после своего броска, DiceRules.stop. apply() такого артефакта только отмечает
+# state.roll_artifact: соперник мог его и отменить; число меняет on_roll
+# Можно ли сыграть артефакт на этот бросок
+func fits_roll(_roll: TurnRoll) -> bool:
+	return false
 
-# Спросить хозяина броска, играть ли артефакт. true — сыгран (соперник мог и отменить: тогда state.roll_artifact пуст)
-func play_on_roll(ctx: RulesContext, idx: int, raw: int, use_label: String, desc: String) -> bool:
-	var opts: Array = [{"label": use_label, "value": true},
-		{"label": I18n.t("modal.keep") % DiceRules.total(ctx.state.players[idx], raw), "value": false}]
-	var ans = await ctx.view.ask({"kind": "own_roll", "artifact": id, "raw": raw}, ArtifactRules.title(ctx.state, idx, id), desc, opts, idx)
-	if ans != true:
-		return false
-	ctx.state.roll_artifact = ""
-	await ArtifactRules.use(ctx, idx, id, true)
-	return true
+# Кнопка на остановке
+func roll_label(_p: PlayerState, _roll: TurnRoll) -> String:
+	return title()
+
+# Сколько клеток пройдёт герой, если сыграть; -1 — заранее не известно
+func roll_total(_p: PlayerState, _roll: TurnRoll) -> int:
+	return -1
+
+func on_roll(_ctx: RulesContext, _idx: int, _roll: TurnRoll) -> void:
+	pass
 
 # --- БОТ --- (board — сцена партии: оценки клеток считает BotAI)
 # Насколько хорош вариант v на вопрос «сколько»; null — мнения нет
@@ -95,8 +97,8 @@ func bot_own_step(_me: PlayerState, _v: int) -> Variant:
 func bot_worth(_board: Node, _idx: int) -> bool:
 	return true
 
-# Играть ли на своё выпавшее число
-func bot_on_roll(_board: Node, _who: int, _raw: int) -> bool:
+# Играть ли на своё выпавшее число raw (bonus — уже полученная прибавка)
+func bot_on_roll(_board: Node, _who: int, _raw: int, _bonus: int) -> bool:
 	return false
 
 # Отвечать ли на бросок соперника, который стоит worth (см. BotAI.roll_value)

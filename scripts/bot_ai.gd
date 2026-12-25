@@ -37,7 +37,7 @@ static func pick(board: Node, who: int, about: Dictionary, options: Array) -> Va
 		"reaction":
 			return _pick_reaction(values, board, about, who)
 		"own_roll":
-			return Artifacts.of(str(about["artifact"])).bot_on_roll(board, who, int(about["raw"]))
+			return _pick_on_roll(board, who, values, int(about["raw"]), int(about["bonus"]))
 		"reroll":
 			return Heroes.of("fatih").bot_reroll(board, int(about["result"])) if (true in values and false in values) else null
 		"param":
@@ -103,6 +103,13 @@ static func _pick_reaction(values: Array, board: Node = null, about: Dictionary 
 		if not (v is String and v in ["__pass__", "__keep__"]):
 			return v
 	return null
+
+# Остановка после своего броска: идти или сыграть артефакт. Порядок — как в GameData: Книга раньше Дракона
+static func _pick_on_roll(board: Node, who: int, values: Array, raw: int, bonus: int) -> Variant:
+	for aid in GameData.ARTIFACTS:
+		if aid in values and Artifacts.of(aid).bot_on_roll(board, who, raw, bonus):
+			return aid
+	return DiceRules.GO
 
 # Чего стоит ход на dice клеток: сами шаги и клетка, на которой герой встанет
 static func roll_value(board: Node, idx: int, dice: int) -> float:

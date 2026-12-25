@@ -167,6 +167,7 @@ static func center_panel(overlay: Control, max_size: Vector2, fill: bool, pad: V
 # Метки типа применения артефакта: ключ -> [текст, цвет]
 const TAGS: Dictionary = {
 	"turn": ["tag.turn", Color("#3F7D4E")],
+	"kit": ["tag.kit", Color("#3E6FA8")],
 	"dungeon": ["tag.dungeon", Color("#9B6B1E")],
 	"roll": ["tag.roll", Color("#2F6E8A")],
 	"react": ["tag.react", Color("#8A3B3B")],
@@ -274,13 +275,16 @@ static func make_chip(text: String, color: Color, size: int = 24, font_color: Co
 	return p
 
 # Метки типа применения артефакта по его полю use
-static func artifact_tags(use: Array, dungeon_only: bool = false) -> Array:
+static func artifact_tags(aid: String) -> Array:
+	var a: Dictionary = GameData.ARTIFACTS[aid]
 	var tags: Array = []
-	for k in ["turn", "react"]:
-		if k in use:
+	for k in ["turn", "roll", "react", "passive"]:
+		if k in a["use"]:
 			tags.append(k)
-	if dungeon_only:
+	if a.get("dungeon_only", false):
 		tags.append("dungeon")
+	if GameData.is_kit(aid):
+		tags.append("kit")
 	return tags
 
 # Карточка выбора: пергамент + прозрачная кнопка поверх (hover/pressed/disabled).

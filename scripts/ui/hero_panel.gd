@@ -21,6 +21,9 @@ func viewer_idx() -> int:
 func on_portrait_pressed(player_idx: int, only_artifacts: bool = false) -> void:
 	if player_idx < 0 or board.players.size() < 2 or board.players[player_idx].hero_id.is_empty():
 		return
+	if board.roll_stop.is_open:
+		board.roll_stop.nudge()
+		return
 	if board._intro_active or board.is_modal_open or board.victory.overlay.visible:
 		return
 	var can_act: bool = player_idx == board.current_turn and not board.players[player_idx].is_ai and not board.online.is_remote(player_idx) \

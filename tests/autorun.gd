@@ -144,6 +144,10 @@ func _check_invariants(board: Node) -> void:
 		holders.append(["рука %d" % i, board.players[i].artifacts])
 	for h in holders:
 		for aid in h[1]:
+			if GameData.is_kit(aid): # «Огненный шар» и «Подкова» есть у обоих, но не в пуле и не за порталом
+				if h[0] == "пул" or h[1].count(aid) > 1 or board.players[holders.find(h) - 1].portal_passed:
+					problems.append("лишний артефакт %s (%s)" % [aid, h[0]])
+				continue
 			if seen.has(aid):
 				problems.append("артефакт %s встречается дважды (%s и %s)" % [aid, seen[aid], h[0]])
 			seen[aid] = h[0]

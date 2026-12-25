@@ -4,7 +4,8 @@ extends SceneTree
 #   {"id", "name", "files": [...], "grid": [столбцы, строки], "cell": [w, h], "pivot": [x, y], "frames": n, "step": m, "k": масштаб}
 # step — брать каждый m-й кадр (ролики в игре идут вдвое быстрее, лишние кадры не нужны). Рисует слои RelicFX
 # в исходных пикселях художника, поэтому точки привязки пересчитывать не надо.
-# Запуск: godot --headless --path . --script res://tools/pack_relic_fx.gd   затем --import
+# src — папка комплекта, если не SRC. Запуск: godot --headless --path . --script res://tools/pack_relic_fx.gd [-- --only=id,id]
+# затем --import. С --only пересобираются только эти артефакты, строки остальных остаются в таблице как есть.
 
 const SRC := "res://assets/incoming/22.12.2026/"
 const DST := "res://assets/art/fx/"
@@ -14,7 +15,15 @@ func _initialize() -> void:
 	var rows: Array = JSON.parse_string(FileAccess.get_file_as_string("res://tools/relic_fx_manifest.json"))
 	var table: Dictionary = {}
 	var total: int = 0
+	var only: Array = []
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--only="):
+			only = Array(arg.get_slice("=", 1).split(","))
 	for e in rows:
+		if not only.is_empty() and not (e["id"] in only):
+			var key: String = "%s/%s" % [e["id"], e["name"]]
+			table[key] = RelicSheets.DATA[key]
+			continue
 		var cell := Vector2i(int(e["cell"][0]), int(e["cell"][1]))
 		var small := Vector2i(maxi(1, roundi(cell.x * float(e["k"]))), maxi(1, roundi(cell.y * float(e["k"]))))
 		var grid := Vector2i(int(e["grid"][0]), int(e["grid"][1]))
@@ -23,7 +32,7 @@ func _initialize() -> void:
 		var out := Image.create(cols * small.x, ceili(float(picks.size()) / cols) * small.y, false, Image.FORMAT_RGBA8)
 		var sheets: Array = []
 		for f in e["files"]:
-			var img := Image.load_from_file(ProjectSettings.globalize_path(SRC + f))
+			var img := Image.load_from_file(ProjectSettings.globalize_path(str(e.get("src", SRC)) + f))
 			if img == null:
 				printerr("Нет файла ", f)
 				quit(1)

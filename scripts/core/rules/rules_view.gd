@@ -34,7 +34,7 @@ func draft_pause(_player_idx: int) -> void: # пауза между выбора
 func hero_cast(_idx: int) -> void:
 	pass
 
-func hero_action(_idx: int) -> void:
+func hero_call(_idx: int) -> void: # async: герой применяет свою силу, камера вплотную
 	pass
 
 func duel_call(_idx: int) -> void: # async: вызов Лжеричарда VII на поединок
@@ -57,6 +57,9 @@ func fx_ring(_idx: int, _step: int, _color: Color, _size: float, _duration: floa
 	pass
 
 func cell_shot(_idx: int, _opp_idx: int) -> void: # катапульта на клетке 53 и баллиста на 75
+	pass
+
+func cell_skip(_idx: int) -> void: # async: клетка пропуска ударила героя (на 9 слева падает камень)
 	pass
 
 func mantle(_value: int) -> void: # async

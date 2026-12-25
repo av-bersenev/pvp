@@ -1,6 +1,6 @@
 class_name MatchIntro
 extends RefCounted
-# Вступление: крупный план старта и «герой VS герой», затем общий план и наезд на Гору.
+# Вступление: крупный план старта и «герой VS герой», затем общий план и подъезд к герою, который ходит первым.
 
 var board: Node2D # game_board.gd
 
@@ -75,7 +75,7 @@ func play() -> void:
 	board.cam.view_mode = board.cam.ZONE_ALL
 	board.cam.update_view_buttons()
 	if board._fast_mode():
-		board.cam.view_zone(board.cam.ZONE_MOUNTAIN)
+		board.cam.go_home(0.0)
 		return
 	board.cam.move_to(start_pos, board.cam.fit_zoom() * board.cam.START_ZOOM, 0.0)
 	for i in 2:
@@ -96,5 +96,5 @@ func play() -> void:
 	overlay.visible = false
 	board.cam.view_zone(board.cam.ZONE_ALL, Vector2.INF, 1.0)
 	await board.get_tree().create_timer(1.1).timeout
-	board.cam.view_zone(board.cam.ZONE_MOUNTAIN, Vector2.INF, 1.0)
+	board.cam.go_home(1.0)
 	await board.get_tree().create_timer(1.0).timeout

@@ -92,6 +92,8 @@ func show(p: PlayerState, note: String = "") -> void:
 	var minutes: int = board.clock.minutes()
 	time_label.visible = minutes > 0
 	time_label.text = I18n.t("victory.time") % minutes
+	if board.clock.turns > 0:
+		time_label.text += "\n" + I18n.t("victory.turn_time") % [maxi(1, roundi(board.clock.average_turn())), maxi(1, roundi(board.clock.longest))]
 	_fill_stats()
 	overlay.visible = not board._fast_mode()
 

@@ -20,7 +20,7 @@ func set_buttons_disabled(disabled: bool) -> void:
 
 func prepare() -> void:
 	if board.cam.turn_zoom_depth == 0 and board.cam.turn_zoom_active and not board._turn_executing:
-		board.cam.reset_turn_zoom(false) # в покое камера на обычном виде карты
+		board.cam.reset_turn_zoom(false) # в покое камера на обычном виде
 	if board.game_over:
 		board.hud.set_roll_mode(false)
 		board.hud.set_roll_text(I18n.t("hud.again"))
@@ -40,7 +40,7 @@ func prepare() -> void:
 	set_buttons_disabled(board.is_auto_test or board.replay != null or p.is_ai or remote)
 	board.auto_test_button.disabled = p.is_ai or board.net != null
 	if board._follow_enabled():
-		board.cam.view_zone(board.cam.zone_of(p.step))
+		board.cam.rest() # камера у героя, чей ход
 	board.saves.write()
 	if board.hud.fullscreen and not post and not p.is_ai and not remote:
 		board.hud.set_fullscreen(false) # начался ход игрока: ему нужны кнопки
@@ -83,6 +83,8 @@ func refresh_texts() -> void:
 		board.hud.set_roll_text(I18n.t("hud.end_turn"))
 	else:
 		board.hud.set_roll_text(I18n.t("hud.skipping") if p.skip_turns > 0 else I18n.t("hud.roll"))
+	if board.roll_stop.is_open:
+		board.roll_stop.refresh_button()
 
 	# Плашка показывает последнее событие; приглашение к ходу — только пока лента пуста
 	if board.feed.recent_events.is_empty():
@@ -186,6 +188,9 @@ func set_end_turn_highlight(on: bool) -> void:
 	board.hud.set_end_turn_highlight(on, not board._fast_mode())
 
 func on_roll_pressed() -> void:
+	if board.roll_stop.is_open:
+		board.roll_stop.go()
+		return
 	if board.is_auto_test or board.replay != null or board.is_busy or board.is_modal_open or (not board.game_over and board.players[board.current_turn].is_ai) \
 			or (board.net != null and (board.game_over or board.online.is_remote(board.current_turn))):
 		return

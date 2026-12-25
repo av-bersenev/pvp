@@ -19,7 +19,7 @@ func _init(game_no: int = 1) -> void:
 	view.state = state
 	view.rng = choices
 	ctx = RulesContext.new(state, view, dice, {})
-	state.available_artifacts.assign(GameData.ARTIFACTS.keys())
+	state.available_artifacts.assign(GameData.pool_ids())
 	for i in 2:
 		state.players.append(PlayerState.new("Синий Л" if i == 0 else "Красный П", "left" if i == 0 else "right"))
 	p0 = state.players[0]
@@ -31,6 +31,7 @@ func place(hero0: String, step0: int, hero1: String, step1: int) -> void:
 		spec[0].hero_id = spec[1]
 		spec[0].hero_uses = GameData.HEROES[spec[1]]["uses"]
 		spec[0].step = spec[2]
+		spec[0].portal_passed = spec[2] >= GameData.PORTAL_TO
 
 func give(idx: int, aid: String) -> void:
 	state.available_artifacts.erase(aid)
@@ -44,6 +45,7 @@ func play_random() -> Array:
 	place(heroes[0], 0, heroes[1], 0)
 	for i in 2:
 		give(i, dice.pick(ArtifactRules.pool(state, false)))
+		ArtifactRules.give_kit(state, i)
 	var problems: Array = []
 	while not state.game_over and state.turn_count < MAX_TURNS:
 		var idx: int = state.current_turn
@@ -73,6 +75,8 @@ func check() -> Array:
 	var bad: Array = []
 	var seen: Dictionary = {}
 	for aid in state.available_artifacts + p0.artifacts + p1.artifacts:
+		if GameData.is_kit(aid): # есть у обоих игроков
+			continue
 		if seen.has(aid):
 			bad.append("артефакт в двух местах: " + aid)
 		seen[aid] = true
@@ -82,6 +86,9 @@ func check() -> Array:
 			bad.append("клетка вне маршрута: %d" % p.step)
 		if p.skip_turns < 0 or p.hero_uses < 0:
 			bad.append("отрицательный счётчик у игрока %d" % i)
+		for aid in GameData.kit_ids():
+			if p.artifacts.count(aid) > 1 or aid in state.available_artifacts or (aid in p.artifacts and p.step >= GameData.PORTAL_TO):
+				bad.append("лишний артефакт Горы у игрока %d: %s" % [i, aid])
 		for aid in p.artifact_charges:
 			if int(p.artifact_charges[aid]) <= 0 or not (aid in p.artifacts):
 				bad.append("лишние заряды: " + aid)

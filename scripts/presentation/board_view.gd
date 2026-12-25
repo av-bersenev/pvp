@@ -52,13 +52,13 @@ func hero_cast(idx: int) -> void:
 	_log("hero_cast", [idx])
 	board.players[idx].token.actor.play_cast()
 
-func hero_action(idx: int) -> void:
-	_log("hero_action", [idx])
-	board.players[idx].token.actor.play_action()
+func hero_call(idx: int) -> void:
+	_log("hero_call", [idx])
+	await board.shows.hero_call(idx)
 
 func duel_call(idx: int) -> void:
 	_log("duel_call", [idx])
-	await board.shows.duel_call(idx)
+	await board.shows.hero_call(idx, true)
 
 func hero_hit(idx: int, strong: bool = false) -> void:
 	_log("hero_hit", [idx, strong])
@@ -90,6 +90,10 @@ func cell_shot(idx: int, opp_idx: int) -> void:
 		var opp = board.players[opp_idx]
 		board.world_animator.trigger_nearby(opp.token.route[opp.step])
 		await board.shows.cell_shot(idx, opp_idx) # клетки 53 и 75: стреляет катапульта / баллиста (на остальных клетках ничего)
+
+func cell_skip(idx: int) -> void:
+	_log("cell_skip", [idx])
+	await board.shows.cell_skip(idx)
 
 func mantle(value: int) -> void:
 	_log("mantle", [value])
@@ -134,8 +138,11 @@ func shake() -> void:
 # --- камера ---
 func zoom_begin(idx: int, close: bool = false) -> void:
 	_log("zoom_begin", [idx, close])
-	var arrow: bool = board.state.move_effect == "diamond_arrow" # выстрел показываем от стрелка
-	await board.cam.begin_turn_zoom(idx, board.shows.hero_cell(1 - idx) if arrow else null, board.cam.TURN_ZOOM if close else board.cam.WALK_ZOOM)
+	var shot: bool = board.state.move_effect in ["diamond_arrow", "fireball"] # выстрел показываем от стрелка
+	var level: float = board.cam.WALK_ZOOM
+	if close: # артефакт двигает героя сам; без артефакта крупный план — это чудище или эффект клетки
+		level = board.cam.FIGHT_ZOOM if board.state.move_effect.is_empty() else board.cam.TURN_ZOOM
+	await board.cam.begin_turn_zoom(idx, board.shows.hero_cell(1 - idx) if shot else null, level)
 
 func zoom_end() -> void:
 	_log("zoom_end", [])
@@ -148,7 +155,7 @@ func follow(idx: int, step: int) -> void:
 func camera_to_dungeon(idx: int) -> void:
 	_log("camera_to_dungeon", [idx])
 	if not board.cam.turn_zoom_active: # при приближении камеру ведёт слежение за героем
-		board.cam.view_zone(board.cam.ZONE_DUNGEON, board.players[idx].token.route[GameData.PORTAL_TO], 1.0) # камера переезжает в Подземелье
+		board.cam.follow_move(board.players[idx], GameData.PORTAL_TO) # камера переезжает в Подземелье
 
 # --- движение героя ---
 func walk(idx: int, from_step: int, to_step: int) -> void:
@@ -169,6 +176,7 @@ func walk_or_effect(effect_id: String, idx: int, from_step: int, to_step: int) -
 func portal_out(idx: int) -> void:
 	_log("portal_out", [idx])
 	var p = board.players[idx]
+	board.cam.set_level(board.cam.PORTAL_ZOOM)
 	if not board._fast_mode():
 		board.fx.spiral(p.token.route[GameData.PORTAL_FROM], Color("#5FE8D6"))
 	await p.token.actor.play_portal_out(p.token.route[GameData.PORTAL_FROM])
@@ -183,6 +191,7 @@ func portal_in(idx: int) -> void:
 		board.map_layers.sync_actors()
 		await board.cam.settle(1.2) # героя ещё не видно: камера спокойно доезжает до выхода
 		await p.token.actor.play_portal_in(p.token.route[GameData.PORTAL_TO])
+	board.cam.set_level(board.cam.WALK_ZOOM)
 
 func swap_jumps(idx: int, step_a: int, step_b: int) -> void:
 	_log("swap_jumps", [idx, step_a, step_b])
@@ -210,6 +219,7 @@ func show_turn_roll(idx: int, shown_rolls: Array, chosen_raw: int, doubled: bool
 	_log("show_turn_roll", [idx, shown_rolls, chosen_raw, doubled, result])
 	if board.dice_overlay != null:
 		var p = board.players[idx]
+		await board.cam.at_rest() # сначала камера встаёт к герою, потом летит кубик
 		await board.dice_overlay.show_turn_roll(p.display_name(), board._token_color(p), shown_rolls, chosen_raw, doubled, p.dice_modifier, result)
 
 func show_duel(a_idx: int, roll_a: int, b_idx: int, roll_b: int, title: String) -> void:
@@ -220,12 +230,14 @@ func victory(idx: int) -> void:
 	_log("victory", [idx])
 	var p = board.players[idx]
 	var max_index: int = p.token.route.size() - 1
-	p.token.actor.play_cast()
+	p.token.actor.play_victory()
 	if not board._fast_mode():
+		await board.cam.begin_turn_zoom(idx) # крупно победитель: остаётся в кадре до экрана победы
 		board.fx.fireworks(p.token.route[max_index])
 		if board.world_animator != null:
 			board.world_animator.play_victory() # кубок вспыхивает; экран победы — после короткой паузы (тап пропускает)
-			await board._wait_readable(1.8)
+			await board._wait_readable(2.4)
+		await board.cam.end_turn_zoom()
 	board.feed.push(I18n.t("log.won") % p.display_name())
 	board.highlight_layer.clear()
 	board.player_info.close()

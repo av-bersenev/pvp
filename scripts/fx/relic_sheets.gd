@@ -132,4 +132,9 @@ const DATA: Dictionary = {
 	"clan_harpoon/leaves": [Vector2(384.0, 224.0), Vector2(192.0, 110.0), 4, 16, 1],
 	"clan_harpoon/gold_streak": [Vector2(384.0, 256.0), Vector2(362.0, 121.5), 4, 24, 1],
 	"clan_harpoon/green_streak": [Vector2(384.0, 256.0), Vector2(362.0, 121.5), 4, 24, 1],
+	"fireball/charge": [Vector2(320.0, 320.0), Vector2(160.0, 160.0), 6, 30, 1],
+	"fireball/flight": [Vector2(480.0, 320.0), Vector2(166.0, 160.0), 3, 12, 1],
+	"fireball/impact": [Vector2(384.0, 384.0), Vector2(192.0, 192.0), 5, 25, 1],
+	"horseshoe/cast": [Vector2(320.0, 320.0), Vector2(160.0, 160.0), 6, 36, 1],
+	"horseshoe/resolve": [Vector2(320.0, 320.0), Vector2(160.0, 160.0), 4, 16, 1],
 }

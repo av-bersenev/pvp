@@ -6,6 +6,9 @@ extends Node2D
 
 signal finished
 
+var lead: Callable = Callable() # повести камеру: меч и герой в кадре вместе, потом клетка, куда герой придёт
+var hero: Node2D
+
 const DIR: String = "res://assets/art/fx/sword_of_honor/"
 const CELL_D: float = 47.0 # диаметр кружка клетки в мире
 const DEMO_D: float = 136.0 # диаметр клетки в ролике-образце
@@ -93,6 +96,8 @@ func _process(delta: float) -> void:
 	while not _events.is_empty() and time >= _events[0]["t"]:
 		_events.pop_front()["call"].call()
 	_apply()
+	if lead.is_valid() and time > tip_time(0):
+		lead.call(_path[steps] + ArtifactFX.BODY if time > tip_time(steps) else sword.position.lerp(hero.global_position + ArtifactFX.BODY, 0.4))
 	if time >= total_time(steps):
 		stop()
 
@@ -199,17 +204,12 @@ static func _frames(path: String, frame: Vector2i, count: int, fps: float, loop:
 static func carry(board: Node, p: PlayerState, from_step: int, to_step: int) -> void:
 	var effect := SwordFX.new()
 	var heroes: Node = p.token.sprite.get_parent()
+	effect.hero = p.token.actor
+	effect.lead = board.cam.lead_to
 	effect.start(board, heroes.get_parent(), heroes, HeroMoves.path(p, from_step, to_step))
 	var count: int = to_step - from_step
-	var step_time: float = (hero_arrive(count) - HERO_START) / count / ArtifactFX.PACE
 	await board.get_tree().create_timer(HERO_START / ArtifactFX.PACE).timeout
-	p.token.actor.play_run()
-	var tween := board.create_tween()
-	for idx in range(from_step + 1, to_step + 1):
-		tween.tween_callback(board.moves.walk_step_fx.bind(p, p.token.route[idx - 1], p.token.route[idx]))
-		tween.tween_property(p.token.sprite, "global_position", p.token.route[idx] + p.token.offset, step_time)
-	await tween.finished
-	p.token.actor.play_idle()
+	await board.moves.carried(p, from_step, to_step, (hero_arrive(count) - HERO_START) / ArtifactFX.PACE)
 	if is_instance_valid(effect) and not effect.done:
 		await effect.finished
 

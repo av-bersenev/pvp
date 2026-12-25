@@ -8,6 +8,7 @@ extends RefCounted
 #   charges — число зарядов (по умолчанию артефакт одноразовый)
 #   react_on — окно, в котором артефакт играется как реакция ("opp_turn": перед броском соперника)
 #   timing  — подпись «когда играется» (artifact.timing.<вид>), по умолчанию "turn"
+#   kit     — есть у каждого игрока с начала партии, в пул выбора не входит, за порталом пропадает
 #   dungeon_only — артефакт открывается для выбора только с Портала 33 → 34 и в Подземелье (62, 63, 80)
 const ARTIFACTS: Dictionary = {
 	"diamond_arrow": {
@@ -37,8 +38,8 @@ const ARTIFACTS: Dictionary = {
 	},
 	"pathfinder_boots": {
 		"name": "Сапоги следопыта",
-		"desc": "До конца игры +1 к результату каждого броска кубика. Доступен с Портала (33+) и в Подземелье.",
-		"use": ["turn"], "targets": false, "dungeon_only": true,
+		"desc": "Включаются сразу и до конца игры: +1 к результату каждого броска кубика. Отменить нельзя. Доступны с Портала (33+) и в Подземелье.",
+		"use": ["passive"], "targets": false, "dungeon_only": true, "timing": "on_take",
 	},
 	"sorcery_curse": {
 		"name": "Колдовские чары",
@@ -77,7 +78,7 @@ const ARTIFACTS: Dictionary = {
 	},
 	"crown_of_power": {
 		"name": "Корона власти",
-		"desc": "В свой ход или после броска противника: он пропускает 2 хода.",
+		"desc": "В свой ход: противник пропускает 2 хода. После его броска: он остаётся на месте и пропускает этот ход и следующий.",
 		"use": ["turn", "react"], "react_on": "opp_turn", "targets": true, "timing": "opp_turn",
 	},
 	"silence_sphere": {
@@ -110,7 +111,27 @@ const ARTIFACTS: Dictionary = {
 		"desc": "В ответ на артефакт противника: отмени его действие.",
 		"use": ["react"], "targets": false, "timing": "opp_turn",
 	},
+	"fireball": {
+		"name": "Огненный шар",
+		"desc": "Отбрось противника на 2 клетки назад. Есть у каждого героя с начала партии, за порталом пропадает.",
+		"use": ["turn"], "targets": true, "kit": true,
+	},
+	"horseshoe": {
+		"name": "Подкова",
+		"desc": "После своего броска: +2 клетки к этому ходу. Есть у каждого героя с начала партии, за порталом пропадает.",
+		"use": ["roll"], "targets": false, "kit": true, "timing": "own_roll",
+	},
 }
+
+# Артефакты, которые разбирают игроки: на старте, на клетках и за портал. Остальные есть у каждого сразу (kit)
+static func pool_ids() -> Array:
+	return ARTIFACTS.keys().filter(func(aid): return not is_kit(aid))
+
+static func kit_ids() -> Array:
+	return ARTIFACTS.keys().filter(is_kit)
+
+static func is_kit(aid: String) -> bool:
+	return ARTIFACTS[aid].get("kit", false)
 
 const HEROES: Dictionary = {
 	"charlie": {

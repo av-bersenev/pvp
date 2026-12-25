@@ -47,6 +47,7 @@ func _run() -> void:
 	await _moves()
 	await _modifiers_and_rolls()
 	await _punishments()
+	await _kit()
 	await _defense()
 	await _heroes()
 	await _cells_and_turn()
@@ -84,7 +85,13 @@ func _moves() -> void:
 
 func _modifiers_and_rolls() -> void:
 	_at(40, 58)
-	await _use("pathfinder_boots")
+	covered["pathfinder_boots"] = true
+	g.view.answers = ["pathfinder_boots"]
+	g.give(1, "black_king_rod")
+	await ArtifactRules.grant_choice(g.ctx, 0, "тест", false, true)
+	_check(g.p0.artifacts.is_empty() and g.p0.dice_modifier == 1 and "relic pathfinder_boots" in g.view.shown and "black_king_rod" in g.p1.artifacts,
+		"Сапоги: включаются сразу, в руку не попадают, соперник ответить не может")
+	g.p1.artifacts.clear()
 	await _use("sorcery_curse")
 	_check(g.p0.dice_modifier == 1 and g.p1.dice_modifier == -1, "Сапоги +1 себе, Чары −1 сопернику")
 	_check(DiceRules.total(g.p1, 1) == 0 and DiceRules.total(g.p0, 6) == 7, "итог броска: не меньше нуля")
@@ -96,19 +103,32 @@ func _modifiers_and_rolls() -> void:
 	covered["spellbook"] = true
 	g.give(0, "spellbook")
 	g.dice.rolls = [1, 2, 5]
-	g.view.answers = [true, true]
+	g.view.answers = ["spellbook", "spellbook"]
 	_check(await DiceRules.roll_dice_for(g.ctx, 0, true) == 5 and g.p0.artifacts.is_empty(), "Книга: два переброса, потом карта уходит")
 	_at(54, 80)
 	covered["double_dragon"] = true
 	g.give(0, "double_dragon")
 	g.dice.rolls = [3]
-	g.view.answers = [true]
+	g.view.answers = ["double_dragon"]
 	_check(await DiceRules.roll_dice_for(g.ctx, 0, true) == 6, "Двойной дракон: 3 → 6")
 	_at(54, 80)
 	g.give(0, "double_dragon")
 	g.dice.rolls = [3]
-	g.view.answers = [false]
+	g.view.answers = [DiceRules.GO]
 	_check(await DiceRules.roll_dice_for(g.ctx, 0, true) == 3 and "double_dragon" in g.p0.artifacts, "Дракон: отказ оставляет карту")
+	# Дракон удвоил — Книга на этот бросок уже не предлагается, остановки больше нет
+	_at(54, 80)
+	g.give(0, "double_dragon")
+	g.give(0, "spellbook")
+	g.dice.rolls = [3]
+	g.view.answers = ["double_dragon"]
+	g.view.asked.clear()
+	_check(await DiceRules.roll_dice_for(g.ctx, 0, true) == 6 and g.view.asked == ["own_roll"] and g.p0.artifacts == ["spellbook"], "после удвоения Книга не предлагается (%s)" % [g.view.asked])
+	# играть нечего — вопроса нет
+	_at(54, 80)
+	g.dice.rolls = [3]
+	g.view.asked.clear()
+	_check(await DiceRules.roll_dice_for(g.ctx, 0, true) == 3 and g.view.asked.is_empty(), "без артефактов на бросок герой идёт сразу")
 
 func _punishments() -> void:
 	_at(58, 59)
@@ -119,6 +139,17 @@ func _punishments() -> void:
 	_at(56, 80)
 	await _use("crown_of_power")
 	_check(g.p1.skip_turns == 2, "Корона: 2 пропуска")
+	# в ответ на бросок: герой стоит, этот ход — первый из двух
+	_at(56, 80)
+	g.state.current_turn = 1
+	g.give(0, "crown_of_power")
+	g.dice.rolls = [3, 2]
+	g.view.answers = ["crown_of_power"]
+	_check(await TurnRules.play(g.ctx, 1, false) == TurnRules.Outcome.CANCELLED and g.p1.step == 80 and g.p1.skip_turns == 1, "Корона в ответ: герой стоит, впереди ещё один пропуск")
+	await TurnRules.finish(g.ctx)
+	_check(g.state.current_turn == 0 and not g.state.turn_cancelled and not g.state.turn_lost, "Корона в ответ: ход у владельца Короны")
+	g.state.current_turn = 1
+	_check(await TurnRules.play(g.ctx, 1, false) == TurnRules.Outcome.SKIPPED and g.p1.skip_turns == 0, "Корона в ответ: второй пропуск — следующий ход")
 	_at(56, 80)
 	g.state.current_turn = 1
 	await _use("silence_sphere", [], true)
@@ -136,6 +167,77 @@ func _punishments() -> void:
 	_at(56, 65)
 	await _use("chief_talisman")
 	_check(g.p1.skip_turns == GameData.MONSTERS["ash_born"]["skip"], "Талисман: чудище рядом бьёт соперника")
+
+# «Огненный шар» и «Подкова»: есть у каждого, один раз, до портала
+func _kit() -> void:
+	_at(10, 15)
+	for i in 2:
+		ArtifactRules.give_kit(g.state, i)
+		ArtifactRules.give_kit(g.state, i) # второй раз ничего не даёт
+	_check(g.p0.artifacts == ["fireball", "horseshoe"] and g.p1.artifacts == ["fireball", "horseshoe"], "оба артефакта у обоих игроков (%s)" % [g.p0.artifacts])
+	covered["fireball"] = true
+	_check(await ArtifactRules.use(g.ctx, 0, "fireball") and g.p1.step == 13 and g.p0.artifacts == ["horseshoe"] and "move fireball" in g.view.shown, "Огненный шар: соперник −2, шар потрачен (кл. %d)" % g.p1.step)
+	_check(ArtifactRules.block_reason(g.state, 1, "fireball") != "", "в чужой ход шар не бросить")
+	covered["horseshoe"] = true
+	_check(not ArtifactRules.block_reason(g.state, 0, "horseshoe").is_empty(), "Подкова: из меню нельзя, только после броска")
+	g.dice.rolls = [6]
+	g.view.answers = ["horseshoe"]
+	g.view.asked.clear()
+	_check(await DiceRules.roll_dice_for(g.ctx, 0, true) == 8 and g.p0.artifacts.is_empty() and g.view.asked == ["own_roll"], "Подкова: 6 + 2 = 8")
+	g.dice.rolls = [6]
+	_check(await DiceRules.roll_dice_for(g.ctx, 0, true) == 6, "Подкова: следующий бросок без прибавки")
+	# порядок с Драконом и Книгой на итог не влияет
+	for order in [["horseshoe", "double_dragon"], ["double_dragon", "horseshoe"]]:
+		_at(10, 15)
+		g.give(0, "horseshoe")
+		g.give(0, "double_dragon")
+		g.dice.rolls = [3]
+		g.view.answers = order
+		_check(await DiceRules.roll_dice_for(g.ctx, 0, true) == 8, "Дракон и Подкова: 3 × 2 + 2 = 8 (%s)" % [order])
+	_at(10, 15)
+	g.give(0, "horseshoe")
+	g.give(0, "spellbook")
+	g.dice.rolls = [1, 4]
+	g.view.answers = ["horseshoe", "spellbook", DiceRules.GO]
+	_check(await DiceRules.roll_dice_for(g.ctx, 0, true) == 6, "Подкова, потом Книга: 4 + 2 = 6")
+	# защита: Шар отражают Щит и Жезл, Подкову — только Жезл
+	for guard in [["fireball", "hero_shield"], ["fireball", "black_king_rod"], ["horseshoe", "black_king_rod"]]:
+		_at(10, 15)
+		g.give(0, guard[0])
+		g.give(1, guard[1])
+		g.dice.rolls = [3]
+		if guard[0] == "fireball":
+			g.view.answers = [guard[1]]
+			await ArtifactRules.use(g.ctx, 0, "fireball")
+			_check(g.p1.step == 15 and g.p0.artifacts.is_empty() and g.p1.artifacts.is_empty(), "%s против Огненного шара" % guard[1])
+		else:
+			g.view.answers = ["horseshoe", guard[1]]
+			_check(await DiceRules.roll_dice_for(g.ctx, 0, true) == 3 and g.p0.artifacts.is_empty(), "Жезл против Подковы: прибавки нет, подкова потрачена")
+	_at(10, 0)
+	g.give(0, "fireball")
+	_check(not ArtifactRules.block_reason(g.state, 0, "fireball").is_empty(), "соперник на старте: шар не бросить")
+	_at(10, 15)
+	g.give(0, "fireball")
+	g.give(0, "horseshoe")
+	g.p0.voodoo = true
+	g.dice.rolls = [3]
+	g.view.asked.clear()
+	_check(not ArtifactRules.block_reason(g.state, 0, "fireball").is_empty() and await DiceRules.roll_dice_for(g.ctx, 0, true) == 3 and g.view.asked.is_empty(), "Кукла Вуду запрещает и Шар, и Подкову")
+	# портал: оба пропадают и назад не возвращаются
+	_at(31, 20)
+	for i in 2:
+		ArtifactRules.give_kit(g.state, i)
+	g.view.answers = ["sorcery_curse"]
+	await MoveRules.move_player_to(g.ctx, 0, 33)
+	_check(g.p0.artifacts == ["sorcery_curse"] and g.p1.artifacts.size() == 2, "за порталом Шар и Подкова пропали только у прошедшего (%s)" % [g.p0.artifacts])
+	g.p0.step = 31
+	ArtifactRules.give_kit(g.state, 0)
+	_check(g.p0.artifacts == ["sorcery_curse"], "отброшенному назад в Гору не возвращаются")
+	_at(33, 36) # в Подземелье мимо портала: обмен местами
+	for i in 2:
+		ArtifactRules.give_kit(g.state, i)
+	await MoveRules.swap_places(g.ctx, 0)
+	_check(g.p0.step == 36 and not ("horseshoe" in g.p0.artifacts), "в Подземелье мимо портала: тоже пропали (%s)" % [g.p0.artifacts])
 
 func _defense() -> void:
 	# заранее включённый Щит отражает любой направленный артефакт
@@ -200,9 +302,41 @@ func _heroes() -> void:
 func _cells_and_turn() -> void:
 	# портал: проход даёт артефакт и сдвиг на клетку
 	_at(31, 50)
-	g.view.answers = ["pathfinder_boots"]
+	g.view.answers = ["sorcery_curse"]
 	await MoveRules.move_player_to(g.ctx, 0, 34)
-	_check(g.p0.step == 35 and g.p0.artifacts == ["pathfinder_boots"], "портал: клетка 35 и подземный артефакт")
+	_check(g.p0.step == 35 and g.p0.artifacts == ["sorcery_curse"] and g.p0.portal_passed, "портал: клетка 35 и подземный артефакт")
+	g.p0.step = 31 # отбросили назад в Гору
+	g.view.asked.clear()
+	await MoveRules.move_player_to(g.ctx, 0, 34)
+	_check(g.p0.step == 35 and g.p0.artifacts.size() == 1 and g.view.asked.is_empty(), "портал второй раз: переход есть, артефакта нет")
+	_at(31, 50)
+	var plain: Dictionary = g.p0.to_dict()
+	g.p0.portal_passed = true
+	var marked: Dictionary = g.p0.to_dict()
+	var copy := PlayerState.new("", "left")
+	copy.apply_dict(marked)
+	_check(not plain.has("portal_passed") and marked.get("portal_passed") == true and copy.portal_passed, "портал: отметка пишется только у отброшенного назад")
+	# поединок вывел из логова: снимаются пропуски от чудища и только они
+	_at(45, 50)
+	g.p0.skip_turns = 1 # от артефакта
+	await MonsterRules.attack(g.ctx, 0, "spider")
+	_check(g.p0.skip_turns == 3 and g.p0.lair_skips == 2, "логово: два пропуска от паука помечены")
+	g.dice.rolls = [5, 1]
+	await CellRules.run_duel(g.ctx, 0)
+	_check(g.p0.step == 50 and g.p0.skip_turns == 1 and g.p0.lair_skips == 0, "поединок вывел из логова: остался только чужой пропуск (кл. %d, %d)" % [g.p0.step, g.p0.skip_turns])
+	_at(45, 58) # проигравшего тоже выводит
+	await MonsterRules.attack(g.ctx, 0, "spider")
+	g.dice.rolls = [5, 3]
+	await CellRules.run_duel(g.ctx, 1)
+	_check(g.p0.step < 44 and g.p0.skip_turns == 0, "проигравшего поединок тоже вывел из логова (кл. %d)" % g.p0.step)
+	_at(45, 80) # другой способ уйти пропусков не снимает
+	await MonsterRules.attack(g.ctx, 0, "spider")
+	await MoveRules.move_player_to(g.ctx, 0, 48)
+	_check(g.p0.skip_turns == 2 and g.p0.lair_skips == 0, "вывел артефакт: пропуски остаются")
+	_at(45, 80) # пропуск потрачен — возвращать меньше
+	await MonsterRules.attack(g.ctx, 0, "spider")
+	await TurnRules.play(g.ctx, 0, false)
+	_check(g.p0.skip_turns == 1 and g.p0.lair_skips == 1, "потраченный пропуск не возвращается")
 	# эффект клетки ждёт конца хода
 	_at(38, 80)
 	g.dice.rolls = [1]

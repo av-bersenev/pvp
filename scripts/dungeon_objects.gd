@@ -43,8 +43,8 @@ const UNITS: Dictionary = {
 	"Sword": {"pos": Vector2(800, 1581), "scale": 0.412},
 	"Catapult53": {"pos": Vector2(1361, 1542), "scale": 0.8, "nudge": Vector2(-84, 24)},
 	"Ballista75": {"pos": Vector2(159, 1841), "scale": 1.18, "nudge": Vector2(12, -6)},
-	"Ballista13": {"pos": Vector2(637, 885), "scale": 0.8},
-	"Catapult16": {"pos": Vector2(988, 668), "scale": 0.6},
+	"Ballista13": {"pos": Vector2(637, 885), "scale": 0.8, "nudge": Vector2(-20, -42)}, # между 13 и 14 слева, приподнята (список 24.12.2026)
+	"Catapult16": {"pos": Vector2(988, 668), "scale": 0.6, "nudge": Vector2(-10, 18)}, # стоит на клетках 16–17 справа
 	"FlyingBook": {"pos": Vector2(304, 1825), "scale": 0.5, "nudge": Vector2(85, -25)},
 	"FinishCup": {"pos": Vector2(1303, 1958), "scale": 0.52, "nudge": Vector2(16, -45)}, # nudge — сдвиг в мире: без него левая ручка кубка заходит на клетку 90
 }

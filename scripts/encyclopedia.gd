@@ -97,7 +97,7 @@ func _build_artifacts() -> void:
 			var title: String = GameData.artifact_name(aid)
 			if a.has("charges"):
 				title += I18n.t("enc.charges") % a["charges"]
-			cards.append({"title": title, "tags": UITheme.artifact_tags(a["use"], a.get("dungeon_only", false)), "desc": GameData.artifact_desc(aid), "icon": ArtAssets.artifact_icon(aid)})
+			cards.append({"title": title, "tags": UITheme.artifact_tags(aid), "desc": GameData.artifact_desc(aid), "icon": ArtAssets.artifact_icon(aid)})
 		_content.add_child(_grid(cards))
 
 func _build_field() -> void:

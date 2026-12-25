@@ -7,7 +7,7 @@ extends RefCounted
 # Чем закончилась первая половина хода (play)
 enum Outcome {
 	SKIPPED, # ход пропущен
-	CANCELLED, # «Сфера безмолвия» отменила ход
+	CANCELLED, # соперник ответил на бросок «Сферой безмолвия» или «Короной власти»: герой не пошёл
 	MOVED, # бросок и шаг сделаны, герой в фазе «после движения»
 	GAME_OVER, # партия закончилась во время шага
 }
@@ -21,6 +21,7 @@ static func play(ctx: RulesContext, idx: int, skip_announced: bool) -> int:
 
 	if p.skip_turns > 0:
 		p.skip_turns -= 1
+		p.lair_skips = mini(p.lair_skips, p.skip_turns)
 		ctx.stat("turn_skipped")
 		state.skipped_turn = true
 		if not skip_announced:
@@ -28,7 +29,7 @@ static func play(ctx: RulesContext, idx: int, skip_announced: bool) -> int:
 		print("%s пропустил ход (осталось: %d)" % [p.display_name(), p.skip_turns])
 		return Outcome.SKIPPED
 
-	_refund_old_cards(p)
+	await _settle_old_cards(ctx, idx)
 	var dice: int = await DiceRules.roll_dice_for(ctx, idx, true)
 
 	# соперник видит выпавшее число и может ответить: Сфера безмолвия / Корона власти
@@ -36,8 +37,9 @@ static func play(ctx: RulesContext, idx: int, skip_announced: bool) -> int:
 	await ReactionRules.roll_window(ctx, idx, dice)
 	if state.turn_cancelled:
 		state.turn_cancelled = false
-		ctx.view.event(I18n.t("log.silence") % p.display_name())
-		print("Сфера безмолвия: ход %s отменён (выпало %d)" % [p.display_name(), dice])
+		state.turn_lost = true
+		ctx.view.event(I18n.t("log.turn_lost") % p.display_name())
+		print("Ход %s отменён ответом соперника (выпало %d)" % [p.display_name(), dice])
 		await ctx.view.pause(0.6)
 		state.monster_pending = false # отменённый ход не заканчивается ни атакой чудища, ни эффектом клетки
 		state.cell_pending = false
@@ -62,8 +64,13 @@ static func play(ctx: RulesContext, idx: int, skip_announced: bool) -> int:
 	state.turn_phase = GameState.TurnPhase.POST_MOVE
 	return Outcome.MOVED
 
-# До 22.12.2026 «Двойной дракон» и «Книга» включались заранее. В старом сохранении такая карта вернётся в руку
-static func _refund_old_cards(p: PlayerState) -> void:
+# Карты из старых сохранений. До 22.12.2026 «Двойной дракон» и «Книга» включались заранее: такая карта вернётся в руку.
+# До 25.12.2026 «Сапоги следопыта» лежали в руке: теперь они включаются сами
+static func _settle_old_cards(ctx: RulesContext, idx: int) -> void:
+	var p: PlayerState = ctx.state.players[idx]
+	for aid in p.artifacts.duplicate():
+		if Artifacts.of(aid).on_take:
+			await ArtifactRules.turn_on(ctx, idx, aid)
 	if p.double_next_roll:
 		p.double_next_roll = false
 		p.artifacts.append("double_dragon")
@@ -101,7 +108,8 @@ static func finish(ctx: RulesContext) -> void:
 	opp.guard_active = false
 	if not state.skipped_turn:
 		state.players[state.current_turn].voodoo = false # Кукла Вуду отработала весь этот ход (пропущенный ход её не тратит)
+	Fate.end_turn(state.fate, state.current_turn, state.skipped_turn or state.turn_lost, 1 - state.current_turn, opp.skip_turns > 0)
 	state.skipped_turn = false
-	state.fate["combo"] = 0
+	state.turn_lost = false
 	state.turn_phase = GameState.TurnPhase.PRE_ROLL
 	state.current_turn = 1 - state.current_turn

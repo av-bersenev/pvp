@@ -1,10 +1,11 @@
 extends ArtifactDef
-# «Сапоги следопыта»: +1 к своим броскам до конца партии.
+# «Сапоги следопыта»: +1 к своим броскам до конца партии. Включаются сами, как только получены.
 
 func _init() -> void:
 	bot_value = 19.0
 	group = "dice"
 	shelf = 1
+	on_take = true
 
 func apply(ctx: RulesContext, idx: int, _picked: Dictionary) -> void:
 	ctx.state.players[idx].dice_modifier += 1

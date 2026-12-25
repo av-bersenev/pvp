@@ -22,6 +22,30 @@ static func give(state: GameState, player_idx: int, aid: String) -> void:
 	if GameData.ARTIFACTS[aid].has("charges"):
 		p.artifact_charges[aid] = int(GameData.ARTIFACTS[aid]["charges"])
 
+# «Огненный шар» и «Подкова»: по одному каждому игроку сверх выбранного артефакта, один раз за партию.
+# Кто уже прошёл портал (старое сохранение), не получает
+static func give_kit(state: GameState, player_idx: int) -> void:
+	var p: PlayerState = state.players[player_idx]
+	if p.kit_given:
+		return
+	p.kit_given = true
+	if p.portal_passed:
+		return
+	for aid in GameData.kit_ids():
+		give(state, player_idx, aid)
+
+# Герой в Подземелье: несыгранные «Огненный шар» и «Подкова» пропали до конца партии
+static func drop_kit(ctx: RulesContext, player_idx: int) -> void:
+	var p: PlayerState = ctx.state.players[player_idx]
+	var lost: Array = p.artifacts.filter(GameData.is_kit)
+	if lost.is_empty():
+		return
+	for aid in lost:
+		p.artifacts.erase(aid)
+	var names: String = ", ".join(lost.map(func(aid): return GameData.artifact_name(aid)))
+	ctx.view.event(I18n.t("log.kit_gone") % [p.display_name(), names])
+	print("За порталом пропали: %s -> %s" % [p.display_name(), ", ".join(lost)])
+
 static func title(state: GameState, player_idx: int, aid: String) -> String:
 	var aname: String = GameData.artifact_name(aid)
 	var p: PlayerState = state.players[player_idx]
@@ -93,6 +117,13 @@ static func grant_choice(ctx: RulesContext, player_idx: int, title: String, star
 		else: # в драфте без паузы на чтение: следующее окно само показывает, чья очередь
 			ctx.view.forget_event()
 			await ctx.view.draft_pause(player_idx)
+		if Artifacts.of(chosen).on_take:
+			await turn_on(ctx, player_idx, chosen)
+
+# Включить артефакт, который работает сам (on_take): в руке не лежит, ответить на него соперник не может
+static func turn_on(ctx: RulesContext, player_idx: int, aid: String) -> void:
+	consume(ctx, player_idx, aid)
+	await Artifacts.of(aid).apply(ctx, player_idx, {})
 
 # Сыграть артефакт. Возвращает true, если артефакт разыгран (даже если его отменили реакцией).
 static func use(ctx: RulesContext, player_idx: int, aid: String, reactive: bool = false) -> bool:

@@ -9,23 +9,25 @@ func _init() -> void:
 func apply(ctx: RulesContext, _idx: int, _picked: Dictionary) -> void:
 	ctx.state.roll_artifact = id # само число меняет on_roll
 
-func on_roll(ctx: RulesContext, idx: int, raw: int) -> int:
+# назначенное «Мантией» число — не бросок, а изменённое другим артефактом перебрасывать поздно
+func fits_roll(roll: TurnRoll) -> bool:
+	return not roll.fixed and not roll.changed
+
+func roll_label(_p: PlayerState, _roll: TurnRoll) -> String:
+	return I18n.t("roll.reroll")
+
+func on_roll(ctx: RulesContext, idx: int, roll: TurnRoll) -> void:
 	var p: PlayerState = ctx.state.players[idx]
-	while ArtifactRules.block_reason(ctx.state, idx, id, true).is_empty():
-		if not await play_on_roll(ctx, idx, raw, I18n.t("roll.reroll"), I18n.t("roll.reroll_desc") % [DiceRules.total(p, raw), DiceRules.mod_note(p)]):
-			break
-		if ctx.state.roll_artifact != id:
-			continue # соперник отменил Книгу
-		var old: int = raw
-		raw = ctx.base_roll()
-		ctx.impact(idx, "reroll")
-		await ctx.view.relic(id, idx, {"from": old, "to": raw, "total": DiceRules.total(p, raw), "mod": p.dice_modifier})
-		ctx.view.event(I18n.t("log.spellbook") % [p.display_name(), old, raw])
-		print("Книга заклинаний: %s перебросил %d -> %d" % [p.display_name(), old, raw])
-	return raw
+	var old: int = roll.raw
+	roll.raw = ctx.base_roll()
+	roll.fresh = true
+	ctx.impact(idx, "reroll")
+	await ctx.view.relic(id, idx, {"from": old, "to": roll.raw, "total": roll.total(p), "mod": p.dice_modifier})
+	ctx.view.event(I18n.t("log.spellbook") % [p.display_name(), old, roll.raw])
+	print("Книга заклинаний: %s перебросил %d -> %d" % [p.display_name(), old, roll.raw])
 
 # перебросить, если средний бросок лучше выпавшего
-func bot_on_roll(board: Node, who: int, raw: int) -> bool:
+func bot_on_roll(board: Node, who: int, raw: int, _bonus: int) -> bool:
 	if BotAI.is_novice(board):
 		return raw <= 2
 	var mod: int = board.players[who].dice_modifier

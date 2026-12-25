@@ -37,9 +37,9 @@ func tick(delta: float) -> void:
 
 func turn_limit() -> int:
 	if board.net != null: # по сети лимит один для обоих и задан создателем комнаты
-		return int(board.net.options.get("turn", 45))
+		return int(board.net.options.get("turn", 0))
 	var sess: Node = board._session()
-	return sess.turn_time_limit if sess != null else 45
+	return sess.turn_time_limit if sess != null else 0
 
 # Новый ход (или новый лимит в настройках) — полный запас времени
 func sync_turn_timer() -> void:
@@ -82,7 +82,7 @@ func _tick_turn_timer(real_dt: float) -> void:
 		reaction_left -= real_dt
 		if reaction_left <= 0.0:
 			on_reaction_timeout()
-	board.hud.set_turn_timer(turn_left, float(turn_limit()), timer_applies() and not _skip_pending())
+	board.hud.set_turn_timer(turn_left, float(turn_limit()), timer_applies() and not skip_pending())
 	refresh_modal_timer()
 	if pending and not board.is_busy and not board.is_modal_open:
 		_run_timeout_action()
@@ -106,7 +106,7 @@ func on_turn_timeout() -> void:
 		board._modal_selected.emit(answer_on_timeout.call())
 
 # Ходящий пропускает этот ход: статичный остаток времени в плашке не показываем
-func _skip_pending() -> bool:
+func skip_pending() -> bool:
 	if board._auto_skip_running:
 		return true
 	return board.turn_phase == board.TurnPhase.PRE_ROLL and not board._turn_executing and board.players[board.current_turn].skip_turns > 0

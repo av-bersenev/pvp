@@ -23,7 +23,7 @@ void fragment() {
 
 const SMOKE_ANIMS: Array[StringName] = [&"blink_out", &"blink_in"] # герой растворяется в дыму: контур скрыт
 
-enum State { IDLE, RUN, ACTION, HIT, BLINK, LEAP }
+enum State { IDLE, RUN, ACTION, HIT, BLINK, LEAP, VICTORY }
 const LEAP_IMPACT_FRAME: int = 5 # кадр листа leap, на котором меч входит в землю (герой приземлился)
 
 var hero_id: String = ""
@@ -202,6 +202,10 @@ func play_blink_out() -> void:
 	await _play_blink("blink_out")
 	_anim.visible = false
 
+# Сколько секунд герой уходит в дым
+func blink_out_time() -> float:
+	return _anim.sprite_frames.get_frame_count("blink_out") / _anim.sprite_frames.get_animation_speed("blink_out")
+
 func play_blink_in() -> void:
 	if not has_blink_move():
 		return
@@ -285,7 +289,32 @@ func play_run() -> void:
 	if uses_sprites() and _anim.sprite_frames.has_animation("run"):
 		_anim.play("run")
 
-# Применение артефакта / победа: лист cast, если он есть, иначе обычное действие
+# Победная стойка: свой лист victory, а пока его нет — cast или действие. Герой застывает на последнем кадре, дважды
+# подпрыгивает и повторяет, пока его не займут чем-то другим
+const VICTORY_SHEETS: Array[String] = ["victory", "cast", "action"]
+const VICTORY_REST: float = 0.9 # сколько держится поза перед повтором
+
+func play_victory() -> void:
+	_kill_oneshot()
+	if fast_mode or not uses_sprites():
+		play_cast()
+		return
+	state = State.VICTORY
+	for sheet in VICTORY_SHEETS:
+		if _anim.sprite_frames.has_animation(sheet):
+			_anim.stop()
+			_anim.play(sheet, ArtifactFX.PACE)
+			break
+
+func _cheer() -> void:
+	_oneshot = create_tween()
+	for i in 2:
+		_oneshot.tween_property(_body, "position:y", -13.0, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		_oneshot.tween_property(_body, "position:y", 0.0, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	_oneshot.tween_interval(VICTORY_REST)
+	_oneshot.tween_callback(func(): if state == State.VICTORY: play_victory())
+
+# Применение артефакта: лист cast, если он есть, иначе обычное действие
 # --- эффекты артефактов (scripts/artifact_fx.gd) ---
 const FX_SHADER: String = """
 shader_type canvas_item;
@@ -512,6 +541,8 @@ func _kill_oneshot() -> void:
 func _on_anim_finished() -> void:
 	if state == State.HIT and _hold_hit and is_stunned:
 		return # поза оглушения: остаёмся на последнем кадре hit
+	if state == State.VICTORY:
+		_cheer()
 	if state in [State.ACTION, State.HIT, State.LEAP]:
 		play_idle()
 

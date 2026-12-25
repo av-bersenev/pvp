@@ -83,7 +83,9 @@ static func move_player_body(ctx: RulesContext, player_idx: int, new_step: int, 
 	var max_index: int = GameData.FINISH_STEP
 	var effect_id: String = ctx.state.move_effect
 	var by_roll: bool = ctx.state.roll_walk
+	var by_duel: bool = ctx.state.duel_move
 	ctx.state.roll_walk = false
+	ctx.state.duel_move = false
 	ctx.state.move_effect = "" # цепочка клеток (телепорт, отбрасывание) идёт уже без эффекта артефакта
 	var dest: Dictionary = MoveRules.resolve_destination(ctx.state, player_idx, new_step, is_teleport)
 	new_step = dest["step"]
@@ -120,7 +122,12 @@ static func move_player_body(ctx: RulesContext, player_idx: int, new_step: int, 
 		ctx.view.camera_to_dungeon(player_idx)
 		await ctx.view.portal_in(player_idx)
 		p.step = GameData.PORTAL_TO
-		await ArtifactRules.grant_choice(ctx, player_idx, I18n.t("draft.portal_title") % [GameData.PORTAL_FROM, GameData.PORTAL_TO, p.display_name()], false, true)
+		ArtifactRules.drop_kit(ctx, player_idx)
+		if p.portal_passed:
+			ctx.view.event(I18n.t("log.portal_again") % p.display_name())
+		else:
+			p.portal_passed = true
+			await ArtifactRules.grant_choice(ctx, player_idx, I18n.t("draft.portal_title") % [GameData.PORTAL_FROM, GameData.PORTAL_TO, p.display_name()], false, true)
 		await ctx.view.walk(player_idx, GameData.PORTAL_TO, new_step)
 	elif is_teleport:
 		ctx.view.follow(player_idx, new_step)
@@ -132,7 +139,27 @@ static func move_player_body(ctx: RulesContext, player_idx: int, new_step: int, 
 		ctx.impact(player_idx, "forward" if shift > 0 else "back", shift)
 
 	p.step = new_step
+	MoveRules.left_cell(ctx, player_idx, old_step, by_duel)
 	await MoveRules.arrive_at_cell(ctx, player_idx, chain_depth)
+
+# Герой ушёл с клетки from. В Подземелье пропадают артефакты Горы. Вышел из логова — его пропуски от этого чудища больше ни с чем не связаны;
+# если вывел поединок, они сняты совсем, а пропуски от артефактов и клеток остаются
+static func left_cell(ctx: RulesContext, player_idx: int, from: int, by_duel: bool = false) -> void:
+	var p: PlayerState = ctx.state.players[player_idx]
+	if p.step >= GameData.PORTAL_TO: # в Подземелье попадают и мимо портала: гарпун, «Шаг в тени»
+		ArtifactRules.drop_kit(ctx, player_idx)
+	var lair: String = GameData.monster_at(from)
+	if p.lair_skips <= 0 or (GameData.monster_at(p.step) == lair and not lair.is_empty()):
+		return
+	var back: int = p.lair_skips
+	p.lair_skips = 0
+	if not by_duel or lair.is_empty():
+		return
+	p.skip_turns -= back
+	ctx.stat("lair_freed")
+	ctx.impact(player_idx, "freed", back)
+	ctx.view.event(I18n.t("log.freed") % [p.display_name(), GameData.monster_name(lair), back])
+	print("Поединок вывел %s из логова «%s»: пропуски сняты (%d)" % [p.display_name(), GameData.MONSTERS[lair]["name"], back])
 
 # Всё, что происходит, когда герой встал на клетку p.step: победа, «Шаг в тени», ловушки, чудища, эффект клетки.
 # Общая часть обычного движения и обмена местами («Гарпун клана Ветвей»).
@@ -222,6 +249,8 @@ static func swap_places(ctx: RulesContext, player_idx: int) -> void:
 	await ctx.view.swap_jumps(player_idx, a, b) # гарпун: оба героя меняются местами одновременно
 	p.step = b
 	opp.step = a
+	MoveRules.left_cell(ctx, player_idx, a)
+	MoveRules.left_cell(ctx, opp_idx, b)
 	if a != b: # обмен — одно событие для двоих
 		ctx.impact(player_idx, "forward" if b > a else "back", b - a)
 		ctx.state.linked = true

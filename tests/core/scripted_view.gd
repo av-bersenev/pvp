@@ -37,6 +37,8 @@ func _answer(kind: String, options: Array) -> Variant:
 		return want
 	if random:
 		return rng.pick(values.filter(func(v): return not RulesContext.is_cancel(v)))
+	if DiceRules.GO in values:
+		return DiceRules.GO
 	return "__pass__" if "__pass__" in values else (false if false in values else "__cancel__")
 
 func relic(id: String, _idx: int, _data: Dictionary = {}) -> void:

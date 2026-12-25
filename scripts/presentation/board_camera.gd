@@ -1,6 +1,7 @@
 class_name BoardCamera
 extends RefCounted
-# Камера поля: зоны обзора, «+» и «−», перетаскивание и щипок, приближение к герою на время хода.
+# Камера поля: в покое стоит у героя, чей ход, во время действий подъезжает ближе; зоны обзора, «+» и «−», перетаскивание
+# и щипок. Крупность, время и место героя в кадре — таблица друга «PvP_Camera_Godot4.pdf» (24.12.2026).
 # Подвижные приёмы в быстром режиме (автотест, повтор, headless) мгновенны или пропускаются.
 
 var board: Node2D # game_board.gd
@@ -13,15 +14,24 @@ const DUNGEON_H: float = TOTAL_H - MOUNTAIN_H # 678.69
 const START_OVERHANG: float = 24.0 # «СТАРТ» слегка нависает над стыком: зона «Гора» захватывает его целиком
 const START_ZOOM: float = 2.6 # крупный план старта
 const MANUAL_ZOOM_MAX: float = 4.2 # предел ручного приближения («+», щипок)
-# Крупность камеры на время хода, × от «весь стол». В списке правок 23.12.2026 это ×2,5 (действие) и ×1,65 (ходьба);
-# их единица взята так, чтобы ×2,5 было чуть дальше прежних 6,3
+# Крупность, × от «весь стол». Единица таблицы друга снята с его картинок: ×1 у него — это 2.16 наших
 const ZOOM_UNIT: float = 2.16
-const TURN_ZOOM: float = 2.5 * ZOOM_UNIT # активное действие: артефакт, удар чудища, эффект клетки
+const HOME_ZOOM: float = 1.2 * ZOOM_UNIT # покой: начало хода, бросок кубика, решение после шага
 const WALK_ZOOM: float = 1.65 * ZOOM_UNIT # ходьба
-const TURN_ZOOM_TIME: float = 0.65 # подъезд к герою и возврат
+const PORTAL_ZOOM: float = 2.0 * ZOOM_UNIT # проход через портал
+const FIGHT_ZOOM: float = 2.2 * ZOOM_UNIT # удар чудища, поединок, эффект клетки
+const TURN_ZOOM: float = 2.5 * ZOOM_UNIT # артефакт и сила героя
+const HOME_TIME: float = 0.6 # возврат к покою и переезд к следующему герою
+const LEVEL_TIME: Dictionary = {WALK_ZOOM: 0.5, PORTAL_ZOOM: 0.5, FIGHT_ZOOM: 0.4, TURN_ZOOM: 0.5} # подъезд к действию
+const FEET_AT: Dictionary = {HOME_ZOOM: 0.6, WALK_ZOOM: 0.62} # на какой доле видимой высоты стоят ноги героя
+const FEET_CLOSE: float = 0.55 # то же на крупных планах
+const HOLD: float = 0.7 # после последнего действия камера ещё стоит на месте; пока действие игрока не закончено, отсчёт не идёт
+const LEAD_SECONDS: float = 0.2 # на ходьбе камера смотрит чуть вперёд: туда, где герой будет через столько секунд
+const LEAD_MAX: float = 130.0
 const TURN_FOLLOW_SPEED: float = 9.0 # резкость слежения камеры за героем, 1/с (разгон и торможение плавные, см. _smooth)
 const ZOOM_SPEED: float = 6.0 # как быстро меняется крупность между ходьбой и действием, 1/с
 const CAM_LEAD_SPEED: float = 9.0 # то же, когда камеру ведёт не герой, а событие (_cam_lead)
+const ZONE_HERO: String = "hero" # обычный вид: у героя, чей ход
 const ZONE_MOUNTAIN: String = "mountain"
 const ZONE_DUNGEON: String = "dungeon"
 const ZONE_ALL: String = "all"
@@ -45,7 +55,11 @@ var _levels: Array[float] = [] # крупность каждого вложен�
 var _frame_zoom: float = 0.0 # крупность кадра на несколько точек (frame_points); 0 — обычная
 var _speed := Vector3.ZERO # скорость камеры: x, y — место, z — крупность (в логарифме)
 var turn_zoom_focus: Array[int] = [] # за кем следит камера (стек вложенных действий)
-var _turn_saved_view: Dictionary = {} # вид до приближения: режим, позиция, масштаб
+var _turn_saved_view: Dictionary = {} # вид до приближения: режим, позиция, масштаб (нужен, когда слежение выключено)
+var _home_in: float = 0.0 # через сколько секунд камера вернётся к покою; 0 — возврат не назначен
+var _home_now: bool = false # ждут покоя посреди действия (бросок кубика): отсчёт идёт сразу
+var _hero_was: Vector2 = Vector2.INF # где был герой кадр назад: по сдвигу видно, куда он идёт
+var _ahead: Vector2 = Vector2.ZERO # на сколько камера смотрит вперёд героя
 var touches: Dictionary = {} # индекс касания -> позиция (жест двумя пальцами)
 var pinch_dist: float = 0.0
 var _pinch_mid: Vector2 = Vector2.ZERO
@@ -53,11 +67,58 @@ var _pinch_mid: Vector2 = Vector2.ZERO
 func _init(p_board: Node2D) -> void:
 	board = p_board
 
-# Бросок кубика идёт на обычном виде карты, потом камера приближается к герою и едет за ним по той же карте:
-# те же текстуры, символы, порталы и анимации, что и на карте. Вложенные вызовы держат приближение до конца цепочки.
+# --- покой: у героя, чей ход ---
+# Место и крупность покоя для героя idx
+func home_spot(idx: int) -> Vector2:
+	var p: PlayerState = board.players[idx]
+	return _hero_center(MapLayers.stand(p), fit_zoom() * HOME_ZOOM, HOME_ZOOM)
+
+# Встать к герою, чей ход. Идёт показ или пауза после него — камера уедет туда сама, без промежуточных остановок
+func rest(duration: float = HOME_TIME) -> void:
+	if board.players.size() < 2 or board.camera == null or turn_zoom_active or _home_in > 0.0:
+		return
+	go_home(duration)
+
+func go_home(duration: float = HOME_TIME) -> void:
+	_home_in = 0.0
+	view_mode = ZONE_HERO
+	update_view_buttons()
+	var z: float = fit_zoom() * HOME_ZOOM
+	var spot: Vector2 = home_spot(board.current_turn)
+	if not is_flying() and board.camera.position.distance_to(spot) < 1.0 and is_equal_approx(board.camera.zoom.x, z):
+		return
+	move_to(spot, z, duration)
+
+# Вернуться к покою через HOLD секунд: новое действие отменяет возврат, и камера остаётся рядом
+func rest_soon() -> void:
+	if board._follow_enabled() and not turn_zoom_active:
+		if board._fast_mode():
+			go_home(0.0)
+		else:
+			_home_in = HOLD
+
+# Дождаться, пока камера встанет в покой (перед броском кубика), не дольше limit секунд
+func at_rest(limit: float = 2.0) -> void:
+	var t: float = 0.0
+	_home_now = true
+	while t < limit and not board._fast_mode() and board.is_inside_tree() and (_home_in > 0.0 or is_flying()):
+		await board.get_tree().process_frame
+		t += board.get_process_delta_time()
+	_home_now = false
+
+# Середина кадра, при которой ноги героя стоят на нужной доле видимой высоты
+func _hero_center(feet: Vector2, zoom: float, level: float) -> Vector2:
+	var view: float = board.board_viewport.size.y
+	var pad: Vector2 = board.hud.view_insets()
+	var line: float = pad.x + (view - pad.x - pad.y) * float(FEET_AT.get(level, FEET_CLOSE))
+	return clamped_center(feet + Vector2(0, (view / 2.0 - line) / zoom), zone_rect(ZONE_ALL), zoom)
+
+# --- действия хода ---
+# Камера приближается к герою и едет за ним по той же карте. Вложенные вызовы держат приближение до конца цепочки, а после
+# неё камера ещё HOLD секунд стоит на месте: следующее действие подхватывает её оттуда.
 # focus_idx — за чьим героем ехать (по умолчанию за тем, чей ход). В быстром режиме камера не двигается.
 # lead — куда смотреть сначала вместо героя (стрелок «Алмазной стрелы»); null — сразу на героя
-# level — крупность: TURN_ZOOM (действие) или WALK_ZOOM (ходьба); у вложенного действия может быть своя
+# level — крупность (*_ZOOM); у вложенного действия может быть своя
 func begin_turn_zoom(focus_idx: int = -1, lead: Variant = null, level: float = TURN_ZOOM) -> void:
 	turn_zoom_depth += 1
 	lead_point = lead
@@ -65,6 +126,7 @@ func begin_turn_zoom(focus_idx: int = -1, lead: Variant = null, level: float = T
 	turn_zoom_focus.append(focus_idx if focus_idx >= 0 else board.current_turn)
 	_levels.append(level)
 	_frame_zoom = 0.0
+	_hero_was = Vector2.INF
 	if board._fast_mode() or board.players.size() < 2 or board.camera == null or not board.is_inside_tree():
 		return
 	if turn_zoom_active:
@@ -73,14 +135,26 @@ func begin_turn_zoom(focus_idx: int = -1, lead: Variant = null, level: float = T
 		return
 	turn_zoom_active = true
 	turn_follow_on = false
-	_turn_saved_view = {"mode": view_mode, "pos": board.camera.position, "zoom": board.camera.zoom.x}
+	if _home_in <= 0.0: # между действиями одной цепочки запоминать нечего
+		_turn_saved_view = {"mode": view_mode, "pos": board.camera.position, "zoom": board.camera.zoom.x}
+	_home_in = 0.0
 	board.hud.set_zoom_visible(false)
 	var z: float = _zoom_goal()
-	move_to(clamped_center(_turn_anchor(), zone_rect(ZONE_ALL), z), z, TURN_ZOOM_TIME)
+	var spot: Vector2 = _turn_center(z)
+	_speed = Vector3.ZERO
+	_ahead = Vector2.ZERO
+	if board.camera.position.distance_to(spot) < 12.0 and absf(log(z / board.camera.zoom.x)) < 0.04: # уже на месте
+		turn_follow_on = true
+		return
+	move_to(spot, z, float(LEVEL_TIME.get(level, HOME_TIME)))
 	if _tween != null and _tween.is_valid():
 		await _tween.finished
-	_speed = Vector3.ZERO
 	turn_follow_on = turn_zoom_active
+
+# Сменить крупность текущего действия (портал посреди ходьбы); камера доедет сама
+func set_level(level: float) -> void:
+	if not _levels.is_empty():
+		_levels[-1] = level
 
 # Крупность, к которой камера сейчас идёт: кадр на несколько точек или план текущего действия
 func _zoom_goal() -> float:
@@ -88,9 +162,11 @@ func _zoom_goal() -> float:
 		return _frame_zoom
 	return fit_zoom() * (_levels.back() if not _levels.is_empty() else TURN_ZOOM)
 
-# Куда смотрит камера во время хода: на событие, если его ведут, иначе на героя
-func _turn_anchor() -> Vector2:
-	return lead_point if lead_point != null else board.players[turn_zoom_focus.back()].token.sprite.global_position
+# Куда встаёт середина кадра во время хода: на событие, если его ведут, иначе герой на своей линии (на ходьбе — с запасом вперёд)
+func _turn_center(zoom: float) -> Vector2:
+	if lead_point != null:
+		return clamped_center(lead_point, zone_rect(ZONE_ALL), zoom)
+	return _hero_center(board.players[turn_zoom_focus.back()].token.sprite.global_position + _ahead, zoom, _levels.back() if not _levels.is_empty() else TURN_ZOOM)
 
 # Повести камеру за событием: выстрел, чудище. null — вернуть её герою
 func lead_to(pos: Variant, speed: float = CAM_LEAD_SPEED) -> void:
@@ -101,7 +177,7 @@ func lead_to(pos: Variant, speed: float = CAM_LEAD_SPEED) -> void:
 func settle(limit: float = 0.8) -> void:
 	var t: float = 0.0
 	while t < limit and turn_follow_on and board.is_inside_tree():
-		if board.camera.position.distance_to(clamped_center(_turn_anchor(), zone_rect(ZONE_ALL), board.camera.zoom.x)) < 12.0 \
+		if board.camera.position.distance_to(_turn_center(board.camera.zoom.x)) < 12.0 \
 				and absf(log(_zoom_goal() / board.camera.zoom.x)) < 0.04:
 			return
 		await board.get_tree().process_frame
@@ -117,42 +193,68 @@ func end_turn_zoom() -> void:
 	_frame_zoom = 0.0
 	if turn_zoom_depth > 0 or not turn_zoom_active:
 		return
-	reset_turn_zoom(true)
-	if _tween != null and _tween.is_valid():
-		await _tween.finished
+	if not board._follow_enabled() or board._fast_mode():
+		reset_turn_zoom(true)
+		if _tween != null and _tween.is_valid():
+			await _tween.finished
+		return
+	_release()
+	view_mode = ZONE_HERO
+	_home_in = HOLD
 
-# Вернуть камеру на вид до хода; animate = false — без анимации (новая партия, загрузка)
-func reset_turn_zoom(animate: bool) -> void:
-	var was_active: bool = turn_zoom_active
+func _release() -> void:
 	turn_zoom_active = false
 	turn_follow_on = false
 	_frame_zoom = 0.0
+	_ahead = Vector2.ZERO
 	if board.hud != null:
 		board.hud.set_zoom_visible(true)
+
+# Прервать приближение: к покою, а если слежение выключено — на вид до хода. animate = false — сразу (новая партия, загрузка)
+func reset_turn_zoom(animate: bool) -> void:
+	var was_active: bool = turn_zoom_active or _home_in > 0.0
+	_release()
+	_home_in = 0.0
+	var saved: Dictionary = _turn_saved_view
+	_turn_saved_view = {}
 	if not was_active or board.players.size() < 2 or board.camera == null:
-		_turn_saved_view = {}
 		return
-	var duration: float = TURN_ZOOM_TIME if animate and not board._fast_mode() else 0.0
-	var mode: String = _turn_saved_view.get("mode", ZONE_ALL)
-	if mode == ZONE_FREE:
-		move_to(_turn_saved_view["pos"], _turn_saved_view["zoom"], duration)
+	var duration: float = HOME_TIME if animate and not board._fast_mode() else 0.0
+	var mode: String = saved.get("mode", ZONE_ALL)
+	if board._follow_enabled() or mode == ZONE_HERO:
+		go_home(duration)
+	elif mode == ZONE_FREE:
+		move_to(saved["pos"], saved["zoom"], duration)
 		view_mode = ZONE_FREE
 	else:
 		view_zone(mode, Vector2.INF, duration)
-	_turn_saved_view = {}
 
 # Камера плавно едет за героем, пока идёт ход (вызывается каждый кадр)
 func update_turn_follow(delta: float) -> void:
+	if _home_in > 0.0 and (_home_now or board.commands_running <= 0):
+		_home_in -= delta
+		if _home_in <= 0.0 and board.players.size() == 2:
+			go_home()
 	if not turn_follow_on or turn_zoom_focus.is_empty() or board.camera == null or board.players.size() < 2:
 		return
 	var z: Vector2 = _smooth(log(board.camera.zoom.x), log(_zoom_goal()), _speed.z, ZOOM_SPEED, delta)
 	board.camera.zoom = Vector2.ONE * exp(z.x)
-	var target: Vector2 = clamped_center(_turn_anchor(), zone_rect(ZONE_ALL), board.camera.zoom.x)
+	_look_ahead(delta)
+	var target: Vector2 = _turn_center(board.camera.zoom.x)
 	var w: float = (TURN_FOLLOW_SPEED if lead_point == null else _lead_speed) * 1.4
 	var x: Vector2 = _smooth(board.camera.position.x, target.x, _speed.x, w, delta)
 	var y: Vector2 = _smooth(board.camera.position.y, target.y, _speed.y, w, delta)
 	board.camera.position = Vector2(x.x, y.x)
 	_speed = Vector3(x.y, y.y, z.y)
+
+# Герой идёт — камера смотрит туда, где он скоро будет: впереди видно больше, чем позади. Рывок (телепорт) ходьбой не считается
+func _look_ahead(delta: float) -> void:
+	var now: Vector2 = board.players[turn_zoom_focus.back()].token.sprite.global_position
+	var speed: Vector2 = (now - _hero_was) / maxf(delta, 0.001) if _hero_was != Vector2.INF else Vector2.ZERO
+	_hero_was = now
+	if speed.length() > 1500.0 or lead_point != null:
+		speed = Vector2.ZERO
+	_ahead = _ahead.lerp((speed * LEAD_SECONDS).limit_length(LEAD_MAX), 1.0 - exp(-8.0 * delta))
 
 # Плавный ход к цели без рывка на старте и без перелёта (пружина с критическим затуханием): возвращает (место, скорость)
 static func _smooth(from: float, to: float, speed: float, w: float, delta: float) -> Vector2:
@@ -162,6 +264,8 @@ static func _smooth(from: float, to: float, speed: float, w: float, delta: float
 	return Vector2(to + (gap + k) * fade, (speed - w * k) * fade)
 
 func on_board_resized() -> void:
+	if turn_zoom_active: # идёт показ: кадр поправит слежение
+		return
 	if view_mode == ZONE_FREE:
 		move_to(clamped_center(board.camera.position, zone_rect(ZONE_ALL), board.camera.zoom.x), board.camera.zoom.x, 0.0)
 	elif board.players.size() == 2:
@@ -172,12 +276,13 @@ func on_board_resized() -> void:
 func zoom_by(factor: float) -> void:
 	if board._intro_active or turn_zoom_active:
 		return
+	_home_in = 0.0
 	var z: float = clampf(board.camera.zoom.x * factor, fit_zoom(), fit_zoom() * MANUAL_ZOOM_MAX)
 	move_to(clamped_center(board.camera.position, zone_rect(ZONE_ALL), z), z, 0.2)
 	view_mode = ZONE_FREE
 	update_view_buttons()
 
-# Во время приближения отъехать так, чтобы все точки с героями попали в кадр
+# Во время приближения отъехать так, чтобы все точки с героями попали в кадр; ближе плана текущего действия не подъезжать
 func frame_points(points: Array) -> void:
 	if not turn_zoom_active:
 		return
@@ -187,7 +292,7 @@ func frame_points(points: Array) -> void:
 	box = box.grow_individual(60.0, 125.0, 60.0, 50.0)
 	var view := Vector2(board.board_viewport.size)
 	lead_to(box.get_center())
-	_frame_zoom = clampf(minf(view.x / box.size.x, view.y / box.size.y), fit_zoom(), fit_zoom() * TURN_ZOOM)
+	_frame_zoom = clampf(minf(view.x / box.size.x, view.y / box.size.y), fit_zoom(), fit_zoom() * (_levels.back() if not _levels.is_empty() else TURN_ZOOM))
 	await settle(1.0)
 
 # Короткая тряска камеры при ударе чудища
@@ -259,6 +364,10 @@ func move_to(pos: Vector2, zoom: float, duration: float = 0.9) -> void:
 func view_zone(zone: String, focus: Vector2 = Vector2.INF, duration: float = 0.7) -> void:
 	if board.players.is_empty():
 		return
+	_home_in = 0.0
+	if zone == ZONE_HERO:
+		go_home(duration)
+		return
 	view_mode = zone
 	update_view_buttons()
 	if zone == ZONE_ALL:
@@ -278,11 +387,12 @@ func view_zone(zone: String, focus: Vector2 = Vector2.INF, duration: float = 0.7
 func follow_move(p: PlayerState, to_step: int) -> void:
 	if turn_zoom_active:
 		return # камера уже следит за героем (_update_turn_follow)
-	if view_mode == ZONE_ALL or view_mode == ZONE_FREE or not board._follow_enabled():
+	if view_mode != ZONE_HERO or not board._follow_enabled():
 		return
-	view_zone(zone_of(to_step), p.token.route[to_step], 0.35)
+	move_to(_hero_center(p.token.route[to_step], fit_zoom() * HOME_ZOOM, HOME_ZOOM), fit_zoom() * HOME_ZOOM, 0.35)
 
 func update_view_buttons() -> void:
+	board.hud.set_whole_map(view_mode == ZONE_ALL)
 	for zone in view_buttons.keys():
 		view_buttons[zone].button_pressed = (zone == view_mode)
 
@@ -307,10 +417,19 @@ func on_view_button_pressed(zone: String) -> void:
 	view_zone(zone)
 	board.modal.peek()
 
+# Кнопка «вся карта»: вид целиком и обратно к герою
+func toggle_whole() -> void:
+	if board._intro_active or turn_zoom_active or board.players.size() < 2 \
+			or (board.is_modal_open and not (board.picker.modal_picks_cells or board.roll_stop.is_open)):
+		return
+	view_zone(ZONE_HERO if view_mode == ZONE_ALL else ZONE_ALL, Vector2.INF, HOME_TIME)
+
 func cycle_view() -> void:
 	if board.is_modal_open and not board.picker.modal_picks_cells:
 		return
-	var order: Array = [ZONE_ALL, ZONE_MOUNTAIN, ZONE_DUNGEON]
+	if turn_zoom_active:
+		return
+	var order: Array = [ZONE_HERO, ZONE_ALL, ZONE_MOUNTAIN, ZONE_DUNGEON]
 	view_zone(order[(order.find(view_mode) + 1) % order.size()])
 	board.modal.peek()
 
@@ -350,6 +469,7 @@ func on_map_input(event: InputEvent) -> void:
 			_press_moved = true
 		if turn_zoom_active:
 			return # пока идёт ход, ручной сдвиг камеры заблокирован
+		_home_in = 0.0
 		if _tween != null and _tween.is_valid():
 			_tween.kill()
 		var z: float = board.camera.zoom.x
@@ -372,6 +492,7 @@ func _pinch_start() -> void:
 func _pinch_update() -> void:
 	if turn_zoom_active:
 		return
+	_home_in = 0.0
 	var pp: Array = _pinch_points()
 	var d: float = pp[0]
 	var mid: Vector2 = pp[1]

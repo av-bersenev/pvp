@@ -30,7 +30,7 @@ var anim_speed: float = 1.0 # скорость анимаций: 1x или 2x
 var camera_follow: bool = true # камера следует за активным героем
 var sound_volume: float = 1.0 # громкость звуков 0..1, 0 — выключены
 var onboarding_done: bool = false # подсказки первой партии пройдены или пропущены
-var turn_time_limit: int = 45 # лимит времени на ход человека, см. TURN_LIMITS
+var turn_time_limit: int = 0 # лимит времени на ход человека, см. TURN_LIMITS; пока без лимита, см. docs/RULES.md
 
 const DEFAULT_SERVER: String = "http://127.0.0.1:8765" # без ключа --server и вне браузера; боевой адрес появится на шаге 4
 
@@ -211,8 +211,8 @@ func load_settings() -> void:
 	camera_follow = bool(data.get("camera_follow", true))
 	sound_volume = clampf(float(data.get("sound_volume", 1.0)), 0.0, 1.0)
 	onboarding_done = bool(data.get("onboarding_done", false))
-	var limit: int = int(data.get("turn_time_limit", 45))
-	turn_time_limit = limit if limit in TURN_LIMITS else 45
+	var limit: int = int(data.get("turn_limit", 0)) # прежний ключ turn_time_limit (45 с по умолчанию) не читаем: с 25.12.2026 все начинают без лимита
+	turn_time_limit = limit if limit in TURN_LIMITS else 0
 	ai_difficulty = AI_NOVICE if str(data.get("ai_difficulty", "")) == AI_NOVICE else AI_EXPERIENCED
 
 func save_settings() -> void:
@@ -220,7 +220,7 @@ func save_settings() -> void:
 		return
 	var f := FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
 	if f != null:
-		f.store_string(JSON.stringify({"anim_speed": anim_speed, "camera_follow": camera_follow, "turn_time_limit": turn_time_limit, "ai_difficulty": ai_difficulty, "onboarding_done": onboarding_done, "language": language, "sound_volume": sound_volume}))
+		f.store_string(JSON.stringify({"anim_speed": anim_speed, "camera_follow": camera_follow, "turn_limit": turn_time_limit, "ai_difficulty": ai_difficulty, "onboarding_done": onboarding_done, "language": language, "sound_volume": sound_volume}))
 
 # Скорость анимаций сразу применяется ко всему движку (Tween и таймеры)
 func apply_speed() -> void:

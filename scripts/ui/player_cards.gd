@@ -96,7 +96,7 @@ func update() -> void:
 			panels[i].add_theme_stylebox_override("panel", _style(i, active))
 		panels[i].modulate = Color.WHITE if active else Color(0.78, 0.78, 0.82)
 
-# Где летает кубик: поле между плашками; если меток много и карточка выросла — ниже неё
+# Где летает кубик: поле между плашками; карточка с кучей меток или событие в две строки его сужают
 func dice_field() -> Rect2:
 	var field: Rect2 = board.hud.free_field()
 	if row_box != null and row_box.visible:
@@ -104,6 +104,8 @@ func dice_field() -> Rect2:
 		if extra > 0.0:
 			field.position.y += extra
 			field.size.y -= extra
+	if board.status_label.is_visible_in_tree():
+		field.size.y = minf(field.size.y, board.status_label.get_rect().position.y - field.position.y)
 	return field
 
 func ai_label() -> String:

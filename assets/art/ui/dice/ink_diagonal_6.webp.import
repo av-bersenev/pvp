@@ -2,22 +2,23 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bnbnugcgwnsej"
-path="res://.godot/imported/ink_roll_4.png-eb992639d77ed666851c972f40f6ac87.ctex"
+uid="uid://cd1su0e6a7a0q"
+path="res://.godot/imported/ink_diagonal_6.webp-5800095587b60fb1b105934c875aa67c.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/art/ui/dice/ink_roll_4.png"
-dest_files=["res://.godot/imported/ink_roll_4.png-eb992639d77ed666851c972f40f6ac87.ctex"]
+source_file="res://assets/art/ui/dice/ink_diagonal_6.webp"
+dest_files=["res://.godot/imported/ink_diagonal_6.webp-5800095587b60fb1b105934c875aa67c.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/high_quality_mode=0
+compress/lossy_quality=0.9
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
@@ -25,6 +26,8 @@ compress/normal_map=0
 compress/channel_pack=0
 mipmaps/generate=false
 mipmaps/limit=-1
+mipmaps/preserve_alpha_test_coverage=false
+mipmaps/alpha_test_threshold=0.5
 roughness/mode=0
 roughness/src_normal=""
 process/channel_remap/red=0

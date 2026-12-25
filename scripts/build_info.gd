@@ -3,4 +3,4 @@ extends RefCounted
 # Метка сборки «ГГГГ.ММ.ДД-хеш». Обновляется скриптом tools/stamp_build.sh (перед экспортом на iOS/Android,
 # где нет .git); при запуске из редактора GameSession.build_stamp() берёт свежий хеш из git.
 
-const STAMP: String = "2026.12.24-c1b2b4"
+const STAMP: String = "2026.12.25-a9d9dc"

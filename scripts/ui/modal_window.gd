@@ -154,7 +154,7 @@ func build() -> void:
 # Данные карточки артефакта: иллюстрация, название, метки типа применения, описание, причина недоступности
 func artifact_card(aid: String, title: String, note: String = "") -> Dictionary:
 	var a: Dictionary = GameData.ARTIFACTS[aid]
-	return {"title": title, "tags": UITheme.artifact_tags(a["use"], a.get("dungeon_only", false)), "desc": GameData.artifact_desc(aid), "note": note, "icon": ArtAssets.artifact_icon(aid)}
+	return {"title": title, "tags": UITheme.artifact_tags(aid), "desc": GameData.artifact_desc(aid), "note": note, "icon": ArtAssets.artifact_icon(aid)}
 
 func hero_card(hid: String) -> Dictionary:
 	return {"title": GameData.hero_name(hid), "subtitle": "«%s»" % GameData.hero_ability(hid), "desc": GameData.hero_desc(hid),

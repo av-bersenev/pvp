@@ -27,7 +27,7 @@ func on_foe_roll(ctx: RulesContext, idx: int, result: int) -> bool:
 		return false
 	count_use(ctx, idx)
 	ctx.view.event(I18n.t("log.reroll") % result)
-	ctx.view.hero_action(idx)
+	await ctx.view.hero_call(idx)
 	ctx.impact(1 - idx, "reroll")
 	print("Фатих заставил %s перебросить %d (ост. зарядов: %d)" % [roller.display_name(), result, me.hero_uses])
 	await ctx.view.pause(0.7)

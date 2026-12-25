@@ -16,15 +16,15 @@ const NPC_FPS_MUL: float = 0.65 # миньоны (слоты с emote) движ�
 const MONSTER_NODES: Dictionary = {"spider": "Spider", "ash_born": "AshBorn", "abyss_king": "AbyssKing"}
 
 # Слоты Волны А3. kind: anim — покадровый (frame — размер кадра в файле, fps, loop), static — один кадр.
-# size — сторона спрайта в мире. float — амплитуда парения. emote — тап-пасхалка у миньонов (npc_*).
+# size — большая сторона спрайта в мире. float — амплитуда парения. emote — тап-пасхалка у миньонов (npc_*).
 # Позиции сняты с PvP_Map.png (центры слотов); подгоняются правкой этой таблицы.
 const WORLD_SLOTS: Dictionary = {
 	"volcano_vent": {"file": "obj_volcano_vent_anim.webp", "kind": "anim", "frame": Vector2i(512, 288), "fps": 12.0, "loop": true, "pos": Vector2(624.1, 149.5), "size": 531.7}, # лист 8×6; лава и дым нарисованы, левый верх кадра — точка (345, 0) карты художника 1040×1513
 	"mountain_troll": {"file": "npc_mountain_troll_idle.png", "kind": "anim", "frame": Vector2i(256, 256), "fps": 5.0, "loop": true, "pos": Vector2(690, 372), "size": 124.0, "emote": "!"},
-	"bat_small": {"file": "npc_bat_small_idle.png", "kind": "anim", "frame": Vector2i(192, 192), "fps": 8.0, "loop": true, "pos": Vector2(262, 738), "size": 88.0, "emote": "?"},
+	"bats_pair": {"file": "npc_bats_pair_idle.png", "kind": "anim", "frame": Vector2i(768, 272), "fps": 10.0, "holds": [1.1, 0.7, 1.0, 0.7], "loop": true, "pos": Vector2(258, 737), "size": 190.0, "emote": "?"}, # две мыши у клетки 4 слева; holds — длительность каждого кадра, темп художника
 	"gargoyle": {"file": "npc_gargoyle_idle.png", "kind": "anim", "frame": Vector2i(256, 256), "fps": 7.0, "loop": true, "pos": Vector2(800, 175), "size": 110.0, "emote": "!"},
 	"white_mage": {"file": "npc_white_mage_idle.png", "kind": "anim", "frame": Vector2i(256, 256), "fps": 7.0, "loop": true, "pos": Vector2(353, 505), "size": 100.0, "emote": "?", "shadow": true},
-	"crimson_mystic": {"file": "npc_crimson_mystic_idle.png", "kind": "anim", "frame": Vector2i(256, 256), "fps": 6.0, "loop": true, "pos": Vector2(723, 610), "size": 102.0, "emote": "♥"},
+	"crimson_mystic": {"file": "npc_crimson_mystic_idle.png", "kind": "anim", "frame": Vector2i(256, 256), "fps": 6.0, "loop": true, "pos": Vector2(723, 626), "size": 138.0, "emote": "♥"},
 	"pink_drake": {"file": "npc_pink_drake_idle.png", "kind": "anim", "frame": Vector2i(192, 192), "fps": 6.0, "loop": true, "pos": Vector2(95, 845), "size": 86.0, "emote": "♥"},
 	"pink_imp": {"file": "npc_pink_imp_idle.png", "kind": "anim", "frame": Vector2i(192, 192), "fps": 8.0, "loop": true, "pos": Vector2(165, 828), "size": 73.0, "emote": "♥"},
 	"emerald_serpent": {"file": "npc_emerald_serpent_idle.png", "kind": "anim", "frame": Vector2i(256, 256), "fps": 6.0, "loop": true, "pos": Vector2(883, 782), "size": 108.0, "emote": "?"},
@@ -34,9 +34,8 @@ const WORLD_SLOTS: Dictionary = {
 	"island_sword": {"file": "prop_island_sword.png", "kind": "static", "pos": Vector2(108, 188), "size": ISLAND_PROP_SIZE, "float": 3.0},
 	"island_bow": {"file": "prop_island_bow.png", "kind": "static", "pos": Vector2(171, 181), "size": ISLAND_PROP_SIZE, "float": 3.0},
 	"island_shield": {"file": "prop_island_shield.png", "kind": "static", "pos": Vector2(232, 188), "size": ISLAND_PROP_SIZE, "float": 3.0},
-	"island_skull": {"file": "prop_island_skull.png", "kind": "static", "pos": Vector2(899, 214), "size": ISLAND_PROP_SIZE, "float": 3.0},
-	"island_crown": {"file": "prop_island_crown.png", "kind": "static", "pos": Vector2(944, 221), "size": ISLAND_PROP_SIZE, "float": 3.0},
-	"island_grimoire": {"file": "prop_island_grimoire.png", "kind": "static", "pos": Vector2(1041, 221), "size": ISLAND_PROP_SIZE, "float": 3.0},
+	"island_crown": {"file": "prop_island_crown.png", "kind": "static", "pos": Vector2(892, 224), "size": ISLAND_PROP_SIZE, "float": 3.0},
+	"island_grimoire": {"file": "prop_island_grimoire.png", "kind": "static", "pos": Vector2(944, 215), "size": ISLAND_PROP_SIZE, "float": 3.0}, # корона и книга рядом у клетки 22 справа, зелье убрано (список 24.12.2026)
 	"torch_1": {"file": "obj_dungeon_torch.png", "kind": "static", "pos": Vector2(655, 985), "size": 40.0, "torch": true},
 	"torch_2": {"file": "obj_dungeon_torch.png", "kind": "static", "pos": Vector2(868, 985), "size": 40.0, "torch": true},
 	"torch_3": {"file": "obj_dungeon_torch.png", "kind": "static", "pos": Vector2(228, 1175), "size": 40.0, "torch": true},
@@ -186,6 +185,14 @@ func monster_uses_sprites(mid: String) -> bool:
 func monster_position(mid: String) -> Variant:
 	return _monsters[mid]["base_pos"] if _monsters.has(mid) else null
 
+# Фигура чудища на карте: эффект зажигает пламя на ней самой и движется вместе с ней. Размер — ширина кадра в покое
+func monster_visual(mid: String) -> Node2D:
+	return _monsters[mid]["anim"] if _monsters[mid]["anim"] != null else _monsters[mid]["node"]
+
+func monster_width(mid: String) -> float:
+	var e: Dictionary = _monsters[mid]
+	return e["base_scale"].x * (ArtAssets.MONSTER_FRAME if e["anim"] != null else e["node"].texture.get_width())
+
 # Атака чудища: покадровый attack (если есть) и рывок к цели; затем возврат в покой
 func play_monster_attack(mid: String, target_pos: Vector2) -> void:
 	if fast_mode or not _monsters.has(mid):
@@ -238,13 +245,13 @@ func reload_world() -> void:
 			var sf := SpriteFrames.new()
 			sf.remove_animation("default")
 			sf.add_animation("anim")
-			sf.set_animation_speed("anim", float(slot["fps"]) * (NPC_FPS_MUL if slot.has("emote") else 1.0))
+			sf.set_animation_speed("anim", float(slot["fps"]) * (NPC_FPS_MUL if slot.has("emote") and not slot.has("holds") else 1.0))
 			sf.set_animation_loop("anim", slot["loop"])
 			for i in columns * rows:
 				var at := AtlasTexture.new()
 				at.atlas = tex
 				at.region = Rect2(i % columns * fs.x, i / columns * fs.y, fs.x, mini(fs.y, tex.get_height()))
-				sf.add_frame("anim", at)
+				sf.add_frame("anim", at, slot["holds"][i] if slot.has("holds") else 1.0)
 			var a := AnimatedSprite2D.new()
 			a.sprite_frames = sf
 			a.scale = Vector2.ONE * (float(slot["size"]) / maxf(fs.x, fs.y))

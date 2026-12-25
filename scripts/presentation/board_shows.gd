@@ -5,6 +5,7 @@ extends RefCounted
 
 var board: Node2D # game_board.gd
 
+const NEAR: float = 230.0 # герои ближе — силу героя показываем с обоими в кадре
 const SHOT_FOLLOW_SPEED: float = 40.0 # за летящим снарядом: иначе он уходит из кадра
 # Показ артефакта 07–20 (scripts/fx/): камера, удар по герою в момент касания, следы на герое. Тап пропускает.
 # Состояние партии к этому моменту уже изменено правилами, эффект ничего не решает.
@@ -25,7 +26,7 @@ func play_shield(victim_idx: int, source: Vector2, with_arrow: bool, during: Cal
 	var p: PlayerState = board.players[victim_idx]
 	await board.cam.begin_turn_zoom(victim_idx)
 	var shield := ShieldFX.new()
-	shield.start(board, p.token.sprite.get_parent(), p.token.route[p.step], source, with_arrow)
+	shield.start(board, p.token.sprite.get_parent(), hero_cell(victim_idx), source, with_arrow)
 	if during.is_valid():
 		await shield.until(0.75)
 		await during.call()
@@ -69,6 +70,14 @@ func attempt(id: String, idx: int, choice: Dictionary, by: String) -> void:
 			if is_instance_valid(arrow):
 				arrow.stop()
 			await board.cam.end_turn_zoom()
+		"fireball":
+			await board.cam.begin_turn_zoom(1 - idx, hero_cell(idx))
+			var there: Array[Vector2] = [hero_cell(1 - idx)]
+			var ball: FireballFX = FireballFX.aim(board, 1 - idx, there)
+			ball.hit = func(): ball.halted = true # долетел — и всё: дальше защита
+			ball.begin(board, heroes, id)
+			await ball.wait_end()
+			await board.cam.end_turn_zoom()
 		"sword_of_honor", "portal_scroll", "lords_mark":
 			var moved: int = 1 - idx if id == "lords_mark" else idx
 			var target: PlayerState = board.players[moved]
@@ -82,7 +91,7 @@ func attempt(id: String, idx: int, choice: Dictionary, by: String) -> void:
 			await board.cam.end_turn_zoom()
 		"fortune_mantle":
 			await play_mantle(steps)
-		"spellbook", "double_dragon", "hero_shield":
+		"spellbook", "double_dragon", "horseshoe", "hero_shield":
 			await board._wait_readable(0.5) # герой уже показал, что играет карту; новое число до отмены не раскрываем
 		_:
 			await relic(id, idx, Artifacts.of(id).show_data(board.state, idx, choice).merged({"halt": true}))
@@ -116,6 +125,8 @@ func relic(id: String, idx: int, data: Dictionary = {}) -> void:
 				board.cam.shake(4.0)
 	if lair != null:
 		effect.data["monster"] = lair
+		effect.data["beast"] = board.world_animator.monster_visual(data["monster"])
+		effect.data["width"] = board.world_animator.monster_width(data["monster"])
 		effect.data["attack"] = func():
 			_fade_cells(0.08)
 			await board.world_animator.play_monster_attack(data["monster"], effect.foe_cell if is_instance_valid(effect) else lair)
@@ -147,8 +158,9 @@ func relic(id: String, idx: int, data: Dictionary = {}) -> void:
 	if zoomed:
 		await board.cam.end_turn_zoom()
 
+# Где стоит герой: середина его клетки, а на старте — своё место рядом с ней
 func hero_cell(player_idx: int) -> Vector2:
-	return board.players[player_idx].token.route[board.players[player_idx].step]
+	return board.map_layers.stand(board.players[player_idx])
 
 # «Мантия фортуны»: подтверждение выбранной грани посреди видимого поля
 func play_mantle(value: int) -> void:
@@ -220,15 +232,41 @@ func cell_shot(idx: int, opp_idx: int) -> void:
 	board.fx.burst(to, Color("#C9A27A"), 0.7)
 	board.cam.shake(5.0)
 
-# Лжеричард VII вызывает на поединок: камера подъезжает к нему, он играет свой вызов
-func duel_call(idx: int) -> void:
+# Клетка пропуска: герой оглушён. На клетке 9 слева на него падает камень: удар, раскол и тряска — в один миг
+const ROCK_CELL: int = 9
+const ROCK_SIDE: String = "left"
+
+func cell_skip(idx: int) -> void:
+	var p: PlayerState = board.players[idx]
+	if board._fast_mode() or p.step != ROCK_CELL or p.side != ROCK_SIDE:
+		p.token.actor.play_hit(true)
+		return
+	marks_hold = true # звёзды оглушения появятся с ударом
+	await board.cam.begin_turn_zoom(idx)
+	_fade_cells(0.12)
+	var rock := RockFallFX.show_on(board, p.token.sprite.get_parent(), hero_cell(idx), func():
+		marks_hold = false
+		p.token.actor.play_hit(true)
+		board.cam.shake(5.0))
+	await rock.wait_end()
+	marks_hold = false
+	if not board.is_inside_tree():
+		return
+	_fade_cells(1.0)
+	await board.cam.end_turn_zoom()
+
+# Герой применяет свою силу: камера вплотную, анимация действия целиком. duel — вызов Лжеричарда VII на поединок, с золотым кольцом
+func hero_call(idx: int, duel: bool = false) -> void:
 	var actor: HeroActor = board.players[idx].token.actor
 	if board._fast_mode():
 		actor.play_action()
 		return
 	await board.cam.begin_turn_zoom(idx)
+	if hero_cell(idx).distance_to(hero_cell(1 - idx)) < NEAR: # соперник рядом: сила часто бьёт по нему, в кадре оба
+		await board.cam.frame_points([hero_cell(idx), hero_cell(1 - idx)])
 	actor.play_action()
-	board.fx.ring(hero_cell(idx), Color("#F9D87E"), 70.0, 0.6)
+	if duel:
+		board.fx.ring(hero_cell(idx), Color("#F9D87E"), 70.0, 0.6)
 	var t: float = 0.0
 	while actor.state == HeroActor.State.ACTION and t < 1.5 and board.is_inside_tree():
 		await board.get_tree().process_frame

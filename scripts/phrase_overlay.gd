@@ -40,8 +40,10 @@ static func text_of(kind: String, amount: int) -> String:
 	if kind in SILENT:
 		return ""
 	match kind:
-		"skip":
-			return "−%d %s" % [maxi(n, 1), I18n.word("plural.turn", maxi(n, 1)).to_upper()]
+		"skip", "freed":
+			return ("−" if kind == "skip" else "+") + "%d %s" % [maxi(n, 1), I18n.word("plural.turn", maxi(n, 1)).to_upper()]
+		"bonus":
+			return "+%d" % n
 		"forward", "back":
 			return "%s%d %s" % ["+" if kind == "forward" else "−", n, I18n.word("plural.cell_acc", n).to_upper()]
 	return I18n.t("phrase." + kind)

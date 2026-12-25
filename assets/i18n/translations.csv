@@ -55,19 +55,21 @@ Each player has a personal branch — cells 0–31 (left and right, with differe
 rules.2.title,2. Портал 33 → 34,2. Portal 33 → 34
 rules.2.subtitle,Из Горы в Подземелье,From the Mountain into the Pit
 rules.2.desc,"Портал срабатывает, когда герой проходит мимо клетки 33 или останавливается на ней при движении вперёд.
-Герой доходит до 33, переносится на 34 и сразу выбирает 1 артефакт, затем дошагивает оставшиеся шаги. Шаг на клетку 33 считается, а сам перенос бесплатный.","The portal triggers when a hero passes cell 33 or stops on it while moving forward.
-The hero reaches 33, is carried to 34, immediately picks 1 artifact, then walks the remaining steps. The step onto cell 33 counts, the transfer itself is free."
+Герой доходит до 33, переносится на 34 и дошагивает оставшиеся шаги. Шаг на клетку 33 считается, а сам перенос бесплатный. За первый проход герой выбирает 1 артефакт.
+Огненный шар и Подкова действуют только на Горе: за порталом они пропадают.","The portal triggers when a hero passes cell 33 or stops on it while moving forward.
+The hero reaches 33, is carried to 34 and walks the remaining steps. The step onto cell 33 counts, the transfer itself is free. The first passage gives a choice of 1 artifact.
+Fireball and Horseshoe work only on the Mountain: they are lost beyond the Portal."
 rules.3.title,3. Порядок хода,3. Turn order
 rules.3.subtitle,Что происходит по очереди,"What happens, step by step"
 rules.3.desc,"1. Пропуск хода: если он есть, счётчик уменьшается и ход переходит сопернику.
-2. Подготовка: сила героя и артефакты «в свой ход».
-3. Бросок кубика, модификаторы (+1, −1). Меньше нуля не бывает. Увидев число, можно сыграть Книгу заклинаний или Двойного дракона.
+2. Подготовка: сила героя и артефакты «в свой ход». Огненный шар и Подкова есть у каждого с начала партии.
+3. Бросок кубика, модификаторы (+1, −1). Меньше нуля не бывает. Увидев число, нажмите «ИДТИ» или сыграйте Подкову, Книгу заклинаний или Двойного дракона.
 4. Ответ соперника на бросок (Сфера безмолвия, Корона власти).
 5. Движение вперёд. Ловушки срабатывают сразу, артефакт с кубка выдаётся сразу.
 6. Можно ещё сыграть артефакты и уйти с плохой клетки.
 7. «ЗАВЕРШИТЬ ХОД»: срабатывает клетка, на которой стоит герой.","1. Skipped turn: if you have one, the counter goes down and play passes to the opponent.
-2. Preparation: hero power and “Your Turn” artifacts.
-3. Roll the die, then modifiers (+1, −1). Never below zero. Once you see the number, you may play the Spellbook or Double Dragon.
+2. Preparation: hero power and “Your Turn” artifacts. Everyone starts with a Fireball and a Horseshoe.
+3. Roll the die, then modifiers (+1, −1). Never below zero. Once you see the number, press “GO” or play the Horseshoe, Spellbook or Double Dragon.
 4. The opponent's answer to the roll (Sphere of Silence, Crown of Power).
 5. Move forward. Traps trigger at once, a cup gives its artifact at once.
 6. You may still play artifacts and leave a bad cell.
@@ -106,13 +108,13 @@ enc.monster_desc,"Нападает при каждой остановке в л�
 enc.monster_desc_once,"Нападает один раз за пребывание в логове: пропуск ходов — %d. Если выйти за клетки логова и вернуться, нападёт снова. Отразить можно Щитом героя, а Шлем сомнений отправляет атаку на соперника.","Attacks once per stay in the lair: turns skipped — %d. Leave the lair cells and return, and it strikes again. Hero's Shield blocks it, and Helm of Doubt sends the attack to the opponent."
 enc.special,Особые клетки,Special cells
 enc.portal_title,Портал %d → %d,Portal %d → %d
-enc.portal_desc,"Срабатывает при проходе или остановке на клетке %d при движении вперёд: перенос на %d и выбор 1 артефакта, затем герой дошагивает оставшиеся шаги.","Triggers when passing or stopping on cell %d while moving forward: transfer to %d and a choice of 1 artifact, then the hero walks the remaining steps."
+enc.portal_desc,"Срабатывает при проходе или остановке на клетке %d при движении вперёд: перенос на %d, затем герой дошагивает оставшиеся шаги. За первый проход — выбор 1 артефакта.","Triggers when passing or stopping on cell %d while moving forward: transfer to %d, then the hero walks the remaining steps. The first passage gives a choice of 1 artifact."
 enc.fork_title,Развилка %d,Junction %d
 enc.fork_subtitle,Начало общего трека,Start of the shared track
 enc.fork_desc,Остановка на клетке %d телепортирует героя на клетку %d его личной ветки.,Stopping on cell %d teleports the hero to cell %d of their own branch.
 enc.clash_title,Поединок «Между собойчик»,The “Clash” duel
 enc.clash_subtitle,"Клетки 12, 16, 30 личных веток и 42 общего трека","Cells 12, 16, 30 of the branches and 42 of the shared track"
-enc.clash_desc,"Оба бросают кубики. Победитель идёт вперёд на свой результат, проигравший — назад на свой. Ничья — переброс.","Both roll dice. The winner moves forward by their roll, the loser moves back by theirs. A tie is rerolled."
+enc.clash_desc,"Оба бросают кубики. Победитель идёт вперёд на свой результат, проигравший — назад на свой. Ничья — переброс. Если поединок вывел героя из логова, пропуски от этого чудища снимаются.","Both roll dice. The winner moves forward by their roll, the loser moves back by theirs. A tie is rerolled. If the duel moves a hero out of a lair, the turns lost to that monster are returned."
 enc.push_title,Отбрасывание,Push back
 enc.push_subtitle,Противник отходит на 4 клетки назад,The opponent moves back 4 cells
 enc.push_desc,Личные ветки: клетка 13 (левая) и 16 (правая). Общий трек: клетки 53 и 75.,Branches: cell 13 (left) and 16 (right). Shared track: cells 53 and 75.
@@ -210,15 +212,12 @@ log.double,Двойной дракон: бросок %s удвоен до %d,Dou
 modal.mod_note, (с учётом %+d), (with %+d)
 modal.force_reroll,Заставить перебросить (ост: %d),Force a reroll (left: %d)
 modal.keep,Оставить результат %d,Keep the result %d
-roll.reroll,Перебросить кубик,Reroll the die
-roll.reroll_desc,Выпало %d%s. Перебросить?,You rolled %d%s. Reroll?
-roll.double,Удвоить: станет %d,Double it: becomes %d
-roll.double_desc,Выпало %d%s. Удвоить?,You rolled %d%s. Double it?
+roll.reroll,Перебросить,Reroll
+roll.double,Удвоить → %d,Double → %d
 modal.reroll_title,Невидимые страницы (%s),Unseen Pages (%s)
 modal.reroll_desc,%s выбросил %d%s. Перебросить?,%s rolled %d%s. Reroll?
 log.reroll,Фатих отменяет бросок %d! Переброс...,Fatih cancels the roll of %d! Rerolling...
 log.skipped,%s пропустил ход (осталось: %d),%s skipped a turn (left: %d)
-log.silence,Сфера безмолвия! Ход %s отменён,Sphere of Silence! %s's turn is cancelled
 log.rolled,%s выбросил %d,%s rolled %d
 log.rolled0,%s выбросил 0 и остаётся на месте,%s rolled 0 and stays put
 log.stopped,Сторожевой пёс! %s остановлен на клетке %d,Guard Dog! %s is stopped on cell %d
@@ -281,6 +280,7 @@ victory.board,Посмотреть поле,View Board
 victory.lose,ПОРАЖЕНИЕ,DEFEAT
 victory.desc,Достиг клетки %d за %d %s,Reached cell %d in %d %s
 victory.time,Партия длилась %d мин,Match length: %d min
+victory.turn_time,"Ход в среднем %d с, самый долгий %d с","Average turn: %d s, longest: %d s"
 plural.turn.one,ход,turn
 plural.turn.few,хода,turns
 plural.turn.many,ходов,turns
@@ -321,7 +321,7 @@ pause.restart_text,Текущая партия и её сохранение бу
 hint.first_turn.title,Подсказка 1 / 3 · Первый ход,Tip 1 / 3 · First turn
 hint.first_turn.body,"Нажмите «БРОСИТЬ», чтобы шагнуть вперёд. Подсвеченные клетки показывают возможный ход: бирюза — награда, красный — опасность.","Press “ROLL” to move forward. Highlighted cells show where you can land: teal means a reward, red means danger."
 hint.post_move.title,Подсказка 2 / 3 · Сила и артефакты,Tip 2 / 3 · Power and artifacts
-hint.post_move.body,"Нажмите на портрет своего героя внизу — там его уникальная сила и ваши артефакты. Портрет соперника открывает его карты. Когда готовы, жмите «ЗАВЕРШИТЬ ХОД».","Tap your hero's portrait below to see the unique power and your artifacts. The opponent's portrait shows their cards. When ready, press “END TURN”."
+hint.post_move.body,"Нажмите на портрет своего героя внизу — там его уникальная сила и ваши артефакты. Огненный шар и Подкова есть у каждого с самого начала. Портрет соперника открывает его карты. Когда готовы, жмите «ЗАВЕРШИТЬ ХОД».","Tap your hero's portrait below to see the unique power and your artifacts. Everyone starts with a Fireball and a Horseshoe. The opponent's portrait shows their cards. When ready, press “END TURN”."
 hint.second_turn.title,Подсказка 3 / 3 · Карта и клетки,Tip 3 / 3 · Map and cells
 hint.second_turn.body,Тап по любой клетке на поле показывает её эффект. Перетаскивайте карту пальцем или меняйте масштаб кнопками «+» и «−».,Tap any cell to see its effect. Drag the map with your finger or zoom with “+” and “−”.
 hint.lair.title,Подсказка · Логово чудища,Tip · Monster lair
@@ -359,7 +359,7 @@ note.curse,Модификатор врага станет %+d,The enemy's modifi
 note.scepter,Враг рядом (дистанция %d) — пропустит 3 хода,Enemy is near (distance %d) — will skip 3 turns
 note.joker,Отметьте на карте 2 клетки впереди врага (он на кл. %d),Mark 2 cells ahead of the enemy (they are on cell %d)
 note.talisman,Враг на кл. %d — рядом с логовом «%s»,Enemy on cell %d — next to the lair of “%s”
-note.crown,Враг пропустит 2 хода (или приберегите для ответа),Enemy will skip 2 turns (or keep it for a reaction)
+note.crown,Враг пропустит 2 хода. В ответ на его бросок — этот ход и следующий,"Enemy will skip 2 turns. As an answer to their roll: this turn and the next"
 note.shield,Включит защиту от ближайшей атаки (или приберегите для ответа),Blocks the next attack (or keep it for a reaction)
 side.left,Левая,Left
 side.right,Правая,Right
@@ -396,7 +396,7 @@ artifact.poison_arrow.desc,Передвинь героя на 3 клетки в�
 artifact.portal_scroll.name,Свиток портала,Portal Scroll
 artifact.portal_scroll.desc,Передвинь своего героя на 1–3 клетки вперёд или назад.,Move your hero 1–3 cells forward or back.
 artifact.pathfinder_boots.name,Сапоги следопыта,Pathfinder Boots
-artifact.pathfinder_boots.desc,До конца игры +1 к результату каждого броска кубика. Доступен с Портала (33+) и в Подземелье.,+1 to every dice roll until the end of the game. Available from the Portal (33+) and in the Pit.
+artifact.pathfinder_boots.desc,"Включаются сразу и до конца игры: +1 к результату каждого броска кубика. Отменить нельзя. Доступны с Портала (33+) и в Подземелье.","Work at once and until the end of the game: +1 to every dice roll. Cannot be cancelled. Available from the Portal (33+) and in the Pit."
 artifact.sorcery_curse.name,Колдовские чары,Sorcery Curse
 artifact.sorcery_curse.desc,До конца игры противник получает −1 к каждому броску кубика. Доступен с Портала (33+) и в Подземелье.,Your opponent gets −1 on every dice roll until the end of the game. Available from the Portal (33+) and in the Pit.
 artifact.spellbook.name,Книга заклинаний,Spellbook
@@ -412,7 +412,7 @@ artifact.joker_trap.desc,"Отметь 2 разные клетки на пути
 artifact.chief_talisman.name,Талисман вождя,Chieftain's Talisman
 artifact.chief_talisman.desc,"Если противник в 1–2 клетках до или после логова чудища, он пропускает ходы от этого чудища (2 или 3).","If the opponent is 1–2 cells before or after a monster lair, they skip that monster's turns (2 or 3)."
 artifact.crown_of_power.name,Корона власти,Crown of Power
-artifact.crown_of_power.desc,В свой ход или после броска противника: он пропускает 2 хода.,On your turn or after the opponent's roll: they skip 2 turns.
+artifact.crown_of_power.desc,"В свой ход: противник пропускает 2 хода. После его броска: он остаётся на месте и пропускает этот ход и следующий.","On your turn: the opponent skips 2 turns. After their roll: they stay put and lose this turn and the next one."
 artifact.silence_sphere.name,Сфера безмолвия,Sphere of Silence
 artifact.silence_sphere.desc,"После броска противника: отмени его ход, герой не пойдёт.","After the opponent's roll: cancel their turn, the hero does not move."
 artifact.hero_shield.name,Щит героя,Hero's Shield
@@ -562,3 +562,21 @@ phrase.rampage,НЕУДЕРЖИМО ×%d,RAMPAGE ×%d
 stats.good,Хороших эффектов,Good effects
 stats.bad,Плохих эффектов,Bad effects
 stats.combo,Лучшее комбо,Best combo
+log.turn_lost,Ход %s отменён: герой остаётся на месте,%s's turn is cancelled: the hero stays put
+log.crown_answer,%s: %s никуда не идёт и пропустит ещё 1 ход!,%s: %s stays put and will skip 1 more turn!
+log.freed,%s вырвался из логова «%s»: возвращено ходов: %d,%s broke out of the lair of “%s”: turns returned: %d
+log.portal_again,%s уже получал артефакт за портал,%s has already taken the portal artifact
+roll.go,ИДТИ НА %d,GO %d
+roll.title,%s: выпало %d,%s rolled %d
+roll.desc,Идите или сыграйте артефакт,Go or play an artifact
+artifact.timing.on_take,Включается сразу,Works at once
+artifact.fireball.name,Огненный шар,Fireball
+artifact.fireball.desc,"Отбрось противника на 2 клетки назад. Есть у каждого героя с начала партии, за порталом пропадает.","Throw the opponent back 2 cells. Every hero has it from the start; it is lost beyond the Portal."
+artifact.horseshoe.name,Подкова,Horseshoe
+artifact.horseshoe.desc,"После своего броска: +2 клетки к этому ходу. Есть у каждого героя с начала партии, за порталом пропадает.","After your roll: +2 cells to this move. Every hero has it from the start; it is lost beyond the Portal."
+block.foe_at_start, [противник на старте], [the opponent is at the start]
+note.fireball,Враг на кл. %d — отлетит на кл. %d,The enemy is on cell %d — thrown back to cell %d
+roll.bonus,+%d → %d,+%d → %d
+log.horseshoe,Подкова: %s прибавляет %d — идёт на %d,Horseshoe: %s adds %d and goes %d
+log.kit_gone,%s за порталом — больше не действуют: %s,%s is beyond the Portal — no longer usable: %s
+tag.kit,До портала,Before the Portal

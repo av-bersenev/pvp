@@ -15,6 +15,9 @@ var artifacts: Array[String] = []
 var dice_modifier: int = 0
 var step: int = 0
 var skip_turns: int = 0
+var lair_skips: int = 0 # сколько из них — от чудища, в чьём логове герой стоит: поединок, который его выведет, их снимет
+var kit_given: bool = false # «Огненный шар» и «Подкова» уже выданы (в сохранениях до 25.12.2026 их нет)
+var portal_passed: bool = false # уже проходил через портал: артефакт за него даётся один раз
 var king_attacked: bool = false # Король Бездны уже напал в этом пребывании в логове (сбрасывается выходом из логова)
 var guard_active: bool = false
 var shadow_active: bool = false
@@ -39,7 +42,7 @@ func display_name() -> String:
 # Запись в сохранение и в отпечаток. Ключи и их порядок менять нельзя: от них зависит формат файла
 # сохранения (SaveManager.SAVE_VERSION) и совпадение отпечатков у двух копий игры.
 func to_dict() -> Dictionary:
-	return {
+	var d: Dictionary = {
 		"hero_id": hero_id,
 		"base_name": base_name,
 		"side": side,
@@ -60,6 +63,14 @@ func to_dict() -> Dictionary:
 		"voodoo": voodoo,
 		"is_ai": is_ai,
 	}
+	# ключи только когда нужны: отпечатки старых сохранений не меняются
+	if lair_skips > 0:
+		d["lair_skips"] = lair_skips
+	if portal_passed != (step >= GameData.PORTAL_TO): # обычно это видно по клетке
+		d["portal_passed"] = portal_passed
+	if kit_given:
+		d["kit"] = true
+	return d
 
 # Чтение из сохранения (словарь уже проверен SaveManager.validate; числа из JSON — float).
 # Поля, которых нет в старых сохранениях, берут значения по умолчанию.
@@ -75,6 +86,9 @@ func apply_dict(pd: Dictionary) -> void:
 	dice_modifier = int(pd.get("dice_mod", 0))
 	step = int(pd["step"])
 	skip_turns = int(pd.get("skips", 0))
+	lair_skips = int(pd.get("lair_skips", 0))
+	kit_given = bool(pd.get("kit", false))
+	portal_passed = bool(pd.get("portal_passed", step >= GameData.PORTAL_TO))
 	king_attacked = bool(pd.get("king_attacked", false))
 	guard_active = bool(pd.get("guard_active", false))
 	shadow_active = bool(pd.get("shadow_active", false))

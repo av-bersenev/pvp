@@ -45,7 +45,7 @@ func _setup(s0: int, s1: int) -> void:
 	board._reset_match_stats()
 	board.ai_difficulty = "experienced"
 	board.available_artifacts.clear()
-	for id in GameData.ARTIFACTS.keys():
+	for id in GameData.pool_ids():
 		board.available_artifacts.append(id)
 	var steps := [s0, s1]
 	for i in 2:
@@ -53,6 +53,8 @@ func _setup(s0: int, s1: int) -> void:
 		p.step = steps[i]
 		p.token.sprite.global_position = p.token.route[steps[i]] + p.token.offset
 		p.skip_turns = 0
+		p.lair_skips = 0
+		p.portal_passed = steps[i] >= GameData.PORTAL_TO
 		p.king_attacked = false
 		p.dice_modifier = 0
 		p.guard_active = false
@@ -64,7 +66,12 @@ func _setup(s0: int, s1: int) -> void:
 		p.voodoo = false
 		p.artifacts.clear()
 		p.artifact_charges.clear()
+		p.kit_given = false
 		p.hero_uses = 1
+
+# Сколько наград получил герой: «Сапоги следопыта» в руку не попадают, а сразу дают +1
+func _got(p: PlayerState) -> int:
+	return p.artifacts.size() + (1 if p.dice_modifier > 0 else 0)
 
 func _rolls(values: Array) -> void:
 	dice.rolls.clear()
@@ -159,6 +166,8 @@ func _run() -> void:
 	await _t_relic_fx()
 	print("== Крупные фразы, комбо и накопитель")
 	await _t_fate()
+	print("== Партия 25.12: камень, места на старте, поза победителя, походка героев в показах")
+	await _t_batch_25_12()
 	await _t_cinematic_view() # после живой карты: в режиме с анимациями её атмосфера успевает ожить
 	await _t_replay()
 	await _t_seed() # последним: начинает новые партии, p0 и p1 после него недействительны
@@ -177,16 +186,16 @@ func _t_portal() -> void:
 	_setup(31, 80)
 	await board._move_player_to(0, 34)
 	_check(p0.step == 35, "31 + 3 через портал → клетка 35 (шаг на 33 считается, перенос бесплатный)")
-	_check(p0.artifacts.size() == 1, "проход мимо портала дал 1 артефакт")
+	_check(_got(p0) == 1, "проход мимо портала дал 1 артефакт")
 
 	_setup(30, 80)
 	await board._move_player_to(0, 33)
 	_check(p0.step == 34, "остановка на 33 → клетка 34")
-	_check(p0.artifacts.size() == 1, "остановка на портале дала 1 артефакт")
+	_check(_got(p0) == 1, "остановка на портале дала 1 артефакт")
 
 	_setup(32, 80)
 	await board._move_player_to(0, 33)
-	_check(p0.step == 34 and p0.artifacts.size() == 1, "32 → 33 → 34 и артефакт")
+	_check(p0.step == 34 and _got(p0) == 1, "32 → 33 → 34 и артефакт")
 
 	_setup(36, 80)
 	await board._move_player_to(0, 31)
@@ -198,7 +207,7 @@ func _t_portal() -> void:
 
 	_setup(30, 80)
 	await board._move_player_to(0, 33, true)
-	_check(p0.step == 34 and p0.artifacts.size() == 1, "телепорт ровно на 33 → 34 и артефакт")
+	_check(p0.step == 34 and _got(p0) == 1, "телепорт ровно на 33 → 34 и артефакт")
 
 func _t_zero_move() -> void:
 	print("== Нулевое движение")
@@ -350,12 +359,12 @@ func _t_charlie() -> void:
 	p1.guard_active = true
 	await board._move_player_to(0, 36)
 	_check(p0.step == 34, "Чарли на 34: вход на 33 — всё равно портал, герой переносится и останавливается на 34")
-	_check(p0.artifacts.size() == 1, "Чарли на 34: артефакт за портал получен")
+	_check(_got(p0) == 1, "Чарли на 34: артефакт за портал получен")
 
 	_setup(31, 35)
 	p1.guard_active = true
 	await board._move_player_to(0, 37)
-	_check(p0.step == 34 and p0.artifacts.size() == 1, "Чарли на 35: портал пройден, остановка на 34 перед Чарли")
+	_check(p0.step == 34 and _got(p0) == 1, "Чарли на 35: портал пройден, остановка на 34 перед Чарли")
 
 func _t_branches_are_separate_lanes() -> void:
 	print("== Ветки 0–31 — разные дорожки")
@@ -367,7 +376,7 @@ func _t_branches_are_separate_lanes() -> void:
 	_setup(31, 20)
 	p1.guard_active = true
 	await board._move_player_to(0, 36)
-	_check(p0.step == 37 and p0.artifacts.size() == 1, "Чарли на ветке не мешает пройти портал и общий трек")
+	_check(p0.step == 37 and _got(p0) == 1, "Чарли на ветке не мешает пройти портал и общий трек")
 
 	board.draft.assign_hero(p0, "jane")
 	_setup(31, 33)
@@ -432,10 +441,11 @@ func _t_fatih_reaction() -> void:
 func _t_pool() -> void:
 	print("== Пул артефактов не пополняется")
 	_setup(10, 12)
-	_give(0, "pathfinder_boots")
-	board.available_artifacts.erase("pathfinder_boots")
-	await board._use_artifact(0, "pathfinder_boots")
-	_check(not ("pathfinder_boots" in board.available_artifacts), "сыгранный артефакт не возвращается в пул")
+	_give(0, "poison_arrow")
+	board.available_artifacts.erase("poison_arrow")
+	_choices([3])
+	await board._use_artifact(0, "poison_arrow")
+	_check(not ("poison_arrow" in board.available_artifacts), "сыгранный артефакт не возвращается в пул")
 
 # ---------------------------------------------------------------- исходные артефакты
 
@@ -460,7 +470,7 @@ func _t_basic_artifacts() -> void:
 	_give(0, "lords_mark")
 	_choices([3])
 	await board._use_artifact(0, "lords_mark")
-	_check(p1.step == 63 and p1.artifacts.size() == 1, "Метка владыки: противник на 3 вперёд (клетка 63 даёт артефакт)")
+	_check(p1.step == 63 and _got(p1) == 1, "Метка владыки: противник на 3 вперёд (клетка 63 даёт артефакт)")
 	_setup(40, 80)
 	_give(0, "poison_arrow")
 	await board._use_artifact(0, "poison_arrow")
@@ -470,9 +480,17 @@ func _t_basic_artifacts() -> void:
 	await board._use_artifact(0, "sorcery_curse")
 	_check(p1.dice_modifier == -1, "Колдовские чары: −1 к броскам противника")
 	_setup(40, 80)
+	_choices(["pathfinder_boots"])
+	await board._grant_artifact_choice(0, "тест", false, true)
+	_check(p0.dice_modifier == 1 and p0.artifacts.is_empty(), "Сапоги следопыта: +1 к броскам сразу, в руке их нет")
+	_setup(49, 80) # сохранение до 25.12.2026: Сапоги лежали в руке
 	_give(0, "pathfinder_boots")
-	await board._use_artifact(0, "pathfinder_boots")
-	_check(p0.dice_modifier == 1, "Сапоги следопыта: +1 к броскам")
+	_check(not board._artifact_block_reason(0, "pathfinder_boots").is_empty(), "из меню Сапоги не играются")
+	_rolls([1])
+	_choices([])
+	await board._execute_turn()
+	_check(p0.step == 51 and p0.dice_modifier == 1 and p0.artifacts.is_empty(), "старое сохранение: Сапоги включились в начале хода (кл. %d)" % p0.step)
+	_setup(40, 80)
 	_check(not board._artifact_block_reason(1, "sword_of_honor").is_empty(), "артефакта нет в руке — играть нельзя")
 
 # ---------------------------------------------------------------- этап 3: артефакты без реакций
@@ -495,41 +513,41 @@ func _t_stage3_artifacts() -> void:
 	_check(p0.artifact_charges.get("spellbook", 0) == 2, "Книга выдаётся с 2 зарядами")
 	_check(not board._artifact_block_reason(0, "spellbook").is_empty(), "из меню Книгу не сыграть: она предложится после броска")
 	_rolls([1, 5])
-	_choices([true, false])
+	_choices(["spellbook", "__go__"])
 	var r: int = await board._roll_dice_for(0, true)
 	_check(r == 5 and p0.artifact_charges["spellbook"] == 1 and "spellbook" in p0.artifacts, "выпало 1, переброс дал 5; остался 1 заряд")
 	_rolls([5, 2])
-	_choices([true])
+	_choices(["spellbook"])
 	r = await board._roll_dice_for(0, true)
 	_check(r == 2 and not ("spellbook" in p0.artifacts) and not p0.artifact_charges.has("spellbook"), "новое число действует, даже если хуже; второй заряд — Книга ушла из руки")
 	_setup(10, 80)
 	_give(0, "spellbook")
 	_rolls([1, 2, 6])
-	_choices([true, true])
+	_choices(["spellbook", "spellbook"])
 	r = await board._roll_dice_for(0, true)
 	_check(r == 6 and p0.artifacts.is_empty(), "оба заряда можно потратить на один бросок")
 	_setup(10, 80)
 	_give(0, "spellbook")
 	_rolls([1, 6])
-	_choices([false])
+	_choices(["__go__"])
 	r = await board._roll_dice_for(0, true)
 	_check(r == 1 and p0.artifact_charges["spellbook"] == 2, "отказ: число и заряды остаются")
 	_rolls([1, 6])
-	_choices([true])
+	_choices(["spellbook"])
 	r = await board._roll_dice_for(0, false)
 	_check(r == 1 and p0.artifact_charges["spellbook"] == 2 and person.answers.size() == 1, "в поединке Книга не предлагается")
 	_setup(10, 80)
 	_give(0, "spellbook")
 	p0.fixed_roll = 4
 	_rolls([6])
-	_choices([true])
+	_choices(["spellbook"])
 	r = await board._roll_dice_for(0, true)
 	_check(r == 4 and person.answers.size() == 1 and p0.artifact_charges["spellbook"] == 2, "назначенное Мантией число Книга не перебрасывает")
 	_setup(10, 80)
 	_give(0, "spellbook")
 	_give(1, "black_king_rod")
 	_rolls([1, 6])
-	_choices([true, "black_king_rod", false])
+	_choices(["spellbook", "black_king_rod", "__go__"])
 	r = await board._roll_dice_for(0, true)
 	_check(r == 1 and p0.artifact_charges["spellbook"] == 1 and p1.artifacts.is_empty(), "Жезл чёрного короля отменяет переброс, заряд потрачен")
 	_setup(10, 80)
@@ -537,7 +555,7 @@ func _t_stage3_artifacts() -> void:
 	_give(0, "double_dragon")
 	p0.voodoo = true
 	_rolls([2])
-	_choices([true, true])
+	_choices(["spellbook", "double_dragon"])
 	r = await board._roll_dice_for(0, true)
 	_check(r == 2 and person.answers.size() == 2 and p0.artifacts.size() == 2, "Кукла Вуду запрещает и Книгу, и Дракона после броска")
 
@@ -566,41 +584,41 @@ func _t_stage3_artifacts() -> void:
 	_give(0, "double_dragon")
 	_check(not board._artifact_block_reason(0, "double_dragon").is_empty(), "из меню Дракона не сыграть: он предложится после броска")
 	_rolls([3])
-	_choices([true])
+	_choices(["double_dragon"])
 	r = await board._roll_dice_for(0, true)
 	_check(r == 6 and p0.artifacts.is_empty(), "выпало 3 → удвоено до 6, амулет потрачен")
 	_setup(10, 80)
 	_give(0, "double_dragon")
 	_rolls([3])
-	_choices([false])
+	_choices(["__go__"])
 	r = await board._roll_dice_for(0, true)
 	_check(r == 3 and "double_dragon" in p0.artifacts, "отказ: число прежнее, амулет остаётся")
 	p0.dice_modifier = 1
 	_rolls([3])
-	_choices([true])
+	_choices(["double_dragon"])
 	r = await board._roll_dice_for(0, true)
 	_check(r == 7, "удвоение до модификаторов: 3×2 + 1 = 7")
 	_setup(10, 80)
 	_give(0, "double_dragon")
 	p0.fixed_roll = 4
-	_choices([true])
+	_choices(["double_dragon"])
 	r = await board._roll_dice_for(0, true)
 	_check(r == 8 and p0.fixed_roll == 0, "Мантия + Двойной дракон: 4 × 2 = 8")
 	_setup(10, 80)
 	_give(0, "double_dragon")
 	_rolls([2])
-	_choices([true])
+	_choices(["double_dragon"])
 	r = await board._roll_dice_for(0, false)
 	_check(r == 2 and "double_dragon" in p0.artifacts, "в поединке Дракон не предлагается")
 	_setup(10, 80)
 	_give(0, "double_dragon")
 	_give(1, "black_king_rod")
 	_rolls([3])
-	_choices([true, "black_king_rod"])
+	_choices(["double_dragon", "black_king_rod"])
 	r = await board._roll_dice_for(0, true)
 	_check(r == 3 and p0.artifacts.is_empty(), "Жезл чёрного короля отменяет удвоение, амулет потрачен")
 
-	print("== Порядок: кубик → Книга → Фатих → Дракон → Сфера")
+	print("== Порядок: кубик → Фатих → остановка (Книга, Дракон) → Сфера")
 	_setup(8, 80)
 	var old_hero: String = p1.hero_id
 	board.draft.assign_hero(p1, "fatih")
@@ -609,7 +627,7 @@ func _t_stage3_artifacts() -> void:
 	_give(0, "double_dragon")
 	_give(1, "silence_sphere")
 	_rolls([1, 5, 3])
-	_choices([true, false, false, true, "__pass__"]) # Книга 1→5, хватит; Фатих 5→3 (в автотесте отвечает сам); Книга нет, Дракон ×2, Сфера в запасе
+	_choices(["spellbook", "double_dragon", "__pass__"]) # 1 → Книга → 5; Фатих 5 → 3 (в автотесте отвечает сам); Дракон ×2; Сфера в запасе
 	await board._execute_turn()
 	_check(p0.step == 14 and person.answers.is_empty() and dice.rolls.is_empty() and p1.hero_uses == 0, "все окна по очереди: 1 → 5 → 3 → ×2 = 6 шагов")
 	_setup(10, 80)
@@ -617,7 +635,7 @@ func _t_stage3_artifacts() -> void:
 	_give(0, "double_dragon")
 	_give(1, "silence_sphere")
 	_rolls([6])
-	_choices([true, "silence_sphere"])
+	_choices(["double_dragon", "silence_sphere"])
 	await board._execute_turn()
 	_check(p0.step == 10 and p0.artifacts.is_empty() and p1.artifacts.is_empty() and board.current_turn == 1, "Сфера отменяет удвоенный бросок: герой стоит, карта потрачена")
 	board.draft.assign_hero(p1, old_hero)
@@ -625,7 +643,7 @@ func _t_stage3_artifacts() -> void:
 	p0.double_next_roll = true
 	p0.advantage_next_roll = true
 	_rolls([2])
-	_choices([false, false])
+	_choices(["__go__"])
 	await board._execute_turn()
 	_check(p0.step == 12 and "double_dragon" in p0.artifacts and p0.artifact_charges.get("spellbook", 0) == 1 and not p0.double_next_roll and not p0.advantage_next_roll,
 		"старое сохранение: включённые заранее карты вернулись в руку")
@@ -753,7 +771,7 @@ func _t_cell_waits() -> void:
 	_check(p1.step == 40 and p1.skip_turns == 1 and not board._cell_pending, "соперника столкнули на 40: эффект сразу")
 	_setup(60, 80)
 	await board._move_player_to(0, 62)
-	_check(p0.artifacts.size() == 1 and not board._cell_pending, "артефакт с кубка — сразу")
+	_check(_got(p0) == 1 and not board._cell_pending, "артефакт с кубка — сразу")
 	_setup(41, 80)
 	p0.step = 42
 	board._cell_pending = true
@@ -781,23 +799,23 @@ func _t_cell_waits() -> void:
 	board._cell_pending = true
 	_give(0, "sword_of_honor")
 	_check(BotAI._must_escape(board, 0) and "sword_of_honor" in BotAI.artifacts_to_play(board, 0), "бот уходит с плохой клетки")
-	var ask := func(aid: String, raw: int): return BotAI.pick(board, 0, {"kind": "own_roll", "artifact": aid, "raw": raw}, [{"label": "да", "value": true}, {"label": "нет", "value": false}])
+	var ask := func(aid: String, raw: int): return BotAI.pick(board, 0, {"kind": "own_roll", "raw": raw, "bonus": 0}, [{"label": "а", "value": aid}, {"label": "идти", "value": "__go__"}])
 	_setup(20, 80)
 	board.draft.assign_hero(p0, p0.hero_id)
 	p0.step = 70
-	_check(ask.call("spellbook", 1) == true and ask.call("spellbook", 6) == false, "бот перебрасывает 1 и оставляет 6")
+	_check(ask.call("spellbook", 1) == "spellbook" and ask.call("spellbook", 6) == "__go__", "бот перебрасывает 1 и оставляет 6")
 	p0.step = 50
-	_check(ask.call("double_dragon", 1) == false and ask.call("double_dragon", 6) == true, "бот удваивает 6, а не 1")
+	_check(ask.call("double_dragon", 1) == "__go__" and ask.call("double_dragon", 6) == "double_dragon", "бот удваивает 6, а не 1")
 	var sphere := func(roll: int): return BotAI.pick(board, 1, {"kind": "reaction", "roll": roll}, [{"label": "с", "value": "silence_sphere"}, {"label": "п", "value": "__pass__"}])
 	_check(sphere.call(1) == "__pass__" and sphere.call(6) == "silence_sphere", "бот тратит Сферу на бросок 6, а не 1")
 
 func _t_stage4_reactions() -> void:
 	print("== Окно выбора: все артефакты")
 	_setup(10, 80)
-	_choices(["pathfinder_boots"])
+	_choices(["sorcery_curse"])
 	await board._grant_artifact_choice(0, "тест", false, true)
-	_check(board.picker.last_modal_options.size() == GameData.ARTIFACTS.size(), "в Подземелье в окне выбора все %d артефактов" % GameData.ARTIFACTS.size())
-	_check(GameData.ARTIFACTS.size() == 20, "в игре ровно 20 артефактов")
+	_check(board.picker.last_modal_options.size() == 20, "в Подземелье в окне выбора все 20 артефактов")
+	_check(GameData.ARTIFACTS.size() == 22 and GameData.pool_ids().size() == 20 and GameData.kit_ids() == ["fireball", "horseshoe"], "в игре 20 артефактов на выбор и 2 у каждого с начала партии")
 	_check(GameData.HEROES.size() == 6, "в игре ровно 6 героев")
 
 	print("== Корона власти")
@@ -810,7 +828,18 @@ func _t_stage4_reactions() -> void:
 	_give(0, "crown_of_power")
 	_choices(["crown_of_power"])
 	await board._roll_window(1)
-	_check(p1.skip_turns == 2 and p0.artifacts.is_empty(), "реактивно после броска соперника: он пропускает 2 хода")
+	_check(p1.skip_turns == 1 and board.turn_cancelled and p0.artifacts.is_empty(), "после броска соперника: этот ход пропал, впереди ещё один")
+	_setup(40, 80)
+	board.current_turn = 1
+	_give(0, "crown_of_power")
+	_rolls([3, 1])
+	_choices(["crown_of_power"])
+	await board._execute_turn()
+	_check(p1.step == 80 and p1.skip_turns == 1 and board.current_turn == 0, "Корона в ответ на 3: соперник стоит, ходит владелец Короны")
+	await board._execute_turn() # ход владельца Короны
+	_check(p0.step == 41 and board.current_turn == 1, "владелец Короны сходил")
+	await board._execute_turn() # второй пропуск
+	_check(p1.step == 80 and p1.skip_turns == 0 and board.current_turn == 0, "второй пропуск — следующий ход соперника")
 	_setup(40, 80)
 	board.current_turn = 1
 	_give(0, "crown_of_power")
@@ -857,9 +886,10 @@ func _t_stage4_reactions() -> void:
 	_setup(40, 80)
 	p0.shield_active = true
 	board.current_turn = 1
-	_give(1, "pathfinder_boots")
-	await board._use_artifact(1, "pathfinder_boots")
-	_check(p0.shield_active and p1.dice_modifier == 1, "Сапоги соперника не направлены на героя — Щит остаётся")
+	_give(1, "fortune_mantle")
+	_choices([4])
+	await board._use_artifact(1, "fortune_mantle")
+	_check(p0.shield_active and p1.fixed_roll == 4, "Мантия соперника не направлена на героя — Щит остаётся")
 	# отражает атаку чудища
 	_setup(43, 80)
 	p0.shield_active = true
@@ -938,10 +968,10 @@ func _t_stage4_reactions() -> void:
 	_setup(40, 50)
 	board.current_turn = 1
 	_give(0, "black_king_rod")
-	_give(1, "pathfinder_boots")
-	_choices(["black_king_rod"])
-	await board._use_artifact(1, "pathfinder_boots")
-	_check(p1.dice_modifier == 0 and p0.artifacts.is_empty(), "Жезл отменяет любой артефакт, не только направленный")
+	_give(1, "fortune_mantle")
+	_choices([4, "black_king_rod"])
+	await board._use_artifact(1, "fortune_mantle")
+	_check(p1.fixed_roll == 0 and p0.artifacts.is_empty(), "Жезл отменяет любой артефакт, не только направленный")
 	_setup(40, 50)
 	board.current_turn = 1
 	_give(0, "black_king_rod")
@@ -955,11 +985,11 @@ func _t_stage4_reactions() -> void:
 	_give(1, "black_king_rod")
 	_choices(["crown_of_power", "black_king_rod"])
 	await board._roll_window(1)
-	_check(p1.skip_turns == 0 and p0.artifacts.is_empty() and p1.artifacts.is_empty(), "Жезл отменил реактивную Корону власти")
+	_check(p1.skip_turns == 0 and not board.turn_cancelled and p0.artifacts.is_empty() and p1.artifacts.is_empty(), "Жезл отменил реактивную Корону власти")
 	_setup(40, 50)
-	_give(0, "pathfinder_boots")
-	await board._use_artifact(0, "pathfinder_boots")
-	_check(p0.dice_modifier == 1 and person.answers.is_empty(), "без Жезла у соперника окна реакции нет")
+	_give(0, "sorcery_curse")
+	await board._use_artifact(0, "sorcery_curse")
+	_check(p1.dice_modifier == -1 and person.answers.is_empty(), "без Жезла у соперника окна реакции нет")
 
 # ---------------------------------------------------------------- Кукла Вуду и Гарпун клана Ветвей
 
@@ -980,12 +1010,12 @@ func _t_voodoo_and_harpoon() -> void:
 	_setup(40, 50)
 	p1.voodoo = true
 	board.current_turn = 1
-	_give(1, "pathfinder_boots")
+	_give(1, "sorcery_curse")
 	_give(1, "hero_shield")
-	_check(not board._artifact_block_reason(1, "pathfinder_boots").is_empty(), "в свой ход проклятому артефакты недоступны")
+	_check(not board._artifact_block_reason(1, "sorcery_curse").is_empty(), "в свой ход проклятому артефакты недоступны")
 	_check(not board._artifact_block_reason(1, "hero_shield").is_empty(), "защитный Щит в свой ход тоже недоступен")
-	used = await board._use_artifact(1, "pathfinder_boots")
-	_check(not used and p1.dice_modifier == 0 and "pathfinder_boots" in p1.artifacts, "в запрещённый ход артефакт не играется и остаётся в руке")
+	used = await board._use_artifact(1, "sorcery_curse")
+	_check(not used and p0.dice_modifier == 0 and "sorcery_curse" in p1.artifacts, "в запрещённый ход артефакт не играется и остаётся в руке")
 	_check(not board.turn_screen.has_post_move_actions(1) or board._hero_power_block_reason(1).is_empty(), "кроме силы героя после хода ничего не предлагается")
 	# способность героя запрет не трогает
 	p1.hero_uses = 1
@@ -998,7 +1028,7 @@ func _t_voodoo_and_harpoon() -> void:
 	_give(1, "crown_of_power")
 	_choices(["crown_of_power"])
 	await board._roll_window(0)
-	_check(p0.skip_turns == 2 and p1.artifacts.is_empty(), "в чужой ход проклятый может сыграть Корону в ответ")
+	_check(p0.skip_turns == 1 and board.turn_cancelled and p1.artifacts.is_empty(), "в чужой ход проклятый может сыграть Корону в ответ")
 	_setup(40, 50)
 	p1.voodoo = true
 	_give(0, "diamond_arrow")
@@ -1174,7 +1204,7 @@ func _t_voodoo_and_harpoon() -> void:
 	_setup(40, 50)
 	_give(0, "voodoo_doll")
 	_check(not ("voodoo_doll" in BotAI.artifacts_to_play(board, 0)), "бот не играет куклу, когда у соперника нет артефактов")
-	_give(1, "pathfinder_boots")
+	_give(1, "hero_shield")
 	_check("voodoo_doll" in BotAI.artifacts_to_play(board, 0), "бот играет куклу, когда у соперника есть артефакты")
 
 # «Пульт» правил к экрану (scripts/presentation/board_view.gd) в режиме с анимациями. Остальные сценарии идут в
@@ -1190,7 +1220,7 @@ func _t_cinematic_view() -> void:
 
 	_setup(30, 80) # портал: прыжок до 33, дым, перенос, выбор артефакта, дошагать
 	await board._move_player_to(0, 36)
-	_check(p0.step == 37 and p0.artifacts.size() == 1, "портал с эффектами: клетка 37 и артефакт")
+	_check(p0.step == 37 and _got(p0) == 1, "портал с эффектами: клетка 37 и артефакт")
 	_setup(30, 80)
 	await board._move_player_to(0, 41, true) # телепорт мимо портала
 	_check(p0.step == 41 and p0.artifacts.is_empty(), "прыжок-телепорт с эффектами")
@@ -1470,7 +1500,7 @@ const COVERED: Array = [
 	"diamond_arrow", "sword_of_honor", "lords_mark", "poison_arrow", "portal_scroll", "pathfinder_boots",
 	"sorcery_curse", "spellbook", "fortune_mantle", "double_dragon", "dream_scepter", "joker_trap",
 	"chief_talisman", "crown_of_power", "silence_sphere", "hero_shield", "void_lasso", "black_king_rod",
-	"voodoo_doll", "clan_harpoon",
+	"voodoo_doll", "clan_harpoon", "fireball", "horseshoe",
 ]
 
 func _t_all_artifacts_covered() -> void:
@@ -1680,9 +1710,9 @@ func _t_stage2_ai() -> void:
 	_setup(10, 10)
 	board.current_turn = 0
 	_give(1, "black_king_rod")
-	_give(0, "pathfinder_boots")
-	await board._use_artifact(0, "pathfinder_boots")
-	_check(p0.dice_modifier == 0 and p1.artifacts.is_empty() and not board.is_modal_open, "реакция бота: Жезл отменил артефакт человека без окна")
+	_give(0, "hero_shield")
+	await board._use_artifact(0, "hero_shield")
+	_check(not p0.shield_active and p1.artifacts.is_empty() and not board.is_modal_open, "реакция бота: Жезл отменил артефакт человека без окна")
 	board.cards.rebuild_chips(1, p1)
 	var tagged: bool = false
 	for chip in board.cards.note_boxes[1].get_children():
@@ -2413,7 +2443,7 @@ func _t_event_feed() -> void:
 	board.feed.toggle()
 	_check(not board.feed.panel.visible, "панель сворачивается")
 	_check(board.event_log.size() == log_before, "event_log лента не трогает")
-	_give(0, "pathfinder_boots")
+	_give(0, "hero_shield")
 	var e: Dictionary = board.event_log.back()
 	_check(e.keys() == ["kind", "player", "id"], "формат event_log прежний")
 	var data: Dictionary = board.saves.to_dict()
@@ -2437,9 +2467,10 @@ func _t_post_move() -> void:
 	_check(board.turn_phase == board.TurnPhase.POST_MOVE and board.current_turn == 0 and p0.step == 11, "после движения ход не уходит сам")
 	_check(board.turn_screen.has_post_move_actions(0) and not board.turn_screen.end_turn_highlighted, "сила героя доступна — кнопка не выделена")
 	_check(board.saves.to_dict()["turn_phase"] == board.TurnPhase.POST_MOVE, "фаза попадает в сохранение")
-	_give(0, "pathfinder_boots")
-	await board._use_artifact(0, "pathfinder_boots")
-	_check(p0.dice_modifier == 1, "артефакт применяется после движения")
+	_give(0, "sorcery_curse")
+	await board._use_artifact(0, "sorcery_curse")
+	_check(p1.dice_modifier == -1, "артефакт применяется после движения")
+	p1.dice_modifier = 0
 	p0.hero_uses = 0
 	board.turn_screen.prepare()
 	_check(board.turn_screen.end_turn_highlighted and not board.turn_screen.has_post_move_actions(0), "действий нет — кнопка «ЗАВЕРШИТЬ ХОД» выделена")
@@ -2559,6 +2590,56 @@ func _tick(seconds: float) -> void:
 func _timed_out_events() -> int:
 	return board.feed.recent_events.filter(func(e): return e["text"].begins_with("Время реакции вышло:")).size()
 
+# Остановка после броска у живого игрока: плашка поверх карты, главная кнопка «ИДТИ», тайм-аут ничего не тратит
+func _t_roll_stop() -> void:
+	print("== Остановка после броска: «Идти» или артефакт")
+	var session = root.get_node("GameSession")
+	_human(true)
+	_setup(36, 80)
+	_give(0, "double_dragon")
+	_give(0, "spellbook")
+	board.turn_screen.prepare()
+	_rolls([3, 2])
+	board.do_command({"c": "turn"})
+	await _frames()
+	var stop: RollStop = board.roll_stop
+	_check(stop.is_open and board.is_modal_open and not board.modal.overlay.visible and stop.plate.is_visible_in_tree(), "после броска — плашка над картой, а не окно")
+	_check(not board.roll_button.disabled and "3" in board.hud.get_node("%RollContent/Text").text and _panel_values() == ["double_dragon", "spellbook", "__go__"],
+		"главная кнопка — «%s»" % board.hud.get_node("%RollContent/Text").text)
+	var cards: Array = stop.plate.find_children("*", "Button", true, false)
+	_check(cards.size() == 2 and cards.map(func(b): return b.get_meta("artifact")) == ["double_dragon", "spellbook"], "на плашке два артефакта")
+	_check(board.highlight_layer.items.map(func(i): return i["cell"]) == [42, 39], "на карте отмечены клетки обоих вариантов (%s)" % [board.highlight_layer.items.map(func(i): return i["cell"])])
+	board.hud.inventory_pressed.emit()
+	_check(stop.is_open and board.player_info.popup == null, "«Инвентарь» остановку не закрывает и поверх неё ничего не открывает")
+	cards[1].pressed.emit() # Книга: 3 → 2, остановка снова
+	await _until_open(stop)
+	_check(stop.is_open and p0.artifact_charges["spellbook"] == 1 and "2" in board.hud.get_node("%RollContent/Text").text, "переброс: остановка с новым числом")
+	board.roll_button.pressed.emit()
+	await _wait_idle(0)
+	_check(not stop.is_open and stop.plate == null and p0.step == 38 and p0.artifacts.size() == 2, "«Идти»: герой пошёл на 2, артефакты целы (кл. %d)" % p0.step)
+	# время хода вышло на остановке
+	RunMode.allow("timer", true)
+	var limit: int = session.turn_time_limit
+	session.turn_time_limit = 30
+	_setup(36, 80)
+	_give(0, "double_dragon")
+	board.turn_screen.prepare()
+	_rolls([1])
+	board.do_command({"c": "turn"})
+	await _frames()
+	_check(stop.is_open, "остановка открыта")
+	board.timer.turn_left = 0.001
+	board._process(1.0)
+	await _wait_idle(1)
+	_check(not stop.is_open and p0.step == 37 and "double_dragon" in p0.artifacts and board.current_turn == 1, "время вышло: герой идёт, Дракон не потрачен (кл. %d)" % p0.step)
+	session.turn_time_limit = limit
+
+func _until_open(stop: RollStop) -> void:
+	for i in 120:
+		await process_frame
+		if stop.is_open:
+			return
+
 func _t_timer_own_windows() -> void:
 	# окно героя и выбор клетки скелета до броска
 	board.draft.assign_hero(p0, "skairon")
@@ -2669,7 +2750,7 @@ func _t_online_timers(session: Node) -> void:
 	_setup(0, 0)
 	_check(board.timer.turn_limit() == 30, "лимит хода берётся из комнаты, а не из настроек")
 	link.options = {}
-	_check(board.timer.turn_limit() == 45, "в комнате без настройки лимит 45 с")
+	_check(board.timer.turn_limit() == 0, "в комнате без настройки лимита нет")
 	link.options = {"turn": 0}
 	_check(board.timer.turn_limit() == 0, "создатель выбрал «без лимита»")
 
@@ -2748,6 +2829,9 @@ func _t_timer_indicator(session: Node) -> void:
 	session.turn_time_limit = 0
 	board.hero_panel.on_portrait_pressed(0)
 	_check(board.is_modal_open and not board.timer.box.visible, "при выключенном лимите индикатора нет")
+	_tick(1000.0)
+	_check(board.is_modal_open and not board.timer.timed_out and board.hud._timer_label.text == "∞" and board.hud._timer_label.visible and not board.hud._timer_bar.visible,
+		"без лимита ход не кончается сам, в плашке знак бесконечности")
 	board._modal_selected.emit("__cancel__")
 	session.turn_time_limit = 30
 
@@ -2809,6 +2893,7 @@ func _t_turn_timer() -> void:
 
 	_check(board.modal.timeout_choice([{"value": "__keep__"}, {"value": "spellbook"}], false) == "__keep__"
 		and board.modal.timeout_choice([{"value": "spellbook"}, {"value": "void_lasso"}], false) is String, "чем закрываются окна по таймауту")
+	await _t_roll_stop()
 	await _t_timer_own_windows()
 	await _t_timer_reactions(session)
 	await _t_timer_indicator(session)
@@ -2827,7 +2912,7 @@ func _t_art_assets() -> void:
 	for aid in GameData.ARTIFACTS.keys():
 		if ArtAssets.artifact_icon(aid) == null:
 			missing.append(aid)
-	_check(GameData.ARTIFACTS.size() == 20 and missing.is_empty(), "иконки всех 20 артефактов на месте, у Шлема сомнений тоже (нет: %s)" % str(missing))
+	_check(GameData.ARTIFACTS.size() == 22 and missing.is_empty(), "иконки всех 22 артефактов на месте, у Шлема сомнений тоже (нет: %s)" % str(missing))
 	for aid in GameData.ARTIFACTS.keys():
 		var icon: Texture2D = ArtAssets.artifact_icon(aid)
 		_check(icon != null and icon.get_width() == 512 and icon.get_height() == 512, "иконка %s квадрат 512×512" % aid)
@@ -2880,18 +2965,18 @@ func _t_hero_panel() -> void:
 
 	# сила героя из окна
 	_setup(40, 50)
-	_give(0, "pathfinder_boots")
+	_give(0, "sorcery_curse")
 	_give(1, "spellbook")
 	board.turn_screen.prepare()
 	board.hud.inventory_pressed.emit()
-	_check(board.is_modal_open and _panel_values() == ["__hero__", "pathfinder_boots", "__cancel__"] and not board.cam.view_menu.visible,
+	_check(board.is_modal_open and _panel_values() == ["__hero__", "sorcery_curse", "__cancel__"] and not board.cam.view_menu.visible,
 		"своя кнопка: способность, артефакты и «Закрыть» в одном окне")
 	_check(board.picker.last_modal_options[1]["card"]["icon"] != null, "в карточке артефакта есть иллюстрация")
 	var bag: InventoryPanel = board.modal.inventory
-	_check(bag.is_visible_in_tree() and not board.modal.window.visible and bag.items.map(func(i): return i["value"]) == ["__hero__", "pathfinder_boots"], "инвентарь: первая плитка — сила героя, дальше артефакты")
+	_check(bag.is_visible_in_tree() and not board.modal.window.visible and bag.items.map(func(i): return i["value"]) == ["__hero__", "sorcery_curse"], "инвентарь: первая плитка — сила героя, дальше артефакты")
 	_check(bag.act_button.text == "Выбрать клетку" and not bag.act_button.disabled and bag._counter.text == "1 из 2", "сила Скайрона спрашивает клетку")
 	bag.step(1)
-	_check(bag._item_name.text == GameData.artifact_name("pathfinder_boots") and bag.act_button.text == "Применить", "стрелка листает к артефакту")
+	_check(bag._item_name.text == GameData.artifact_name("sorcery_curse") and bag.act_button.text == "Применить", "стрелка листает к артефакту")
 	bag.step(1)
 	_check(bag.idx == 0, "листание по кругу")
 	_choices([45, 55])
@@ -2908,7 +2993,7 @@ func _t_hero_panel() -> void:
 	bag.tiles[1].pressed.emit()
 	bag.act_button.pressed.emit()
 	await _wait_idle(0)
-	_check(not ("pathfinder_boots" in p0.artifacts) and p0.dice_modifier != 0, "артефакт разыгран из окна героя")
+	_check(not ("sorcery_curse" in p0.artifacts) and p1.dice_modifier == -1, "артефакт разыгран из окна героя")
 
 	# соперник: только просмотр
 	board.hud.opponent_pressed.emit()
@@ -3125,8 +3210,9 @@ func _t_victory_screen() -> void:
 	p1.hero_id = "jane"
 	_check(board.match_stats == board._empty_match_stats(), "счётчики обнулены")
 
-	_give(0, "pathfinder_boots")
-	await board._use_artifact(0, "pathfinder_boots")
+	_give(0, "sorcery_curse")
+	await board._use_artifact(0, "sorcery_curse")
+	p1.dice_modifier = 0
 	_give(1, "hero_shield")
 	board._consume_artifact(1, "hero_shield")
 	_check(board.match_stats["artifacts_used"] == [1, 1], "артефакты: обычный и реактивный")
@@ -3218,6 +3304,27 @@ func _t_victory_screen() -> void:
 	OS.delay_msec(30)
 	board.clock.tick()
 	_check(board.clock.choosing == chosen and board.clock.showing > 0.02 and board.clock.thinking > 0.02, "показ и раздумья считаются отдельно")
+	# раздумья за один ход: по ним выберем лимит времени
+	board.clock.reset()
+	board.is_busy = false
+	for turn in [[0, 60, 0], [1, 20, 0], [0, 20, 1]]: # чей ход, миллисекунды, пропусков у ходящего
+		board.current_turn = turn[0]
+		board.turn_count += 1
+		board.turn_phase = board.TurnPhase.PRE_ROLL
+		board.players[turn[0]].skip_turns = turn[2]
+		board.clock.tick()
+		OS.delay_msec(turn[1])
+		board.clock.tick()
+	p0.skip_turns = 0
+	board.clock._close_turn()
+	_check(board.clock.turns == 2 and board.clock.longest >= 0.06 and board.clock.average_turn() < board.clock.longest,
+		"время считается за каждый ход, пропущенный ход не в счёт: %d, %.3f, %.3f" % [board.clock.turns, board.clock.average_turn(), board.clock.longest])
+	board.clock.from_list([30, 600, 215, 24, 480, 72], 48)
+	_check(board.clock.to_list() == [30, 600, 215, 24, 480, 72], "время на ход пережило сохранение")
+	board.victory.show(p0)
+	_check(board.victory.time_label.text == "Партия длилась 14 мин\nХод в среднем 20 с, самый долгий 72 с", "среднее время хода на экране победы: %s" % board.victory.time_label.text)
+	board.clock.from_list([30, 600, 215], 48)
+	_check(board.clock.turns == 0 and board.clock.minutes() == 14, "сохранение до 25.12.2026 открывается")
 	board.pause_menu.is_open = true
 	var before: float = board.clock.total()
 	OS.delay_msec(30)
@@ -3312,7 +3419,7 @@ func _t_ai_difficulty() -> void:
 	board.ai_difficulty = "novice"
 	_check(reroll.call(4) == false and reroll.call(6) == true, "Фатих-новичок: 4 оставляет, 6 перебрасывает")
 	_give(0, "sword_of_honor")
-	_give(0, "pathfinder_boots")
+	_give(0, "sorcery_curse")
 	_check(BotAI.artifacts_to_play(board, 0).size() == 1, "новичок: не больше одного артефакта за фазу")
 	var heroes: Array = GameData.HEROES.keys()
 	var seen: Dictionary = {}
@@ -3503,7 +3610,7 @@ func _t_dungeon_only() -> void:
 	_check(_both_dungeon_cards() and "sorcery_curse" in p0.artifacts, "Портал 33 → 34: обе карты доступны")
 	for cell in [62, 80]:
 		_setup(cell - 2, 5)
-		_choices(["pathfinder_boots"])
+		_choices(["sorcery_curse"])
 		await board._move_player_to(0, cell)
 		_check(_both_dungeon_cards(), "клетка %d (Подземелье): обе карты доступны" % cell)
 
@@ -3603,7 +3710,7 @@ func _t_localization() -> void:
 	_check(_russian_texts(settings).is_empty() and settings._language_buttons["ru"].text == "Русский" and settings._language_buttons["en"].button_pressed, "настройки без кириллицы: %s" % str(_russian_texts(settings)))
 	_check(_russian_texts(board.hud).is_empty(), "HUD матча без кириллицы: %s" % str(_russian_texts(board.hud)))
 
-	var data_ok: bool = GameData.HEROES.size() == 6 and GameData.ARTIFACTS.size() == 20 and GameData.MONSTERS.size() == 3
+	var data_ok: bool = GameData.HEROES.size() == 6 and GameData.ARTIFACTS.size() == 22 and GameData.MONSTERS.size() == 3
 	for hid in GameData.HEROES:
 		for text in [GameData.hero_name(hid), GameData.hero_short(hid), GameData.hero_ability(hid), GameData.hero_desc(hid)]:
 			data_ok = data_ok and _no_russian(text) and not text.begins_with("hero.")
@@ -3818,7 +3925,7 @@ func _t_ui_v2() -> void:
 	var sl: Label = board.status_label
 	_check(sl.autowrap_mode == TextServer.AUTOWRAP_WORD_SMART and not sl.clip_text and sl.text_overrun_behavior == TextServer.OVERRUN_NO_TRIMMING
 		and sl.get_theme_font_size("font_size") == 30, "плашка события: перенос строк, без многоточия, 30 px")
-	_check(is_equal_approx(DiceOverlay.DIE_SCALE * ArtAssets.DICE_FRAME, 281.6) and is_equal_approx(DiceOverlay.HOLD_TURN, 0.8) and is_equal_approx(DiceOverlay.HOLD_DUEL, 1.2) and DiceOverlay.MAX_ROLL_TIME <= 1.75, "кубик ≈282 px, бросок не дольше 1.75 с, удержание 0.8 / 1.2 с")
+	_check(is_equal_approx(DiceOverlay.HOLD_TURN, 0.8) and is_equal_approx(DiceOverlay.HOLD_DUEL, 1.2) and DiceOverlay.FRAMES / DiceOverlay.FPS <= 1.2, "бросок кубика не дольше 1.2 с, удержание 0.8 / 1.2 с")
 
 	# в быстром режиме паузы мгновенны
 	var t0: int = Time.get_ticks_msec()
@@ -3857,7 +3964,6 @@ func _t_ui_v2() -> void:
 	_check(done[0], "повторный тап завершает паузу")
 	# кубик: тап в удержании закрывает панель
 	dice.fast_mode = false
-	dice.roll_over_chance = 0.0 # без «интриги»: здесь меряем время обычного броска
 	var t2: int = Time.get_ticks_msec()
 	var dice_run := func():
 		await dice.show_turn_roll("Х", Color.RED, [4], 4, false, 0, 4)
@@ -3870,6 +3976,13 @@ func _t_ui_v2() -> void:
 	dice.fast_mode = true
 	RunMode.allow("motion", false)
 	Engine.time_scale = old_scale
+
+# Где точка карты на экране: доли видимой части поля (0..1), без плашек сверху и снизу
+func _in_frame(pos: Vector2) -> Vector2:
+	var view := Vector2(board.board_viewport.size)
+	var pad: Vector2 = board.hud.view_insets()
+	var at: Vector2 = (pos - board.camera.position) * board.camera.zoom.x + view / 2.0
+	return Vector2(at.x / view.x, (at.y - pad.x) / (view.y - pad.x - pad.y))
 
 func _t_turn_zoom() -> void:
 	print("== Зум хода: бросок на карте, потом камера приближается к герою на той же карте")
@@ -3889,7 +4002,7 @@ func _t_turn_zoom() -> void:
 	_check(is_equal_approx(cam.zoom.x, board.cam.fit_zoom() * board.cam.TURN_ZOOM) and cam.zoom.x > base_zoom * 2.0 and is_equal_approx(board.cam.TURN_ZOOM / board.cam.WALK_ZOOM, 2.5 / 1.65), "камера приблизилась (×%.1f от «весь стол»)" % board.cam.TURN_ZOOM)
 	_check(not zoom_btn.visible, "кнопки зума спрятаны на время хода")
 	var hero_pos: Vector2 = board.players[0].token.sprite.global_position
-	_check(cam.position.distance_to(board.cam.clamped_center(hero_pos, board.cam.zone_rect(board.cam.ZONE_ALL), cam.zoom.x)) < 2.0, "камера стоит на герое")
+	_check(_in_frame(hero_pos).distance_to(Vector2(0.5, board.cam.FEET_CLOSE)) < 0.03, "герой посередине кадра, ноги на своей линии %s" % _in_frame(hero_pos))
 	var z_before: float = cam.zoom.x
 	board.cam.zoom_by(1.5)
 	_check(is_equal_approx(cam.zoom.x, z_before), "во время хода ручной зум заблокирован")
@@ -3905,17 +4018,70 @@ func _t_turn_zoom() -> void:
 		board.cam.update_turn_follow(0.05)
 	_check(is_equal_approx(cam.zoom.x, board.cam.fit_zoom() * board.cam.TURN_ZOOM), "после ходьбы внутри действия крупность возвращается")
 	_check(board.cam.turn_zoom_active and board.cam.turn_zoom_focus.back() == 0, "после вложенного действия приближение держится")
+	var near: Vector2 = cam.position
+	board.commands_running = 1
 	await board.cam.end_turn_zoom()
-	_check(not board.cam.turn_zoom_active and board.cam.turn_zoom_depth == 0 and zoom_btn.visible, "после хода камера возвращается, зум виден")
-	_check(is_equal_approx(cam.zoom.x, base_zoom) and board.cam.view_mode == board.cam.ZONE_ALL, "вид возвращён: «весь стол»")
+	_check(not board.cam.turn_zoom_active and board.cam.turn_zoom_depth == 0 and zoom_btn.visible, "после действия зум виден")
+	for i in 40:
+		board.cam.update_turn_follow(0.05)
+	_check(cam.position == near and not board.cam.is_flying(), "пока действие игрока не закончено, камера стоит рядом")
+	board.commands_running = 0
+	board.cam.update_turn_follow(board.cam.HOLD * 0.5)
+	_check(cam.position == near and not board.cam.is_flying(), "и ещё немного держится после него")
+	await board.cam.at_rest()
+	_check(is_equal_approx(cam.zoom.x, board.cam.fit_zoom() * board.cam.HOME_ZOOM) and board.cam.view_mode == board.cam.ZONE_HERO
+		and cam.position.distance_to(board.cam.home_spot(board.current_turn)) < 1.0, "покой: камера у героя, чей ход")
+	_check(_in_frame(board.players[board.current_turn].token.sprite.global_position).distance_to(Vector2(0.5, 0.6)) < 0.12, "в покое герой в середине кадра")
+
+	# слежение выключено в настройках — камера возвращает тот вид, что был
+	var sess: Node = root.get_node_or_null("GameSession")
+	if sess != null:
+		var follow_was: bool = sess.camera_follow
+		sess.camera_follow = false
+		board.cam.view_zone(board.cam.ZONE_ALL, Vector2.INF, 0.0)
+		await board.cam.begin_turn_zoom(0)
+		await board.cam.end_turn_zoom()
+		_check(is_equal_approx(cam.zoom.x, base_zoom) and board.cam.view_mode == board.cam.ZONE_ALL, "слежение выключено: вид возвращён, «весь стол»")
+		sess.camera_follow = follow_was
+
+	# кнопка «вся карта» — туда и обратно; во время показа она не действует
+	var whole: Control = board.hud.find_child("WholeMapButton", true, false)
+	_check(whole != null and whole.visible, "кнопка «вся карта» есть")
+	board.cam.go_home(0.0)
+	board.cam.toggle_whole()
+	await board.cam.at_rest()
+	_check(board.cam.view_mode == board.cam.ZONE_ALL and is_equal_approx(cam.zoom.x, board.cam.fit_zoom()), "нажатие показывает всю карту")
+	board.cam.rest() # начало хода возвращает к герою
+	await board.cam.at_rest()
+	_check(board.cam.view_mode == board.cam.ZONE_HERO, "следующий ход снова начинается у героя")
+	board.cam.toggle_whole()
+	board.cam.toggle_whole()
+	await board.cam.at_rest()
+	_check(board.cam.view_mode == board.cam.ZONE_HERO and is_equal_approx(cam.zoom.x, board.cam.fit_zoom() * board.cam.HOME_ZOOM), "второе нажатие — обратно к герою")
+
+	# герои рядом: сила героя показывает обоих
+	_setup(40, 42)
+	board.shows.hero_call(0)
+	var both: bool = false
+	for i in 200:
+		await process_frame
+		var a: Vector2 = _in_frame(board.players[0].token.sprite.global_position)
+		var b: Vector2 = _in_frame(board.players[1].token.sprite.global_position)
+		if board.cam.turn_zoom_active and board.players[0].token.actor.state == HeroActor.State.ACTION:
+			both = a.x > 0.05 and a.x < 0.95 and b.x > 0.05 and b.x < 0.95 and cam.zoom.x > board.cam.fit_zoom() * board.cam.WALK_ZOOM
+		if both:
+			break
+	_check(both, "сила героя: крупный план, соперник рядом тоже в кадре")
+	while board.cam.turn_zoom_active:
+		await process_frame
+	_setup(40, 50)
 
 	# камера едет за героем плавно
 	await board.cam.begin_turn_zoom(0)
 	board.players[0].token.sprite.global_position = board.players[0].token.route[46] + board.players[0].token.offset
 	for i in 90:
 		board.cam.update_turn_follow(0.05)
-	var goal: Vector2 = board.cam.clamped_center(board.players[0].token.sprite.global_position, board.cam.zone_rect(board.cam.ZONE_ALL), cam.zoom.x)
-	_check(cam.position.distance_to(goal) < 2.0, "камера доезжает за героем")
+	_check(_in_frame(board.players[0].token.sprite.global_position).distance_to(Vector2(0.5, board.cam.FEET_CLOSE)) < 0.03, "камера доезжает за героем")
 	board.players[0].token.sprite.global_position = board.players[0].token.route[50] + board.players[0].token.offset
 	await board.cam.end_turn_zoom()
 	RunMode.allow("motion", false)
@@ -4153,8 +4319,6 @@ func _t_polish_1217() -> void:
 	var volcano: Dictionary = WorldAnimator.WORLD_SLOTS["volcano_vent"]
 	var corner: Vector2 = volcano["pos"] - Vector2(volcano["frame"]) * float(volcano["size"]) / 512.0 / 2.0
 	_check(corner.distance_to(Vector2(345, 0) * 1080.0 / 1040.0) < 1.0, "жерло вулкана стоит по точке художника (345, 0): %s" % corner)
-	# кубик крупнее прежнего (235 px)
-	_check(DiceOverlay.DIE_SCALE * ArtAssets.DICE_FRAME > 235.52 * 1.15, "кубик заметно крупнее прежнего (≥ +15%)")
 	# мобы и NPC медленнее
 	_check(ArtAssets.MONSTER_FPS["spider"]["idle"] < 7.5 and ArtAssets.MONSTER_FPS["ash_born"]["idle"] < 7.5 and ArtAssets.MONSTER_FPS["abyss_king"]["idle"] < 5.5, "чудища: idle медленнее прежнего")
 	_check(WorldAnimator.NPC_FPS_MUL < 1.0 and wa.slot_node("white_mage") is AnimatedSprite2D, "миньоны замедлены коэффициентом NPC_FPS_MUL")
@@ -4336,57 +4500,44 @@ func _t_wave_all() -> void:
 
 # ---------------------------------------------------------------- ТЗ 2: живой кубик dice_ink и Белый маг
 func _t_dice_ink_and_mage() -> void:
-	print("== Живой кубик dice_ink (физика, отскоки, дуэль) и Белый маг")
+	print("== Кубик «диагональный бросок» (кадры, места, дуэль) и Белый маг")
 	ArtAssets.clear_dice_cache()
 	var total_bytes: int = 0
 	var sheets_ok: bool = true
+	var die_size: float = 0.0
 	for face in range(1, 7):
-		var path: String = ArtAssets.DICE_PATH % face
-		var tex: Texture2D = load(path) if ResourceLoader.exists(path) else null
-		sheets_ok = sheets_ok and tex != null and tex.get_width() == 2048 and tex.get_height() == 1024
+		var path: String = ArtAssets.dice_path % face
+		var tex: Texture2D = ArtAssets.dice_sheet(face)
+		sheets_ok = sheets_ok and tex != null and tex.get_size() == Vector2(DiceOverlay.GRID) * DiceOverlay.CUT
 		var fa := FileAccess.open(path, FileAccess.READ)
 		total_bytes += fa.get_length() if fa != null else 100000000
-		var sf: SpriteFrames = ArtAssets.dice_frames(face)
-		sheets_ok = sheets_ok and sf != null and sf.get_frame_count("roll") == 32 and not sf.get_animation_loop("roll") \
-			and sf.get_frame_texture("roll", 31).get_size() == Vector2(256, 256)
-	_check(sheets_ok, "6 листов dice_ink 2048×1024 (8×4 кадров 256×256), по 32 кадра без цикла")
-	_check(total_bytes < 10000000, "листы кубика весят %.1f МБ < 10 МБ (было 57 МБ)" % (total_bytes / 1000000.0))
+		if tex != null: # последний кадр: сам кубик, без тени
+			var last := Vector2i((DiceOverlay.FRAMES - 1) % DiceOverlay.GRID.x, (DiceOverlay.FRAMES - 1) / DiceOverlay.GRID.x)
+			var img: Image = tex.get_image().get_region(Rect2i(last * Vector2i(DiceOverlay.CUT), Vector2i(DiceOverlay.CUT)))
+			sheets_ok = sheets_ok and not img.is_invisible()
+			die_size = maxf(die_size, img.get_used_rect().size.y * DiceOverlay.DIE_SCALE)
+	_check(sheets_ok and DiceOverlay.GRID.x * DiceOverlay.GRID.y == DiceOverlay.FRAMES and DiceOverlay.AT.size() == DiceOverlay.FRAMES, "6 листов нового кубика, по 56 кадров")
+	_check(die_size >= 140.0, "кубик на экране крупный (%.0f px вместе с тенью)" % die_size)
+	_check(total_bytes < 10000000, "листы кубика весят %.1f МБ < 10 МБ" % (total_bytes / 1000000.0))
 
 	var dov: DiceOverlay = board.dice_overlay
 	var arena: Rect2 = dov.arena_rect()
-	var inner: Rect2 = arena.grow(-DiceOverlay.RADIUS + 0.5)
-	_check(arena.size.x >= DiceOverlay.RADIUS * 4.0 and arena.position.x >= DiceOverlay.PAD - 0.1, "арена броска: отступ %d px, %s" % [DiceOverlay.PAD, str(arena)])
-	# план одиночного броска: удары о края 1–2 раза, остановка внутри арены
-	var singles_ok: int = 0
+	var field: Rect2 = dov.field_rect()
+	_check(arena.size.x >= DiceOverlay.RADIUS * 4.0 and field.encloses(arena), "место остановки — внутри поля между плашками %s" % str(arena))
+	# место каждый раз другое, но всегда внутри поля и выше героя; два кубика не накладываются
+	var singles: Array = []
 	var inside: bool = true
-	for k in 30:
-		var plan: Dictionary = DiceOverlay.plan_roll(1, arena)
-		var e: Dictionary = plan["end"][0]
-		inside = inside and inner.has_point(e["pos"]) and plan["total"] >= 1.35 and plan["total"] <= 1.50
-		var v0: float = (plan["start"][0]["vel"] as Vector2).length()
-		inside = inside and v0 >= DiceOverlay.SPEED_MIN and v0 <= DiceOverlay.SPEED_MAX and plan["start"][0]["vel"].y < 0.0
-		if e["hits"] >= 1 and e["hits"] <= 2:
-			singles_ok += 1
-	_check(inside, "одиночный бросок: вверх 1400–1750 px/s, 1.35–1.50 с, кубик остаётся в арене")
-	_check(singles_ok >= 28, "одиночный бросок бьётся о края 1–2 раза (%d/30)" % singles_ok)
-	var duels_ok: int = 0
-	var no_overlap: bool = true
-	for k in 30:
-		var plan: Dictionary = DiceOverlay.plan_roll(2, arena)
-		var a: Dictionary = plan["end"][0]
-		var b: Dictionary = plan["end"][1]
-		no_overlap = no_overlap and inner.has_point(a["pos"]) and inner.has_point(b["pos"]) and a["pos"].distance_to(b["pos"]) >= DiceOverlay.RADIUS * 2.0 - 1.0
-		if a["die_hits"] >= 1 and a["hits"] >= 1 and b["hits"] >= 1:
-			duels_ok += 1
-	_check(no_overlap, "два кубика финишируют внутри арены без наложения")
-	_check(duels_ok >= 24, "два кубика сталкиваются друг с другом и отскакивают от краёв (%d/30)" % duels_ok)
-	# упругий удар о край: скорость по нормали меняет знак и гасится restitution
-	var wall_test: Array = [{"pos": Vector2(arena.position.x + DiceOverlay.RADIUS + 1.0, arena.get_center().y), "vel": Vector2(-1000, 0), "hits": 0, "die_hits": 0, "path": 0.0, "flight_path": 0.0}]
-	var ev: Array = []
-	for s in 4:
-		DiceOverlay._sim_step(wall_test, arena, 0.0, 1.2, ev)
-	_check(wall_test[0]["hits"] == 1 and wall_test[0]["vel"].x > 0.0 and wall_test[0]["vel"].x < 1000.0 * DiceOverlay.RESTITUTION + 1.0
-		and ev.size() == 1 and ev[0]["normal"] == Vector2(1, 0), "удар о левый край: отскок вправо, restitution 0.72, событие с нормалью")
+	var apart: bool = true
+	for k in 60:
+		var one: Vector2 = dov.rest_point(0, 1)
+		singles.append(one)
+		inside = inside and arena.grow(0.5).has_point(one) and one.y < field.position.y + field.size.y * 0.4
+		var a: Vector2 = dov.rest_point(0, 2)
+		var b: Vector2 = dov.rest_point(1, 2)
+		apart = apart and arena.grow(0.5).has_point(a) and arena.grow(0.5).has_point(b) and b.x - a.x >= DiceOverlay.RADIUS * 2.0
+	var xs: Array = singles.map(func(v): return v.x)
+	_check(inside and xs.max() - xs.min() > field.size.x * 0.15, "один кубик: место каждый раз другое (разброс %.0f px), героя не закрывает" % (xs.max() - xs.min()))
+	_check(apart, "два кубика лежат рядом без наложения")
 
 	# живой бросок на экране (не fast_mode, реальное время)
 	var old_scale: float = Engine.time_scale
@@ -4399,23 +4550,23 @@ func _t_dice_ink_and_mage() -> void:
 	await process_frame
 	var stage: Control = dov.get_node_or_null("DiceRoll")
 	var die: Node2D = stage.get_node("Dice").get_child(0) if stage != null else null
-	var sprite_ok: bool = die != null and die.find_children("*", "AnimatedSprite2D", true, false).size() == 1
-	var p_start: Vector2 = die.position if die != null else Vector2.ZERO
-	for k in 20:
-		await process_frame
-	_check(sprite_ok and die.position.distance_to(p_start) > 30.0, "кубик dice_ink летит: позиция меняется (%.0f px)" % (die.position.distance_to(p_start) if die != null else 0.0))
+	var sprite: Sprite2D = die.get_child(1) as Sprite2D if die != null else null
+	_check(sprite != null and die.visible and sprite.texture == ArtAssets.dice_sheet(4), "летит лист выпавшей грани")
+	var p_start: Vector2 = sprite.position
+	var f_start: int = sprite.frame
+	var back: bool = false # путь по диагонали: кубик ни разу не возвращается
+	var last_x: float = p_start.x * signf(sprite.scale.x)
 	var waited: int = 0
-	while dov.last_roll.get("end", []).is_empty() or dov.last_roll["end"].size() < 1 or dov.last_roll.get("time", 0.0) == 0.0:
+	while dov.last_roll.get("time", 0.0) == 0.0 and waited < 600:
 		await process_frame
 		waited += 1
-		if waited > 400:
-			break
-	var lr: Dictionary = dov.last_roll
+		back = back or sprite.position.x * signf(sprite.scale.x) < last_x - 0.5
+		last_x = sprite.position.x * signf(sprite.scale.x)
 	var roll_ms: int = Time.get_ticks_msec() - t0
-	_check(lr.get("frames", []) == [31] and lr["wall_hits"][0] >= 1 and inner.has_point(lr["end"][0]) and lr["moved"] > 300.0,
-		"бросок: отскок от края (%d), остановка внутри арены, последний кадр 31 — грань" % (lr["wall_hits"][0] if lr.has("wall_hits") and not lr["wall_hits"].is_empty() else -1))
-	_check(die.get_child(1).get_child(0).sprite_frames == ArtAssets.dice_frames(4), "после лишних оборотов кубик лежит выпавшей гранью")
-	_check(roll_ms >= 1200 and roll_ms <= 2100, "полёт и докатывание ~1.35–1.50 с (%d мс)" % roll_ms)
+	var lr: Dictionary = dov.last_roll
+	_check(not back and sprite.position.distance_to(p_start) > 300.0 and sprite.frame > f_start, "кубик летит по диагонали без возвратов (%.0f px)" % sprite.position.distance_to(p_start))
+	_check(lr["frames"] == [DiceOverlay.FRAMES - 1] and arena.grow(0.5).has_point(lr["end"][0]) and lr["sides"][0] in [1.0, -1.0], "кубик встал на последнем кадре, внутри поля")
+	_check(roll_ms >= 1000 and roll_ms <= 1700, "полёт длится ~1.1 с (%d мс)" % roll_ms)
 	await process_frame
 	var result: Label = stage.get_meta("result") if stage != null and stage.has_meta("result") else null
 	_check(result != null and result.text == "= 4" and result.get_theme_font_size("font_size") == 46, "после остановки — плашка итога «= 4», 46 px")
@@ -4432,7 +4583,16 @@ func _t_dice_ink_and_mage() -> void:
 		await process_frame
 	_check(dov.is_idle() and Time.get_ticks_msec() - t1 < 600 and dov.get_node_or_null("DiceRoll") == null, "тап досрочно закрывает удержание и убирает сцену броска")
 
-	# дуэль: два кубика, бирки игроков, свечение победителя, приглушение проигравшего
+	# бросок бывает и зеркальным
+	var sides: Dictionary = {}
+	Engine.time_scale = 40.0
+	for k in 24:
+		await dov.show_turn_roll("Тест", Color.RED, [2], 2, false, 0, 2)
+		sides[dov.last_roll["sides"][0]] = true
+	Engine.time_scale = 1.0
+	_check(sides.size() == 2, "кубик влетает то слева, то справа")
+
+	# дуэль: два кубика навстречу, бирки игроков, свечение победителя, приглушение проигравшего
 	dov.show_duel_roll("Синий", Color("#3D7BFF"), 2, "Красный", Color("#E04848"), 5, false, "Поединок веры")
 	await process_frame
 	stage = dov.get_node_or_null("DiceRoll")
@@ -4442,8 +4602,8 @@ func _t_dice_ink_and_mage() -> void:
 		waited += 1
 	lr = dov.last_roll
 	var ends: Array = lr.get("end", [])
-	_check(ends.size() == 2 and inner.has_point(ends[0]) and inner.has_point(ends[1]) and ends[0].distance_to(ends[1]) >= DiceOverlay.RADIUS * 2.0 - 1.0
-		and lr["frames"] == [31, 31], "дуэль: оба кубика остановились в арене без наложения, на гранях")
+	_check(ends.size() == 2 and ends[1].x - ends[0].x >= DiceOverlay.RADIUS * 2.0 and lr["sides"] == [1.0, -1.0]
+		and lr["frames"] == [DiceOverlay.FRAMES - 1, DiceOverlay.FRAMES - 1], "дуэль: два кубика катятся навстречу и ложатся рядом без наложения")
 	var dice_nodes: Array = stage.get_node("Dice").get_children() if stage != null else []
 	var glow_ok: bool = dice_nodes.size() == 2 and dice_nodes[1].get_child(0).strength == 1.0 and dice_nodes[0].get_child(0).strength == 0.0 \
 		and is_equal_approx(dice_nodes[0].modulate.a, 0.55) and is_equal_approx(dice_nodes[1].modulate.a, 1.0)
@@ -4457,26 +4617,6 @@ func _t_dice_ink_and_mage() -> void:
 		await process_frame
 	_check(dov.is_idle() and dov.get_child_count() == 0, "после дуэли оверлей пуст")
 
-	# «интрига»: кубик почти встал на чужую грань и перекатился; итог — выпавшее число
-	for value in [1, 6]:
-		dov.roll_over_chance = 1.0
-		dov.show_turn_roll("Тест", Color.RED, [value], value, false, 0, value)
-		await process_frame
-		stage = dov.get_node_or_null("DiceRoll")
-		var face: AnimatedSprite2D = stage.find_children("*", "AnimatedSprite2D", true, false)[0]
-		var other_first: bool = face.sprite_frames != ArtAssets.dice_frames(value)
-		waited = 0
-		while not stage.has_meta("result") and waited < 600:
-			await process_frame
-			waited += 1
-		_check(other_first and face.sprite_frames == ArtAssets.dice_frames(value) and face.frame == 31 and stage.get_meta("result").text == "= %d" % value
-			and dov.arena_rect().has_point(stage.get_node("Dice").get_child(0).position), "перекат кубика: сначала другая грань, в конце — выпавшая %d, кубик в арене" % value)
-		for k in 300:
-			if dov.is_idle():
-				break
-			await process_frame
-	dov.roll_over_chance = 0.0
-
 	# нет листов — процедурный кубик
 	ArtAssets.clear_dice_cache()
 	ArtAssets._dice_cache[3] = null
@@ -4484,8 +4624,7 @@ func _t_dice_ink_and_mage() -> void:
 	dov.show_turn_roll("Тест", Color.RED, [3], 3, false, 1, 4)
 	await process_frame
 	stage = dov.get_node_or_null("DiceRoll")
-	_check(stage != null and stage.find_children("*", "AnimatedSprite2D", true, false).is_empty() and stage.get_node("Dice").get_child(0).get_child(1).get_child(0) is DiceOverlay.FallbackDie,
-		"без листа dice_ink — процедурный кубик")
+	_check(stage != null and stage.get_node("Dice").get_child(0).get_child(1) is DiceOverlay.FallbackDie, "без листа грани — процедурный кубик")
 	for k in 400:
 		if dov.is_idle():
 			break
@@ -4525,11 +4664,11 @@ func _rect_dist(r: Rect2, p: Vector2) -> float:
 # Партия 20.12.2026: миньоны, значки островов, дым и слой трещин под клетками
 func _t_map_20_12() -> void:
 	var wa: WorldAnimator = board.world_animator
-	var frames := {"mountain_troll": 12, "crimson_mystic": 12, "emerald_serpent": 12, "bat_small": 4, "smoke_puff": 13}
+	var frames := {"mountain_troll": 12, "crimson_mystic": 12, "emerald_serpent": 12, "bats_pair": 4, "smoke_puff": 13}
 	for id in frames:
 		var n: Node2D = wa.slot_node(id)
 		_check(n is AnimatedSprite2D and n.sprite_frames.get_frame_count("anim") == frames[id], "слот %s: %d кадров" % [id, frames[id]])
-	for id in ["island_sword", "island_bow", "island_shield", "island_skull", "island_crown", "island_grimoire"]:
+	for id in ["island_sword", "island_bow", "island_shield", "island_crown", "island_grimoire"]:
 		_check(wa.slot_loaded(id), "значок на острове: " + id)
 	var patterns: Sprite2D = board.board_viewport.get_node_or_null("PatternsOverlay")
 	var map: Sprite2D = board.board_viewport.get_node("WorldMap")
@@ -4564,7 +4703,7 @@ func _t_map_21_12() -> void:
 	_check(wa._vortexes.all(func(v): return v.frame == 59), "к концу периода — последний кадр, без выхода за лист")
 	wa.fast_mode = true
 	wa._time = 0.0
-	for id in ["island_sword", "island_bow", "island_shield", "island_skull", "island_crown", "island_grimoire"]:
+	for id in ["island_sword", "island_bow", "island_shield", "island_crown", "island_grimoire"]:
 		var n: Sprite2D = wa.slot_node(id)
 		_check(n != null and is_equal_approx(maxf(n.texture.get_width(), n.texture.get_height()) * n.scale.x, WorldAnimator.ISLAND_PROP_SIZE) and WorldAnimator.ISLAND_PROP_SIZE >= 70.0,
 			"предмет на острове %s крупный (%.0f единиц)" % [id, WorldAnimator.ISLAND_PROP_SIZE])
@@ -4578,10 +4717,16 @@ func _t_map_22_12() -> void:
 		var top: float = c.y - float(board.board_viewport.size.y) / zoom / 2.0
 		_check(top < route[19].y - 125.0, "клетка 19 справа: герой со стрелкой целиком в кадре (крупность %.1f)" % zoom)
 	var slots: Dictionary = WorldAnimator.WORLD_SLOTS
-	_check(route[22].x - slots["island_crown"]["pos"].x > 44.0 and slots["island_skull"]["pos"].x < slots["island_crown"]["pos"].x and slots["island_crown"]["pos"].x < slots["island_grimoire"]["pos"].x,
-		"корона — средняя на правом острове (клетка 24) и не закрыта кружком клетки 22")
+	var crown: Vector2 = slots["island_crown"]["pos"]
+	var book: Vector2 = slots["island_grimoire"]["pos"]
+	_check(not slots.has("island_skull") and crown.distance_to(book) < WorldAnimator.ISLAND_PROP_SIZE and crown.distance_to(route[22]) > 44.0 and book.distance_to(route[22]) > 44.0,
+		"у клетки 22 справа рядом корона и книга, зелья нет, кружок клетки их не закрывает")
 	_check(slots["emerald_serpent"]["pos"].x > route[4].x and slots["emerald_serpent"]["pos"].x < route[5].x, "змея между клетками 4 и 5 справа")
-	_check(slots["bat_small"]["pos"].distance_to(left[4]) < 80.0, "летучая мышь у клетки 4 слева")
+	_check(slots["bats_pair"]["pos"].distance_to(left[4]) < 90.0 and not slots.has("bat_small") and slots["bats_pair"]["size"] >= 180.0, "две крупные летучие мыши у клетки 4 слева")
+	var monk: Vector2 = slots["crimson_mystic"]["pos"]
+	_check(monk.x > minf(route[11].x, route[12].x) and monk.x < maxf(route[11].x, route[12].x), "монах стоит между клетками 11 и 12 справа")
+	var ballista: Vector2 = board.world_animator.dungeon.units["Ballista13"].position
+	_check(ballista.x > minf(left[13].x, left[14].x) and ballista.x < maxf(left[13].x, left[14].x), "баллиста стоит между клетками 13 и 14 слева")
 
 # Партия 21.12.2026 (подземелье): десять оживших предметов, по одному выстрелу катапульты/баллисты за остановку, вспышка кубка
 func _t_dungeon_21_12() -> void:
@@ -4816,7 +4961,7 @@ func _t_artifact_select() -> void:
 		shelves["%s/%d" % [def.group, def.shelf]] = true
 		values[def.bot_value] = true
 		_check((def.bot_reaction > 0) == ("react" in GameData.ARTIFACTS[aid]["use"]), "бот знает, что делать с ответом: " + aid)
-		_check(aid in ArtifactSelect.ORDER, "место на экране выбора есть: " + aid)
+		_check(GameData.is_kit(aid) or aid in ArtifactSelect.ORDER, "место на экране выбора есть: " + aid)
 	_check(shelves.size() == GameData.ARTIFACTS.size() and values.size() == GameData.ARTIFACTS.size(), "места в энциклопедии и оценки бота не повторяются")
 	for hid in GameData.HEROES.keys():
 		_check(Heroes.of(hid).id == hid and Heroes.of(hid).bot_value > 0.0 and I18n.t("enc.hero." + hid) != "enc.hero." + hid, "файл героя заполнен: " + hid)
@@ -5069,7 +5214,6 @@ func _t_relic_fx() -> void:
 			_check(false, "нет листа " + key)
 	var cases: Array = [ # артефакт, клетки героев, ответы, броски, что проверить
 		["poison_arrow", 40, 50, [3], func(): return p1.skip_turns == 1 and p0.step == 43],
-		["pathfinder_boots", 40, 50, [], func(): return p0.dice_modifier == 1],
 		["sorcery_curse", 40, 50, [], func(): return p1.dice_modifier == -1],
 		["dream_scepter", 49, 50, [], func(): return p1.skip_turns == 3],
 		["crown_of_power", 40, 50, [], func(): return p1.skip_turns == 2],
@@ -5132,6 +5276,114 @@ func _t_relic_fx() -> void:
 	p1.skip_turns = 0
 	p1.voodoo = false
 
+# «Огненный шар» и «Подкова»: выдача, старые сохранения, показ
+func _t_kit() -> void:
+	print("== Огненный шар и Подкова")
+	_human(false)
+	var old: Dictionary = _read_fixture("save_v1_minimal.json")
+	old["players"][0]["step"] = 20
+	board.saves.restore(old)
+	_check(not ("fireball" in board.players[0].artifacts), "само чтение сохранения ничего не добавляет")
+	for i in 2:
+		ArtifactRules.give_kit(board.state, i)
+	_check(board.players[0].artifacts.has("fireball") and board.players[0].artifacts.has("horseshoe") and not board.players[1].artifacts.has("fireball"),
+		"старое сохранение: Шар и Подкова у того, кто ещё на Горе (кл. 20), но не у прошедшего портал (кл. 38)")
+	var again: Dictionary = JSON.parse_string(JSON.stringify(board.saves.to_dict()))
+	board.players[0].artifacts.erase("horseshoe")
+	again = JSON.parse_string(JSON.stringify(board.saves.to_dict()))
+	board.saves.restore(again)
+	ArtifactRules.give_kit(board.state, 0)
+	_check(not board.players[0].artifacts.has("horseshoe"), "сыгранная Подкова после продолжения партии не возвращается")
+	p0 = board.players[0]
+	p1 = board.players[1]
+	for hid in ["charlie", "jane"]: # показ: соперник отлетает и стоит на своей клетке
+		_setup(12, 17)
+		board.draft.assign_hero(p1, hid)
+		_give(0, "fireball")
+		var seen: Array = await _watch_fx(func(): await board._use_artifact(0, "fireball"))
+		_check(seen == ["fireball"] and p1.step == 15 and _on_cell(p1, 15) and _fx_clean(), "Огненный шар по герою %s (%s, кл. %d)" % [hid, seen, p1.step])
+	for guard in ["hero_shield", "black_king_rod"]: # защита: шар долетает и гаснет, соперник стоит
+		_setup(12, 17)
+		_give(0, "fireball")
+		_give(1, guard)
+		_choices([guard])
+		var shown: Array = await _watch_fx(func(): await board._use_artifact(0, "fireball"))
+		_check("fireball" in shown and _on_cell(p1, 17) and _fx_clean(), "%s против Огненного шара: показ и защита (%s)" % [guard, shown])
+	_setup(12, 1)
+	_give(0, "fireball")
+	await _watch_fx(func(): await board._use_artifact(0, "fireball"))
+	_check(p1.step == 0 and _fx_clean(), "Огненный шар с клетки 1: соперник на старте")
+	for raw in [3, 12]:
+		var got: Array = await _watch_relic(func(): await board.ctx.view.relic("horseshoe", 0, {"raw": raw, "bonus": 2, "total": raw + 1, "mod": -1}))
+		_check(got[0] == ["horseshoe"] and got[1] <= 2.55 and _fx_clean(), "Подкова на %d: показ (%s)" % [raw, got])
+
+func _t_batch_25_12() -> void:
+	await _t_kit()
+	# на старте у каждого своё место, смотрят в разные стороны; в прыжке со старта место обычное
+	_setup(0, 0)
+	for i in 2:
+		board.map_layers.make_actor(board.players[i])
+	var spots: Array = board.players.map(func(p): return MapLayers.stand(p))
+	_check(spots[0].distance_to(spots[1]) >= MapLayers.START_SPREAD * 1.5 and absf(spots[0].y - spots[1].y) < 1.0, "на старте герои стоят порознь (%.0f)" % spots[0].distance_to(spots[1]))
+	var left_one: PlayerState = p0 if p0.side == "left" else p1
+	var right_one: PlayerState = p1 if p0.side == "left" else p0
+	_check(MapLayers.stand(left_one).x < MapLayers.stand(right_one).x and left_one.token.actor.facing_left and not right_one.token.actor.facing_left, "каждый у своей дороги и смотрит в её сторону")
+
+	# камень на клетке 9 слева: пропуск после «Завершить ход», показ называется правилом
+	RunMode.allow("motion", true)
+	_human(true)
+	var walker: int = 0 if p0.side == "left" else 1
+	_setup(8, 8)
+	board.players[1 - walker].step = 50
+	board.current_turn = walker
+	board.players[walker].step = 9
+	board.players[walker].token.sprite.global_position = board.players[walker].token.route[9]
+	board.state.cell_pending = true
+	board.turn_phase = board.TurnPhase.POST_MOVE
+	board._end_turn()
+	var rocks: int = 0
+	for i in 600:
+		await process_frame
+		var seen: Array = board.board_viewport.find_children("*", "RockFallFX", true, false)
+		rocks = maxi(rocks, seen.size())
+		if rocks > 0 and seen.is_empty():
+			break
+	_check(rocks == 1 and board.players[walker].skip_turns == 1, "клетка 9 слева: падает камень, герой пропустит ход")
+	await _wait_idle(1 - walker)
+	RunMode.allow("motion", false)
+	_human(false)
+
+	# герои в показах идут по-своему и приходят вовремя: бег, дым Джейн, прыжок Лжеричарда VII
+	_setup(40, 60)
+	var old_scale: float = Engine.time_scale
+	Engine.time_scale = 4.0
+	RunMode.allow("motion", true)
+	for hero in ["charlie", "jane", "false_richard"]:
+		board.draft.assign_hero(p0, hero)
+		board.map_layers.make_actor(p0)
+		p0.token.sprite.global_position = p0.token.route[40]
+		var kinds: Dictionary = {}
+		var note := func(): kinds[p0.token.actor.state] = true
+		process_frame.connect(note)
+		await board.moves.carried(p0, 40, 44, 1.6)
+		process_frame.disconnect(note)
+		_check(p0.token.sprite.global_position.distance_to(p0.token.route[44] + p0.token.offset) < 1.0 and kinds.keys().any(func(k): return k != HeroActor.State.IDLE), "%s: приходит на место не стоя (%s)" % [hero, kinds.keys()])
+		_check(MarkFX.WALK_START + MarkFX.walk_time(p0.token.actor, -3) + 1.05 <= 4.4 * MarkFX.TEMPO, "%s: «Метка владыки» на 3 клетки — около 4 с" % hero)
+	# поза победителя: у каждого героя есть из чего её сделать, она не кончается сама
+	for hero in GameData.HEROES:
+		board.draft.assign_hero(p0, hero)
+		board.map_layers.make_actor(p0)
+		p0.token.actor.play_victory()
+		for i in 40:
+			await process_frame
+		_check(p0.token.actor.state == HeroActor.State.VICTORY, "%s: поза победителя держится" % hero)
+		p0.token.actor.play_idle()
+	RunMode.allow("motion", false)
+	Engine.time_scale = old_scale
+	board.draft.assign_hero(p0, "false_richard")
+	board.map_layers.make_actor(p0)
+	_setup(0, 0)
+
 func _fate(good: Array, bad: Array, combo: int) -> bool:
 	return board.state.fate["good"] == good and board.state.fate["bad"] == bad and board.state.fate["combo"] == combo
 
@@ -5150,9 +5402,9 @@ func _t_fate() -> void:
 
 	# три артефакта за ход — комбо ×3; яд и шаг стрелка — одно событие
 	_setup(40, 50)
-	for aid in ["pathfinder_boots", "sorcery_curse", "poison_arrow"]:
+	for aid in ["sorcery_curse", "poison_arrow"]:
 		_give(0, aid)
-	await board._use_artifact(0, "pathfinder_boots")
+	await ArtifactRules.turn_on(board.ctx, 0, "pathfinder_boots")
 	await board._use_artifact(0, "sorcery_curse")
 	_choices([3])
 	await board._use_artifact(0, "poison_arrow")
@@ -5162,8 +5414,26 @@ func _t_fate() -> void:
 	var copy := GameState.new()
 	copy.apply_dict(JSON.parse_string(JSON.stringify(board.state.to_dict())))
 	_check(copy.fate == board.state.fate, "накопитель переживает сохранение")
+	p1.skip_turns = 0 # яд стрелы усыпил бы соперника, а серия рвётся только его настоящим ходом
 	await board._end_turn()
 	_check(_fate([2, 0], [0, 2], 0) and board.state.fate["best"] == [3, 0], "конец хода обнуляет только комбо (%s)" % [board.state.fate])
+
+	# соперник пропускает ходы — серия копится дальше; рвётся, когда он наконец ходит сам
+	_setup(35, 50)
+	board.state.fate = Fate.empty()
+	p1.skip_turns = 2
+	board.ctx.impact(1, "skip", 2)
+	for k in 2:
+		_rolls([1])
+		await board._execute_turn()
+		_check(board.current_turn == 1 and board.state.fate["combo"] == 1, "соперник сейчас пропустит ход: комбо цело (%s)" % [board.state.fate])
+		await board._execute_turn()
+		_check(board.current_turn == 0 and board.state.fate["combo"] == 1, "соперник пропустил ход: комбо цело (%s)" % [board.state.fate])
+	board.ctx.impact(0, "die_up", 1)
+	_check(board.state.fate["combo"] == 2 and board.state.fate["best"][0] == 2, "следующий эффект продолжает серию")
+	_rolls([1])
+	await board._execute_turn()
+	_check(board.current_turn == 1 and board.state.fate["combo"] == 0, "соперник получил ход: комбо сброшено")
 
 	# отражение щитом — хорошее для защитника, артефакт не действует
 	_setup(40, 50)

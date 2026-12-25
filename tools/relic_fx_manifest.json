@@ -2910,5 +2910,120 @@
 "frames": 24,
 "step": 1,
 "k": 0.625
+},
+{
+"id": "fireball",
+"name": "charge",
+"src": "res://assets/incoming/25.12.2026/PvP_Level1/Godot/level1_items/",
+"files": [
+"fireball/charge.png"
+],
+"grid": [
+6,
+5
+],
+"cell": [
+320,
+320
+],
+"pivot": [
+160,
+160
+],
+"frames": 30,
+"step": 1,
+"k": 0.75
+},
+{
+"id": "fireball",
+"name": "flight",
+"src": "res://assets/incoming/25.12.2026/PvP_Level1/Godot/level1_items/",
+"files": [
+"fireball/flight.png"
+],
+"grid": [
+4,
+3
+],
+"cell": [
+480,
+320
+],
+"pivot": [
+166,
+160
+],
+"frames": 12,
+"step": 1,
+"k": 0.75
+},
+{
+"id": "fireball",
+"name": "impact",
+"src": "res://assets/incoming/25.12.2026/PvP_Level1/Godot/level1_items/",
+"files": [
+"fireball/impact.png"
+],
+"grid": [
+5,
+5
+],
+"cell": [
+384,
+384
+],
+"pivot": [
+192,
+192
+],
+"frames": 25,
+"step": 1,
+"k": 0.75
+},
+{
+"id": "horseshoe",
+"name": "cast",
+"src": "res://assets/incoming/25.12.2026/PvP_Level1/Godot/level1_items/",
+"files": [
+"horseshoe/cast.png"
+],
+"grid": [
+6,
+6
+],
+"cell": [
+320,
+320
+],
+"pivot": [
+160,
+160
+],
+"frames": 36,
+"step": 1,
+"k": 0.75
+},
+{
+"id": "horseshoe",
+"name": "resolve",
+"src": "res://assets/incoming/25.12.2026/PvP_Level1/Godot/level1_items/",
+"files": [
+"horseshoe/resolve.png"
+],
+"grid": [
+4,
+4
+],
+"cell": [
+320,
+320
+],
+"pivot": [
+160,
+160
+],
+"frames": 16,
+"step": 1,
+"k": 0.75
 }
 ]

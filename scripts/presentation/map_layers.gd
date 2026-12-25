@@ -5,6 +5,7 @@ extends RefCounted
 var board: Node2D # game_board.gd
 
 const HUD_NAVY := Color(0.008, 0.055, 0.125) # фон интерфейса матча
+const START_SPREAD: float = 44.0 # на старте герои стоят порознь: левый левее клетки, правый правее
 const TOKEN_PAIR_SCALE: float = 0.85 # на одной клетке фишки чуть меньше, чтобы не лезть на соседние
 const SYMBOLS_PATH: String = "res://assets/PvP_Symbols.png"
 const PATTERNS_PATH: String = "res://assets/PvP_Patterns.png" # трещины и кости на тропах Горы
@@ -101,6 +102,8 @@ func make_actor(p: PlayerState) -> void:
 	p.token.sprite.visible = false
 	p.token.actor.reset_pose()
 	p.token.actor.configure(p.hero_id, board._token_color(p), p.token.sprite.texture)
+	if p.step == 0: # на старте каждый смотрит в сторону своей ветки
+		p.token.actor.set_facing(p.side == "left")
 	p.token.actor.global_position = p.token.sprite.global_position + p.token.sprite.offset * p.token.sprite.scale
 
 # Каждый кадр: актёр стоит там, где визуальный центр фишки; статусы и режим быстрой игры
@@ -132,13 +135,24 @@ func sync_actors() -> void:
 func sprite_for_color(color_name: String) -> Sprite2D:
 	return board.player2_sprite if color_name.begins_with("Синий") else board.player1_sprite
 
-# Позиция фишки всегда «клетка + offset игрока». Пока на клетке она одна, картинка сдвигается
-# обратно в центр; когда фишки на одной клетке — стоят рядом и чуть уменьшаются.
+# Место героя на его клетке: середина, а на старте — своя сторона
+static func stand(p: PlayerState) -> Vector2:
+	var cell: Vector2 = p.token.route[p.step]
+	return cell + _start_shift(p) if p.step == 0 else cell
+
+static func _start_shift(p: PlayerState) -> Vector2:
+	return Vector2(-START_SPREAD if p.side == "left" else START_SPREAD, 0.0)
+
+# Позиция фишки всегда «клетка + offset игрока». Пока на клетке она одна, картинка сдвигается обратно в центр; когда фишки
+# на одной клетке — стоят рядом и чуть уменьшаются. На старте у каждого своё место, вместе они там или нет.
 func layout_tokens(delta: float) -> void:
 	var shared: bool = board.players[0].token.route[board.players[0].step].distance_to(board.players[1].token.route[board.players[1].step]) < 1.0
 	var weight: float = 1.0 if board._fast_mode() else minf(delta * 12.0, 1.0)
 	for p in board.players:
-		var size: Vector2 = board._token_scale * (TOKEN_PAIR_SCALE if shared else 1.0)
+		var on_start: bool = p.token.sprite.global_position.distance_to(p.token.route[0] + p.token.offset) < 1.0
+		var size: Vector2 = board._token_scale * (TOKEN_PAIR_SCALE if shared and not on_start else 1.0)
 		p.token.sprite.scale = p.token.sprite.scale.lerp(size, weight)
 		var shift: Vector2 = Vector2.ZERO if shared else -p.token.offset
+		if on_start:
+			shift = _start_shift(p) - p.token.offset
 		p.token.sprite.offset = p.token.sprite.offset.lerp(shift / p.token.sprite.scale, weight)

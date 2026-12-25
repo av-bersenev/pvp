@@ -1,33 +1,43 @@
 class_name MarkFX
 extends ArtifactFX
 # «Метка Владыки»: знамя на клетке-цели, соперник под заклятием сам тяжело идёт к нему (PvP_Artifacts_Guide_05).
-# Один эффект на всех героев: обычный бег в замедлении, наклон, тон и знак над головой.
+# Один эффект на всех героев: обычное перемещение героя в замедлении, наклон, тон и знак над головой.
+# Ускорен вдвое по списку 24.12.2026: три клетки — около 4 с вместо 8.
 
 const WALK_START: float = 1.55
-const CELL_TIME: float = 1.4 # на клетку: тяжёлая походка
+const CELL_TIME: float = 0.55 # на клетку: тяжёлая походка
+const TEMPO: float = 1.06 # весь показ, отдельно от общего ArtifactFX.PACE
 
 var target: HeroActor
 var steps: int = 0 # со знаком
 var _from: Vector2
 var _to: Vector2
 var _lean: float = 0.0
+var _arrive: float = 0.0 # когда герой дошёл
 var _banner: Sprite2D
 var _seal: Sprite2D
 var _halo: Sprite2D
 var _crest: Sprite2D
 
-static func arrive_time(step_count: int) -> float:
-	return WALK_START + CELL_TIME * absi(step_count)
+# Сколько герой идёт к знамени. Дым Джейн и прыжок Лжеричарда VII короче ходьбы: стоять и ждать им незачем
+static func walk_time(hero: HeroActor, step_count: int) -> float:
+	if hero.has_blink_move():
+		return hero.blink_out_time() * TEMPO + 0.2
+	if hero.has_leap_move():
+		return HeroMoves.leap_time(step_count) * TEMPO + 0.15
+	return CELL_TIME * absi(step_count)
 
 # cells — центры клеток пути цели от текущей до конечной
 func start(host: Node, heroes: Node, victim: HeroActor, cells: Array[Vector2], step_count: int) -> void:
+	tempo = TEMPO
 	setup(host, heroes, "lords_mark")
 	target = victim
 	steps = step_count
 	_from = cells[0]
 	_to = cells[cells.size() - 1]
 	_lean = 0.12 * signf(cells[1].x - cells[0].x)
-	var arrive: float = arrive_time(steps)
+	var arrive: float = WALK_START + walk_time(victim, steps)
+	_arrive = arrive
 	duration = arrive + 1.05
 
 	_seal = sprite(back, "fx/seal.png", 224.0, Vector2(112, 112), K)
@@ -44,10 +54,10 @@ func start(host: Node, heroes: Node, victim: HeroActor, cells: Array[Vector2], s
 	sound_at(0.9, "bind")
 	at(0.93, func(): _flash("fx/bind.png", _from + BODY))
 	sound_at(1.02, "spell")
-	# касания: четыре в секунду с хвостиком, звуки по кругу из восьми
-	var contacts: int = int((arrive - WALK_START) / 0.35)
+	# касания: два на клетку, звуки по кругу из восьми
+	var contacts: int = int((arrive - WALK_START) / CELL_TIME * 2.0 + 0.01)
 	for i in contacts:
-		var t: float = WALK_START + 0.145 + 0.35 * i
+		var t: float = WALK_START + 0.1 + CELL_TIME * 0.5 * i
 		sound_at(t, "step_%d" % (i % 8 + 1))
 		at(t, _dust)
 	sound_at(arrive, "release")
@@ -60,12 +70,12 @@ func _flash(file: String, at_pos: Vector2) -> void:
 	burst(self, [file], 12, Vector2(480, 320), Vector2(240, 160), K, 0.53, at_pos)
 
 func _dust() -> void:
-	if target.has_flight_move():
-		return # летящий герой не шагает
+	if target.state != HeroActor.State.RUN or target.has_flight_move():
+		return # летящий, прыгающий и дымный герои не шагают
 	burst(back, ["fx/step.png"], 12, Vector2(224, 128), Vector2(112, 72), K, 0.29, target.global_position + Vector2(0, HeroActor.FEET_Y))
 
 func _tick() -> void:
-	var arrive: float = arrive_time(steps)
+	var arrive: float = _arrive
 	set_dim(0.61, 0.0, 0.38, arrive + 0.1, arrive + 0.86)
 
 	var drop: float = clampf((time - 0.32) / 0.38, 0.0, 1.0)
@@ -90,18 +100,8 @@ func _cleanup() -> void:
 # --- показ на поле (HeroMoves.EFFECTS): фишку двигает сам показ, правила уже всё решили ---
 
 static func carry(board: Node, p: PlayerState, from_step: int, to_step: int) -> void:
-	var cells: Array[Vector2] = HeroMoves.path(p, from_step, to_step)
 	var mark: Node = await tease(board, p, from_step, to_step)
-	p.token.actor.play_run()
-	p.token.actor.set_run_speed(0.65)
-	var tween := board.create_tween()
-	for i in range(1, cells.size()):
-		var turn: float = cells[i].x - cells[i - 1].x
-		if absf(turn) > 0.5:
-			tween.tween_callback(p.token.actor.set_facing.bind(turn < 0.0))
-		tween.tween_property(p.token.sprite, "global_position", cells[i] + p.token.offset, CELL_TIME / PACE)
-	await tween.finished
-	p.token.actor.play_idle()
+	await board.moves.carried(p, from_step, to_step, walk_time(p.token.actor, to_step - from_step) / TEMPO, 0.8)
 	if is_instance_valid(mark):
 		await mark.wait_end()
 
@@ -109,5 +109,7 @@ static func carry(board: Node, p: PlayerState, from_step: int, to_step: int) -> 
 static func tease(board: Node, p: PlayerState, from_step: int, to_step: int) -> Node:
 	var mark := MarkFX.new()
 	mark.start(board, p.token.sprite.get_parent(), p.token.actor, HeroMoves.path(p, from_step, to_step), to_step - from_step)
+	board.cam.lead_to((mark._from + mark._to) * 0.5 + BODY) # знамя и герой в кадре вместе, потом камера идёт за героем
 	await mark.until(WALK_START)
+	board.cam.lead_to(null)
 	return mark

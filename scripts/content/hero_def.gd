@@ -18,9 +18,9 @@ func block_reason(_state: GameState, _idx: int) -> String:
 func is_automatic() -> bool:
 	return false
 
-# Герой показывает, что применяет силу
+# Герой показывает, что применяет силу: камера подъезжает к нему вплотную
 func show_call(ctx: RulesContext, idx: int) -> void:
-	ctx.view.hero_action(idx)
+	await ctx.view.hero_call(idx)
 
 # Применить силу (заряд тратит сама)
 func activate(_ctx: RulesContext, _idx: int) -> void:

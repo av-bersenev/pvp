@@ -28,6 +28,7 @@ static func attack(ctx: RulesContext, player_idx: int, monster_id: String) -> vo
 
 	ctx.state.count_stat("monster_hits", player_idx)
 	p.skip_turns += skip
+	p.lair_skips += skip
 	ctx.impact(player_idx, "skip", skip)
 	ctx.view.hero_hit(player_idx, true)
 	ctx.view.shake()
